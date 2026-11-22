@@ -158,6 +158,15 @@ async function clearInviteNotification(userId: number, requestId: number) {
   }
 }
 
+function formatProjectMember(member: { id: number; name: string | null; email: string; role: string }) {
+  return {
+    id: member.id,
+    name: member.name || member.email.split('@')[0],
+    email: member.email,
+    role: member.role as ProjectRole,
+  };
+}
+
 async function serializeProject(projectId: number) {
   const project = await db.select().from(projects).where(eq(projects.id, projectId));
   if (project.length === 0) return null;
@@ -173,26 +182,39 @@ async function serializeProject(projectId: number) {
     .innerJoin(users, eq(users.id, projectMembers.userId))
     .where(eq(projectMembers.projectId, projectId));
 
+  const normalized = members.map(formatProjectMember);
+  if (!normalized.some(m => m.id === project[0].ownerId)) {
+    const [owner] = await db
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .where(eq(users.id, project[0].ownerId));
+    if (owner) {
+      normalized.unshift(formatProjectMember({ ...owner, role: 'owner' }));
+    }
+  }
+
   return {
     ...project[0],
-    members: members.map(member => ({
-      id: member.id,
-      name: member.name || member.email.split('@')[0],
-      email: member.email,
-      role: member.role as ProjectRole,
-    })),
-    memberCount: members.length,
+    members: normalized,
+    memberCount: normalized.length,
   };
 }
 
 router.get('/', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
-    const memberships = await db
-      .select({ projectId: projectMembers.projectId })
-      .from(projectMembers)
-      .where(eq(projectMembers.userId, req.userId!));
+    const [memberships, ownedProjects] = await Promise.all([
+      db.select({ projectId: projectMembers.projectId })
+        .from(projectMembers)
+        .where(eq(projectMembers.userId, req.userId!)),
+      db.select({ id: projects.id })
+        .from(projects)
+        .where(eq(projects.ownerId, req.userId!)),
+    ]);
 
-    const projectIds = [...new Set(memberships.map(m => m.projectId))];
+    const projectIds = [...new Set([
+      ...memberships.map(m => m.projectId),
+      ...ownedProjects.map(p => p.id),
+    ])];
     if (projectIds.length === 0) return res.json({ projects: [] });
 
     const [projectRows, memberRows] = await Promise.all([
@@ -216,20 +238,35 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response) => {
       membersByProject.set(m.projectId, list);
     });
 
+    const missingOwnerIds = [...new Set(
+      projectRows
+        .filter(p => !(membersByProject.get(p.id) || []).some(m => m.id === p.ownerId))
+        .map(p => p.ownerId),
+    )];
+    const ownerMap = new Map<number, { id: number; name: string | null; email: string }>();
+    if (missingOwnerIds.length > 0) {
+      const owners = await db
+        .select({ id: users.id, name: users.name, email: users.email })
+        .from(users)
+        .where(inArray(users.id, missingOwnerIds));
+      owners.forEach(o => ownerMap.set(o.id, o));
+    }
+
     const projectById = new Map(projectRows.map(p => [p.id, p]));
     const serialised = projectIds
       .map(id => projectById.get(id))
       .filter((p): p is typeof projectRows[number] => !!p)
       .map(p => {
-        const members = membersByProject.get(p.id) || [];
+        const members = (membersByProject.get(p.id) || []).map(formatProjectMember);
+        if (!members.some(m => m.id === p.ownerId)) {
+          const owner = ownerMap.get(p.ownerId);
+          if (owner) {
+            members.unshift(formatProjectMember({ ...owner, role: 'owner' }));
+          }
+        }
         return {
           ...p,
-          members: members.map(member => ({
-            id: member.id,
-            name: member.name || member.email.split('@')[0],
-            email: member.email,
-            role: member.role as ProjectRole,
-          })),
+          members,
           memberCount: members.length,
         };
       });

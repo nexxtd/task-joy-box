@@ -58,6 +58,16 @@ export function writeCachedProjects(userId: number | null | undefined, list: Cac
   } catch { /* storage unavailable */ }
 }
 
+/** Synchronously updates or inserts a single project in the cache. */
+export function upsertCachedProject(userId: number | null | undefined, project: CachedProjectMeta): void {
+  const existing = readCachedProjects(userId);
+  const idx = existing.findIndex(p => Number(p.id) === Number(project.id));
+  const next = idx >= 0
+    ? existing.map((p, i) => (i === idx ? { ...p, ...project } : p))
+    : [...existing, project];
+  writeCachedProjects(userId, next);
+}
+
 /** Clears cached project metadata so the next read revalidates from the server. */
 export function invalidateProjectsCache(userId?: number | null): void {
   const key = userKeyFor(userId);
@@ -77,7 +87,7 @@ export async function fetchProjectsCached(userId?: number | null, force = false)
   if (!force && existing.length > 0 && memUserKey === key && Date.now() - memUpdatedAt < CACHE_TTL_MS) {
     return existing;
   }
-  if (inFlightPromise && inFlightKey === key) return inFlightPromise;
+  if (!force && inFlightPromise && inFlightKey === key) return inFlightPromise;
 
   const req = (async () => {
     try {
@@ -102,14 +112,20 @@ export async function fetchProjectsCached(userId?: number | null, force = false)
   return req;
 }
 
-/** Resolves member list for a specific project, using cache first when available. */
+/** Resolves member list for a specific project, refetching if cached members are empty. */
 export async function fetchProjectMembersCached(
   projectId: number,
   userId?: number | null,
   force = false,
 ): Promise<Array<{ id: number; name: string; email?: string; role?: string }>> {
-  const list = await fetchProjectsCached(userId, force);
-  const found = list.find(p => Number(p.id) === Number(projectId));
-  return Array.isArray(found?.members) ? found.members : [];
+  let list = await fetchProjectsCached(userId, force);
+  let found = list.find(p => Number(p.id) === Number(projectId));
+  let members = Array.isArray(found?.members) ? found.members : [];
+  if (!force && members.length === 0) {
+    list = await fetchProjectsCached(userId, true);
+    found = list.find(p => Number(p.id) === Number(projectId));
+    members = Array.isArray(found?.members) ? found.members : [];
+  }
+  return members;
 }
 

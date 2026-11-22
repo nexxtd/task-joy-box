@@ -148,7 +148,7 @@ export const ProjectMilestonesTab: React.FC<ProjectMilestonesTabProps> = ({
   return (
     <div className="space-y-5 animate-fade-in">
       {/* Top Visuals & Insights Dashboard */}
-      <div className="rounded-3xl border border-border bg-gradient-to-br from-card via-card to-primary/5 p-5 sm:p-6 shadow-sm space-y-5">
+      <div className="rounded-3xl border border-border bg-muted/30 p-5 sm:p-6 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             {/* Animated Completion Progress Ring */}

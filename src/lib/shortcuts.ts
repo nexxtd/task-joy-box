@@ -353,10 +353,8 @@ export function runShortcutAction(
     }
     // Commands without a page (e.g. Global Search) only fire their event —
     // they must never fall through to navigating to the dashboard.
-    if (!action.path) {
-      if (domEvent) return;
-    }
-    const path = action.path || '/';
+    if (!action.path) return;
+    const path = action.path;
     if (navigate) {
       navigate(path);
       return;

@@ -39,12 +39,13 @@ import {
 } from '@/services/noteTemplateService';
 import CopyShareCode from '@/components/CopyShareCode';
 import { getTaskAssignees } from '@/components/shared/AssignedBadge';
+import { fetchProjectMembersCached, readCachedProjects } from '@/lib/projectsCache';
 
-interface ProjectMemberCandidate {
+export interface ProjectMemberCandidate {
   id: number;
   name: string;
-  email: string;
-  role: string;
+  email?: string;
+  role?: string;
 }
 
 interface TaskSideViewPanelProps {
@@ -56,27 +57,9 @@ interface TaskSideViewPanelProps {
   onCloseModal?: () => void;
   onUpdateTask: (taskId: string, updates: Partial<Task>) => void;
   activityEntries: TaskActivity[];
+  /** Optional preloaded project members from the active project/page context. */
+  projectMembers?: ProjectMemberCandidate[];
 }
-
-const projectMembersCache = new Map<number, ProjectMemberCandidate[]>();
-
-/** Members of a project, read from the projects list (there is no single-project GET route). */
-const fetchProjectMembers = async (projectId: number): Promise<ProjectMemberCandidate[]> => {
-  const res = await fetch('/api/projects', { credentials: 'include' });
-  if (!res.ok) throw new Error('Failed to load project members');
-  const data = await res.json();
-  const projects: any[] = Array.isArray(data?.projects) ? data.projects : [];
-  projects.forEach(p => {
-    const raw = Array.isArray(p?.members) ? p.members : [];
-    projectMembersCache.set(Number(p.id), raw.map((m: any) => ({
-      id: Number(m.id ?? m.userId),
-      name: m.name || m.email || 'Member',
-      email: m.email || '',
-      role: m.role || 'edit',
-    })));
-  });
-  return projectMembersCache.get(projectId) ?? [];
-};
 
 export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
   kind,
@@ -86,6 +69,7 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
   onCloseModal,
   onUpdateTask,
   activityEntries,
+  projectMembers: projectMembersProp,
 }) => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -145,17 +129,23 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
       return;
     }
     const projectId = Number(task.projectId);
+    const seedFromProp = Array.isArray(projectMembersProp) ? projectMembersProp : [];
+    const cachedProject = readCachedProjects(user?.id).find(p => Number(p.id) === projectId);
+    const cachedMembers = Array.isArray(cachedProject?.members) ? cachedProject.members : [];
+    const initial = seedFromProp.length > 0 ? seedFromProp : cachedMembers;
+    if (initial.length > 0) {
+      setProjectMembers(initial);
+    }
     let cancelled = false;
-    // Show cached members instantly, then refresh in the background.
-    const cached = projectMembersCache.get(projectId);
-    if (cached) setProjectMembers(cached);
-    setLoadingMembers(!cached);
-    fetchProjectMembers(projectId)
+    setLoadingMembers(initial.length === 0);
+    fetchProjectMembersCached(projectId, user?.id, initial.length === 0)
       .then(list => {
-        if (!cancelled) setProjectMembers(list);
+        if (!cancelled) {
+          setProjectMembers(list.length > 0 ? list : initial);
+        }
       })
       .catch(() => {
-        if (!cancelled && !cached) setProjectMembers([]);
+        if (!cancelled && initial.length === 0) setProjectMembers([]);
       })
       .finally(() => {
         if (!cancelled) setLoadingMembers(false);
@@ -163,7 +153,12 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, task.projectId]);
+  }, [open, task.projectId, projectMembersProp, user?.id]);
+
+  const effectiveProjectMembers = useMemo(
+    () => (projectMembers.length > 0 ? projectMembers : (projectMembersProp || [])),
+    [projectMembers, projectMembersProp],
+  );
 
   const assignedMembers = useMemo(() => getTaskAssignees(task), [task]);
   const assignedIdSet = useMemo(() => new Set(assignedMembers.map(a => a.id)), [assignedMembers]);
@@ -382,11 +377,11 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
   return (
     <aside
       data-testid="task-side-view-panel"
-      className="w-full md:w-[360px] lg:w-[400px] flex-shrink-0 rounded-2xl border border-border bg-card shadow-2xl flex flex-col max-h-[48vh] lg:max-h-[92vh] overflow-y-auto overscroll-contain animate-side-panel-in"
+      className="w-full md:w-[340px] lg:w-[400px] min-h-0 flex-shrink-0 rounded-2xl border border-border bg-card shadow-2xl flex flex-col max-h-[55dvh] md:max-h-full md:h-full overflow-hidden animate-side-panel-in"
       onClick={e => e.stopPropagation()}
     >
       {/* Side Panel Header — Hide side view control only */}
-      <div className="sticky top-0 z-10 px-4 py-3 border-b border-border flex items-center justify-between gap-2 bg-card/95 backdrop-blur rounded-t-2xl flex-shrink-0">
+      <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2 bg-muted/40 rounded-t-2xl flex-shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Sliders className="w-4 h-4 text-primary flex-shrink-0" />
           <span className="text-xs font-black uppercase tracking-wider text-foreground truncate">
@@ -406,9 +401,9 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
       </div>
 
       {/* Scrollable Content */}
-      <div className="p-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
         {/* Quick Settings */}
-        <div className="space-y-2 rounded-xl border border-border bg-card/60 p-3.5">
+        <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               Quick Settings
@@ -444,7 +439,7 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
 
         {/* Assign Project Members — ONLY when inside a project */}
         {Boolean(task.projectId) && (
-          <div className="rounded-xl border border-primary/25 bg-primary/5 overflow-hidden transition-all">
+          <div className="rounded-xl border border-border bg-muted/30 overflow-hidden transition-colors">
             <button
               type="button"
               onClick={() => setAssignCollapsed(p => !p)}
@@ -462,18 +457,18 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
             </button>
 
             {!assignCollapsed && (
-              <div className="px-3.5 pb-3.5 pt-1 border-t border-primary/15 space-y-2">
-                {loadingMembers ? (
+              <div className="px-3.5 pb-3.5 pt-2 border-t border-border/70 space-y-2">
+                {loadingMembers && effectiveProjectMembers.length === 0 ? (
                   <div className="flex items-center justify-center py-3 text-xs text-muted-foreground gap-1.5">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading project members…
                   </div>
-                ) : projectMembers.length === 0 ? (
+                ) : effectiveProjectMembers.length === 0 ? (
                   <p className="text-[11px] text-muted-foreground italic">
                     No project members found yet. Invite teammates on the Users tab.
                   </p>
                 ) : (
-                  <div className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
-                    {projectMembers.map(member => {
+                  <div className="space-y-1">
+                    {effectiveProjectMembers.map(member => {
                       const isAssigned = assignedIdSet.has(member.id);
                       const isMe = member.id === user?.id;
                       return (

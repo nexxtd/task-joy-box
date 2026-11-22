@@ -5,7 +5,12 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_GALLERY_TEMPLATES } from '../../shared/defaultTemplates';
 import { APP_PAGES } from '@/lib/appPages';
-import { SHORTCUT_ACTIONS, DEFAULT_SHORTCUTS, SHORTCUT_DOM_EVENTS } from '@/lib/shortcuts';
+import { SHORTCUT_ACTIONS, DEFAULT_SHORTCUTS, SHORTCUT_DOM_EVENTS, runShortcutAction } from '@/lib/shortcuts';
+import {
+  appendActivityEntries,
+  computeTaskUpdateActivityTexts,
+  resolveActivityActor,
+} from '@/lib/taskActivity';
 import {
   startPlannerItemDrag,
   getActiveDraggedPlannerItem,
@@ -447,5 +452,94 @@ describe('workspace improvements regression suite', () => {
       matchBtn!.click();
     });
     expect(lastPath).toBe('/projects?project=9');
+  });
+
+  it('keeps side view header rounded inside an overflow-hidden full-scroll panel and attributes activity logs', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => [],
+    } as any);
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <TaskSideViewPanel
+            kind="task"
+            task={{
+              id: 't-scroll',
+              title: 'Side scroll check',
+              description: '',
+              priority: 'medium',
+              labels: [],
+              checklists: [],
+              subtasks: [],
+              columnId: 'todo',
+              order: 0,
+              projectId: 77,
+              projectName: 'Project Scroll',
+              comments: [],
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            }}
+            open={true}
+            onHide={vi.fn()}
+            onUpdateTask={vi.fn()}
+            projectMembers={[
+              { id: 101, name: 'Alice Owner', email: 'alice@example.com', role: 'owner' },
+              { id: 202, name: 'Bob Teammate', email: 'bob@example.com', role: 'edit' },
+            ]}
+            activityEntries={[
+              { id: 'act-1', text: 'Priority set to urgent', createdAt: '2026-01-01T12:00:00.000Z', actor: 'Alice Owner' },
+            ]}
+          />
+        </MemoryRouter>,
+      );
+    });
+
+    const aside = container.querySelector('[data-testid="task-side-view-panel"]') as HTMLElement;
+    expect(aside).not.toBeNull();
+    expect(aside.className).toContain('overflow-hidden');
+    expect(aside.className).toContain('rounded-2xl');
+    expect(aside.firstElementChild?.className).toContain('rounded-t-2xl');
+    expect(aside.querySelector('.flex-1.min-h-0.overflow-y-auto')).not.toBeNull();
+    expect(aside.textContent).toContain('Alice Owner');
+    expect(aside.textContent).toContain('Bob Teammate');
+    expect(aside.textContent).toContain('by Alice Owner');
+  });
+
+  it('tracks task/note update activity with actor attribution and never redirects pathless shortcuts to dashboard', () => {
+    const actor = resolveActivityActor({ name: '', email: 'orel@example.com' });
+    expect(actor).toBe('orel');
+
+    const baseTask = {
+      id: 't-act',
+      title: 'Initial',
+      description: '',
+      priority: 'none' as const,
+      labels: [],
+      checklists: [],
+      subtasks: [],
+      columnId: 'todo',
+      order: 0,
+      completed: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    const texts = computeTaskUpdateActivityTexts(
+      baseTask,
+      { completed: true, assignedToUsers: [{ id: 2, name: 'Dana' }] },
+      [{ id: 'todo', title: 'To Do', color: 'blue', order: 0 }],
+    );
+    expect(texts).toContain('Marked completed');
+    expect(texts).toContain('Assigned members: Dana');
+
+    const updated = appendActivityEntries(baseTask, texts, actor, () => 'id-1');
+    expect(updated.activityLog?.map(e => e.actor)).toEqual(['orel', 'orel']);
+
+    const navSpy = vi.fn();
+    runShortcutAction(
+      { id: 'global-search', label: 'Open Global Search', kind: 'command', category: 'pages', description: '' },
+      navSpy,
+    );
+    expect(navSpy).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Loader2, Search, UserCheck, UserPlus, X } from 'lucide-react';
 import { Task } from '@/types/board';
 import { useAuth } from '@/context/AuthContext';
-import { fetchProjectMembersCached, invalidateProjectsCache } from '@/lib/projectsCache';
+import { fetchProjectMembersCached, invalidateProjectsCache, readCachedProjects } from '@/lib/projectsCache';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getTaskAssignees } from './AssignedBadge';
 
@@ -53,8 +53,13 @@ const AssigneeModal: React.FC<AssigneeModalProps> = ({
       return;
     }
     let cancelled = false;
-    setLoadingMembers(true);
-    fetchProjectMembersCached(resolvedProjectId, user?.id)
+    const cachedProj = readCachedProjects(user?.id).find(p => Number(p.id) === Number(resolvedProjectId));
+    const initialMembers = Array.isArray(cachedProj?.members) ? cachedProj.members : [];
+    if (initialMembers.length > 0) {
+      setMembers(initialMembers);
+    }
+    setLoadingMembers(initialMembers.length === 0);
+    fetchProjectMembersCached(resolvedProjectId, user?.id, initialMembers.length === 0)
       .then(list => {
         if (!cancelled) setMembers(list);
       })

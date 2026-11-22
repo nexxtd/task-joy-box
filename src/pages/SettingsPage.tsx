@@ -957,8 +957,8 @@ const SettingsPage: React.FC = () => {
           ))}
         </div>
 
-        <div className="settings-panel-content flex-1 overflow-y-auto p-4">
-          <div className={activeSection === 'templates' ? 'w-full' : 'max-w-3xl'}>
+        <div className="settings-panel-content flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
+          <div className="w-full">
           {activeSection === 'appearance' && (
             <div className="space-y-4">
               <div>
@@ -2333,9 +2333,7 @@ const SettingsPage: React.FC = () => {
                           await refreshUser();
                           window.dispatchEvent(new Event('orgs-refresh'));
                           showSaved();
-                          setTimeout(() => {
-                            setJoinModalOpen(false);
-                          }, 800);
+                          setJoinModalOpen(false);
                         } else {
                           setJoinError(data.error || 'Failed to join organization');
                         }

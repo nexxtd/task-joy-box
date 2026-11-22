@@ -47,9 +47,10 @@ const AppLayout: React.FC = () => {
         if (!hasMod) return;
       }
       try {
+        const inGlobalSearch = Boolean(target?.closest('[aria-label="Global Search"]'));
         const list = loadShortcuts();
         const hit = matchesAnyShortcut(e, list);
-        if (hit) {
+        if (hit && (!inGlobalSearch || hit.action.id === 'global-search')) {
           e.preventDefault();
           e.stopPropagation();
           runShortcutAction(hit.action, (p: string) => navigate(p), hit.shortcut);

@@ -488,6 +488,7 @@ interface ProjectMeta {
   name: string;
   color: string;
   description: string;
+  members?: Array<{ id: number; name: string; email?: string; role?: string }>;
 }
 
 interface NewTaskSubtaskDraft {
@@ -5995,13 +5996,13 @@ export const TaskFullView: React.FC<TaskFullViewProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4" onClick={onClose}>
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
       <div
-        className="relative z-10 flex flex-col lg:flex-row items-stretch justify-center gap-4 w-full max-w-6xl max-h-[92vh] lg:h-[92vh] overflow-y-auto lg:overflow-hidden animate-modal-in"
+        className="relative z-10 flex flex-col md:flex-row items-stretch justify-center gap-4 w-full max-w-6xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] md:h-[min(92dvh,calc(100dvh-2rem))] overflow-hidden animate-modal-in"
         onClick={e => e.stopPropagation()}
       >
-        <div className="relative flex-1 min-w-0 w-full bg-card border border-border rounded-2xl shadow-2xl max-h-[92vh] lg:max-h-none lg:h-full overflow-y-auto overscroll-contain p-5 space-y-6">
+        <div className="relative flex-1 min-w-0 min-h-0 w-full bg-card border border-border rounded-2xl shadow-2xl md:h-full overflow-y-auto overscroll-contain p-5 space-y-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0 pt-1">
             {editingTemplateMeta && (
@@ -6742,6 +6743,7 @@ export const TaskFullView: React.FC<TaskFullViewProps> = ({
           onCloseModal={onClose}
           onUpdateTask={onUpdateTask}
           activityEntries={activityEntries}
+          projectMembers={taskProject?.members}
         />
       </div>
 

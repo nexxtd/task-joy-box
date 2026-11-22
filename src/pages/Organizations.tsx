@@ -2192,7 +2192,7 @@ const Organizations: React.FC = () => {
 
             {/* ================= SETTINGS TAB (OWNER ONLY) ================= */}
             {activeTab === 'settings' && isOwner && (
-              <div className="space-y-6 max-w-2xl mx-auto">
+              <div className="space-y-6 w-full max-w-5xl">
                 <div className="border-b border-border pb-4">
                   <h2 className="text-base font-bold text-foreground">Organization Settings</h2>
                   <p className="text-xs text-muted-foreground mt-0.5">

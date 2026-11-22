@@ -88,7 +88,7 @@ interface BoardColumnProps {
   isTaskDragging?: boolean;
 }
 
-const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], index, onTaskClick, onNoteClick, canCreateTasks = true, onAddClick, canEdit = true, isDragging = false, isTaskDragging = false }) => {
+const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], index, onTaskClick, onNoteClick, canCreateTasks = true, onAddClick, canEdit = true, boardZoom = 1, isDragging = false, isTaskDragging = false }) => {
   const { board, addTask, updateColumn, updateTask, moveTask, deleteTask, toggleChecklistItem, addChecklistItem, deleteChecklistItem } = useBoardContext();
   const notesCtx = useNotesContext();
   const [isAdding, setIsAdding] = useState(false);
@@ -791,6 +791,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
           dragHandleProps={cloneProvided.dragHandleProps}
           innerRef={cloneProvided.innerRef}
           style={cloneProvided.draggableProps.style as any}
+          zoom={boardZoom}
         >
           {renderTaskRow(t, cloneProvided.dragHandleProps, true)}
         </CenteredDragClone>
@@ -804,6 +805,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
           dragHandleProps={cloneProvided.dragHandleProps}
           innerRef={cloneProvided.innerRef}
           style={cloneProvided.draggableProps.style as any}
+          zoom={boardZoom}
         >
           {renderNoteRow(n, cloneProvided.dragHandleProps, true)}
         </CenteredDragClone>

@@ -211,5 +211,26 @@ describe('projects member departure assignment cleanup and chat link-card postin
     expect(res.json.message.linkedId).toBe('task-123');
     expect(res.json.message.linkedTitle).toBe('Ship Release');
   });
+
+  it('includes the project owner in GET /api/projects even when omitted from projectMembers rows', async () => {
+    selectQueue.push(
+      [{ projectId: 42 }], // memberships from projectMembers
+      [{ id: 42 }], // ownedProjects from projects
+      [{ id: 42, name: 'Legacy Project', color: '#3b82f6', description: '', ownerId: 1, archived: false, completed: false, inviteCode: 'ABC' }], // projectRows
+      [{ projectId: 42, id: 2, name: 'Member Bob', email: 'bob@example.com', role: 'edit' }], // memberRows without owner 1
+      [{ id: 1, name: 'Owner Orel', email: 'orel@example.com' }], // missing owner lookup
+    );
+
+    const res = await invokeRouter(projectsRouter, {
+      method: 'GET',
+      url: '/',
+      userId: 1,
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.json.projects).toHaveLength(1);
+    expect(res.json.projects[0].members.map((m: any) => m.id)).toEqual([1, 2]);
+    expect(res.json.projects[0].members[0].role).toBe('owner');
+  });
 });
 

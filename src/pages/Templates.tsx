@@ -277,6 +277,14 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
 
   // Filter against a deferred query so typing never waits on re-rendering the grid.
   const deferredSearchQuery = useDeferredValue(searchQuery);
+  const sourceCounts = useMemo(() => {
+    const counts = { all: allTemplates.length, default: 0, public: 0, mine: 0 };
+    for (const item of allTemplates) {
+      counts[item.source] += 1;
+    }
+    return counts;
+  }, [allTemplates]);
+
   const filteredTemplates = useMemo(() => {
     const q = deferredSearchQuery.trim().toLowerCase();
     return allTemplates.filter(item => {
@@ -424,34 +432,73 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
   };
 
   const handleSaveCopyToMine = async (item: GalleryTemplateItem) => {
+    if (savingCopy) return;
+    const copyName = `${item.name} (Copy)`;
+    const payload = {
+      name: copyName,
+      title: item.title || item.name,
+      description: item.description || '',
+      priority: item.priority || 'medium',
+      duration: item.duration || 0,
+      labels: [],
+      subtasks: (item.subtasks || []).map(st => ({
+        text: st.text,
+        durationMinutes: st.durationMinutes || 0,
+      })),
+      checklists: buildClonedChecklists(item),
+      templateTags: item.templateTags,
+      isPublic: false,
+    };
+    const tempId = -Date.now();
+    const now = new Date().toISOString();
+    const optimisticCopy: TaskTemplate = {
+      id: tempId,
+      userId: 0,
+      name: copyName,
+      title: payload.title,
+      description: payload.description,
+      priority: payload.priority,
+      duration: payload.duration,
+      labels: [],
+      subtasks: payload.subtasks,
+      checklists: payload.checklists,
+      templateTags: payload.templateTags,
+      isPublic: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (item.kind === 'note') {
+      setMyNoteTemplates(prev => [optimisticCopy, ...prev]);
+    } else {
+      setMyTaskTemplates(prev => [optimisticCopy, ...prev]);
+    }
+    toast({
+      title: 'Saved to My Templates',
+      description: `"${item.name}" is now in your personal templates.`,
+    });
     setSavingCopy(true);
     try {
-      const payload = {
-        name: `${item.name} (Copy)`,
-        title: item.title || item.name,
-        description: item.description || '',
-        priority: item.priority || 'medium',
-        duration: item.duration || 0,
-        labels: [],
-        subtasks: (item.subtasks || []).map(st => ({
-          text: st.text,
-          durationMinutes: st.durationMinutes || 0,
-        })),
-        checklists: buildClonedChecklists(item),
-        templateTags: item.templateTags,
-        isPublic: false,
-      };
+      const created = item.kind === 'note'
+        ? await createNoteTemplate(payload)
+        : await createTemplate(payload);
       if (item.kind === 'note') {
-        await createNoteTemplate(payload);
+        setMyNoteTemplates(prev => prev.map(t => (t.id === tempId ? created : t)));
       } else {
-        await createTemplate(payload);
+        setMyTaskTemplates(prev => prev.map(t => (t.id === tempId ? created : t)));
       }
-      await loadAllTemplates();
-      toast({
-        title: 'Saved to My Templates',
-        description: `"${item.name}" is now in your personal templates.`,
-      });
+      templatesCache = templatesCache
+        ? {
+            ...templatesCache,
+            myTasks: item.kind === 'task' ? templatesCache.myTasks.filter(t => t.id !== tempId).concat(created) : templatesCache.myTasks,
+            myNotes: item.kind === 'note' ? templatesCache.myNotes.filter(t => t.id !== tempId).concat(created) : templatesCache.myNotes,
+          }
+        : null;
     } catch (err: any) {
+      if (item.kind === 'note') {
+        setMyNoteTemplates(prev => prev.filter(t => t.id !== tempId));
+      } else {
+        setMyTaskTemplates(prev => prev.filter(t => t.id !== tempId));
+      }
       toast({
         title: 'Could not save template copy',
         description: err?.message || 'Please check your template limit or try again.',
@@ -522,7 +569,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
   };
 
   return (
-    <div className={`flex-1 flex flex-col min-h-0 overflow-hidden bg-background ${embedded ? 'rounded-2xl border border-border shadow-sm min-h-[560px] lg:h-[calc(100dvh-6rem)]' : ''}`}>
+    <div className={`flex-1 flex flex-col min-h-0 overflow-hidden bg-background ${embedded ? 'w-full rounded-2xl border border-border shadow-sm min-h-[560px] h-full' : ''}`}>
       {/* Header */}
       <header className="px-4 sm:px-6 py-3.5 border-b border-border bg-card flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
         <div className="flex items-center gap-3">
@@ -637,7 +684,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
                   key={opt.id}
                   type="button"
                   onClick={() => setSourceFilter(opt.id)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border transition-all ${
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border transition-colors duration-150 ${
                     sourceFilter === opt.id
                       ? 'border-primary/40 bg-primary/10 text-primary'
                       : 'border-transparent hover:bg-muted/60 text-muted-foreground hover:text-foreground'
@@ -648,9 +695,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
                     {opt.label}
                   </span>
                   <span className="text-[10px] font-bold opacity-75">
-                    {opt.id === 'all'
-                      ? allTemplates.length
-                      : allTemplates.filter(t => t.source === opt.id).length}
+                    {sourceCounts[opt.id]}
                   </span>
                 </button>
               ))}

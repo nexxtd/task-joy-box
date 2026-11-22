@@ -30,6 +30,7 @@ import { PlannerTableView, PlannerViewToggle } from '@/components/shared/Planner
 import { AssignedBadge, stripMemberFromTask } from '@/components/shared/AssignedBadge';
 import ProjectConversation from '@/components/ProjectConversation';
 import { ProjectHomeWidgetBody } from '@/components/projects/ProjectHomeCardBody';
+import { ProjectUsersTab } from '@/components/projects/ProjectUsersTab';
 import { invalidateProjectsCache } from '@/lib/projectsCache';
 import { setActiveDraggedPlannerItem } from '@/lib/plannerDrag';
 
@@ -91,6 +92,7 @@ describe('Planner Table View, Assigned Members, Project Home Widgets, and Chat D
     });
     container.remove();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     setActiveDraggedPlannerItem(null);
   });
 
@@ -606,5 +608,82 @@ describe('Planner Table View, Assigned Members, Project Home Widgets, and Chat D
       );
     });
     expect(container.textContent).toContain('To Do');
+  });
+
+  it('ProjectUsersTab renders solid progress bars without gradients and includes role description dropdown', async () => {
+    const onChangeMemberRole = vi.fn(async () => {});
+    await act(async () => {
+      root.render(
+        <ProjectUsersTab
+          projectId={42}
+          projectName="Launch Alpha"
+          isOwner={true}
+          canEdit={true}
+          currentUserId={1}
+          members={[
+            { id: 1, name: 'Orel Owner', email: 'orel@example.com', role: 'owner' },
+            { id: 2, name: 'Dana Designer', email: 'dana@example.com', role: 'edit' },
+          ]}
+          tasks={[
+            makeTask({ id: 't1', completed: true, assignedToUserIds: [2], assignedToUsers: [{ id: 2, name: 'Dana Designer' }] }),
+            makeTask({ id: 't2', completed: false, assignedToUserIds: [2], assignedToUsers: [{ id: 2, name: 'Dana Designer' }] }),
+          ]}
+          notes={[]}
+          onUpdateTask={vi.fn()}
+          onUpdateNote={vi.fn()}
+          onOpenTask={vi.fn()}
+          onOpenNote={vi.fn()}
+          onInviteClick={vi.fn()}
+          onChangeMemberRole={onChangeMemberRole}
+          onRemoveMember={vi.fn()}
+        />,
+      );
+    });
+
+    expect(container.innerHTML).not.toContain('bg-gradient-');
+    const roleTrigger = container.querySelector('button[aria-label="Change role for Dana Designer"]');
+    expect(roleTrigger).not.toBeNull();
+  });
+
+  it('rejects foreign-project text/plain drags into ProjectConversation when active fallback is from another project', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ messages: [] }),
+    } as any));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await act(async () => {
+      root.render(
+        <ProjectConversation
+          mode="inline"
+          projectId={42}
+          projectName="Launch Alpha"
+          currentUserId={1}
+          tasks={[makeTask({ id: 't-local', projectId: 42, title: 'Shared Title' })]}
+          notes={[]}
+        />,
+      );
+    });
+
+    const dropTarget = container.querySelector('.rounded-3xl')!;
+    expect(dropTarget).not.toBeNull();
+    setActiveDraggedPlannerItem({ type: 'task', id: 't-foreign', projectId: 99, title: 'Shared Title' });
+
+    await act(async () => {
+      const dropEvent = new Event('drop', { bubbles: true, cancelable: true }) as any;
+      dropEvent.dataTransfer = {
+        files: [],
+        items: [],
+        types: ['text/plain'],
+        getData: (t: string) => (t === 'text/plain' ? 'Shared Title' : ''),
+      };
+      dropTarget.dispatchEvent(dropEvent);
+    });
+
+    const postCalls = fetchMock.mock.calls.filter(
+      ([, init]: any[]) => init?.method === 'POST',
+    );
+    expect(postCalls).toHaveLength(0);
+    setActiveDraggedPlannerItem(null);
   });
 });

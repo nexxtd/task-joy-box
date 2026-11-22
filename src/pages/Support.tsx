@@ -163,8 +163,8 @@ const UpdatesView: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           <X className="w-5 h-5 text-muted-foreground" />
         </button>
       </header>
-      <div className="support-section-content flex-1 overflow-y-auto p-8">
-        <div className="max-w-2xl mx-auto">
+      <div className="support-section-content flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="w-full">
           <UpdateLogSection />
         </div>
       </div>
@@ -236,8 +236,8 @@ const MyTicketsView: React.FC<{ onClose: () => void }> = ({ onClose }) => {  con
           <X className="w-5 h-5 text-muted-foreground" />
         </button>
       </header>
-      <div className="support-section-content flex-1 overflow-y-auto p-8">
-        <div className="max-w-2xl mx-auto space-y-3">
+      <div className="support-section-content flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="w-full space-y-3">
           {loading ? (
             <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
           ) : tickets.length === 0 ? (
@@ -479,7 +479,7 @@ const Support: React.FC = () => {
           <h1 className="text-base font-bold text-foreground">Support</h1>
         </div>
       </header>
-      <div className="p-8 max-w-3xl mx-auto">
+      <div className="p-4 sm:p-6 w-full">
         {supportEmail && (
           <div className="mb-4 text-sm text-muted-foreground flex flex-wrap items-center gap-2 break-words">
             <span>Prefer email? Reach us directly at</span>

@@ -60,15 +60,6 @@ interface ProjectUsersTabProps {
   onRemoveMember: (member: ProjectUsersTabMember) => void;
 }
 
-const AVATAR_GRADIENTS = [
-  'from-violet-500 to-purple-600',
-  'from-blue-500 to-cyan-500',
-  'from-emerald-500 to-teal-500',
-  'from-amber-500 to-orange-500',
-  'from-pink-500 to-rose-500',
-  'from-indigo-500 to-blue-600',
-];
-
 export const ProjectUsersTab: React.FC<ProjectUsersTabProps> = ({
   projectId,
   projectName,
@@ -97,7 +88,6 @@ export const ProjectUsersTab: React.FC<ProjectUsersTabProps> = ({
   const [notesByUser, setNotesByUser] = useState<Record<number, MemberNote[]>>({});
   const [notesLoadingId, setNotesLoadingId] = useState<number | null>(null);
   const [newNoteText, setNewNoteText] = useState<Record<number, string>>({});
-  const [savingNoteId, setSavingNoteId] = useState<number | null>(null);
   const [editingNote, setEditingNote] = useState<{ noteId: number; userId: number; text: string } | null>(null);
 
   const memberStats = useMemo(() => {
@@ -187,8 +177,25 @@ export const ProjectUsersTab: React.FC<ProjectUsersTabProps> = ({
 
   const handleAddNote = async (memberId: number) => {
     const content = (newNoteText[memberId] || '').trim();
-    if (!content || savingNoteId === memberId) return;
-    setSavingNoteId(memberId);
+    if (!content) return;
+    const tempId = -Date.now();
+    const now = new Date().toISOString();
+    const optimisticNote: MemberNote = {
+      id: tempId,
+      content,
+      authorId: currentUserId || 0,
+      authorName: 'You',
+      targetUserId: memberId,
+      createdAt: now,
+      updatedAt: now,
+      canEdit: true,
+      canDelete: true,
+    };
+    setNewNoteText(prev => ({ ...prev, [memberId]: '' }));
+    setNotesByUser(prev => ({
+      ...prev,
+      [memberId]: [optimisticNote, ...(prev[memberId] || [])],
+    }));
     try {
       const res = await fetch(`/api/projects/${projectId}/members/${memberId}/notes`, {
         method: 'POST',
@@ -198,44 +205,52 @@ export const ProjectUsersTab: React.FC<ProjectUsersTabProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Failed to save note');
-      setNewNoteText(prev => ({ ...prev, [memberId]: '' }));
       setNotesByUser(prev => ({
         ...prev,
-        [memberId]: [data.note, ...(prev[memberId] || [])],
+        [memberId]: (prev[memberId] || []).map(n => (n.id === tempId ? data.note : n)),
       }));
-      toast({ title: 'Note added', description: 'Saved user note cleanly.' });
     } catch (err: any) {
+      setNotesByUser(prev => ({
+        ...prev,
+        [memberId]: (prev[memberId] || []).filter(n => n.id !== tempId),
+      }));
       toast({ title: 'Could not add note', description: err.message, variant: 'destructive' });
-    } finally {
-      setSavingNoteId(null);
     }
   };
 
   const handleSaveEditNote = async () => {
     if (!editingNote || !editingNote.text.trim()) return;
     const { noteId, userId, text } = editingNote;
+    const trimmed = text.trim();
+    const prevList = notesByUser[userId] || [];
+    setNotesByUser(prev => ({
+      ...prev,
+      [userId]: (prev[userId] || []).map(n =>
+        n.id === noteId ? { ...n, content: trimmed, updatedAt: new Date().toISOString() } : n,
+      ),
+    }));
+    setEditingNote(null);
     try {
       const res = await fetch(`/api/projects/${projectId}/members/${userId}/notes/${noteId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ content: text.trim() }),
+        body: JSON.stringify({ content: trimmed }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not update note');
-      setNotesByUser(prev => ({
-        ...prev,
-        [userId]: (prev[userId] || []).map(n =>
-          n.id === noteId ? { ...n, content: text.trim(), updatedAt: new Date().toISOString() } : n,
-        ),
-      }));
-      setEditingNote(null);
     } catch (err: any) {
+      setNotesByUser(prev => ({ ...prev, [userId]: prevList }));
       toast({ title: 'Update failed', description: err.message, variant: 'destructive' });
     }
   };
 
   const handleDeleteNote = async (userId: number, noteId: number) => {
+    const prevList = notesByUser[userId] || [];
+    setNotesByUser(prev => ({
+      ...prev,
+      [userId]: (prev[userId] || []).filter(n => n.id !== noteId),
+    }));
     try {
       const res = await fetch(`/api/projects/${projectId}/members/${userId}/notes/${noteId}`, {
         method: 'DELETE',
@@ -245,11 +260,8 @@ export const ProjectUsersTab: React.FC<ProjectUsersTabProps> = ({
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error || 'Could not delete note');
       }
-      setNotesByUser(prev => ({
-        ...prev,
-        [userId]: (prev[userId] || []).filter(n => n.id !== noteId),
-      }));
     } catch (err: any) {
+      setNotesByUser(prev => ({ ...prev, [userId]: prevList }));
       toast({ title: 'Delete failed', description: err.message, variant: 'destructive' });
     }
   };
@@ -274,7 +286,7 @@ export const ProjectUsersTab: React.FC<ProjectUsersTabProps> = ({
   return (
     <div className="space-y-5 animate-fade-in">
       {/* Visuals & Team Insights Header */}
-      <div className="rounded-3xl border border-border bg-gradient-to-br from-card via-card to-primary/5 p-5 sm:p-6 shadow-sm space-y-4">
+      <div className="rounded-3xl border border-border bg-muted/30 p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-primary mb-1">
@@ -413,11 +425,10 @@ export const ProjectUsersTab: React.FC<ProjectUsersTabProps> = ({
             <p className="text-xs text-muted-foreground">Try clearing search or changing the role filter.</p>
           </div>
         ) : (
-          filteredMembers.map((member, index) => {
+          filteredMembers.map(member => {
             const st = memberStats.get(member.id) || { assignedTasks: [], assignedNotes: [], completedCount: 0 };
             const totalAssigned = st.assignedTasks.length + st.assignedNotes.length;
             const completionPct = totalAssigned > 0 ? Math.round((st.completedCount / totalAssigned) * 100) : 0;
-            const gradient = AVATAR_GRADIENTS[(member.id + index) % AVATAR_GRADIENTS.length];
             const isAssignOpen = expandedAssignUserId === member.id;
             const isNotesOpen = expandedNotesUserId === member.id;
             const memberNotes = notesByUser[member.id] || [];
@@ -431,14 +442,14 @@ export const ProjectUsersTab: React.FC<ProjectUsersTabProps> = ({
             return (
               <div
                 key={member.id}
-                className="rounded-2xl border border-border bg-card shadow-xs hover:border-primary/30 transition-all overflow-hidden"
+                className="rounded-2xl border border-border bg-card shadow-xs hover:border-primary/30 transition-colors duration-150 overflow-hidden"
               >
                 {/* List Row Main Strip */}
                 <div className="p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   {/* Identity & Role */}
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
                     <div
-                      className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${gradient} text-white font-black text-base flex items-center justify-center shadow-sm flex-shrink-0`}
+                      className="w-11 h-11 rounded-2xl bg-primary/15 text-primary border border-primary/25 font-black text-base flex items-center justify-center flex-shrink-0"
                     >
                       {member.name.trim().slice(0, 1).toUpperCase()}
                     </div>
@@ -701,11 +712,11 @@ export const ProjectUsersTab: React.FC<ProjectUsersTabProps> = ({
                         />
                         <button
                           type="button"
-                          disabled={!(newNoteText[member.id] || '').trim() || savingNoteId === member.id}
+                          disabled={!(newNoteText[member.id] || '').trim()}
                           onClick={() => void handleAddNote(member.id)}
                           className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 disabled:opacity-50"
                         >
-                          {savingNoteId === member.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                          <Plus className="w-3.5 h-3.5" />
                           Add Note
                         </button>
                       </div>

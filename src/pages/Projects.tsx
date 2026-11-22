@@ -68,6 +68,7 @@ import { CircleToggle } from '@/components/ToggleComponents';
 import { trackUsage, trackPageVisit } from '@/lib/usage';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { ROLE_OPTIONS, RolePermissionSelect } from '@/components/projects/RolePermissionSelect';
+import { writeCachedProjects } from '@/lib/projectsCache';
 import { PLAN_LIMITS as CENTRAL_PLAN_LIMITS, normalizePlanTier, getLimitButtonProps } from '@/lib/planLimits';
 
 type ProjectTab = 'home' | 'board' | 'list' | 'users' | 'milestones' | 'chat';
@@ -945,7 +946,9 @@ const Projects: React.FC = () => {
 
   // Keep the cache fresh after local mutations (create/rename/delete/...).
   useEffect(() => {
-    if (!user?.id || projectsLoading || projects.length === 0) return;
+    if (!user?.id || projectsLoading) return;
+    writeCachedProjects(user.id, projects);
+    if (projects.length === 0) return;
     try { localStorage.setItem(`projects_cache_${user.id}`, JSON.stringify(projects)); } catch {}
   }, [projects, projectsLoading, user?.id]);
 
@@ -1029,6 +1032,10 @@ const Projects: React.FC = () => {
   const archivedProjects = sortProjects(projects.filter(project => project.archived));
 
   const persistProject = async (projectId: number, updates: Partial<ProjectMeta>) => {
+    const previous = projects.find(p => p.id === projectId);
+    if (previous) {
+      setProjects(prev => prev.map(project => (project.id === projectId ? { ...project, ...updates } : project)));
+    }
     const response = await fetch(`/api/projects/${projectId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -1036,7 +1043,12 @@ const Projects: React.FC = () => {
       body: JSON.stringify(updates),
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || 'Failed to update project');
+    if (!response.ok) {
+      if (previous) {
+        setProjects(prev => prev.map(project => (project.id === projectId ? previous : project)));
+      }
+      throw new Error(data.error || 'Failed to update project');
+    }
     if (data.project) {
       setProjects(prev => prev.map(project => (project.id === data.project.id ? data.project : project)));
       return data.project as ProjectMeta;
@@ -1052,32 +1064,51 @@ const Projects: React.FC = () => {
       return;
     }
 
+    const name = newProjectName.trim();
+    const description = newProjectDescription.trim();
+    const color = newProjectColor;
+    const tempId = -Date.now();
+    const optimisticProject: ProjectMeta = {
+      id: tempId,
+      name,
+      description,
+      color,
+      archived: false,
+      completed: false,
+      inviteCode: '',
+      members: user
+        ? [{ id: user.id, name: user.name || user.email?.split('@')[0] || 'You', email: user.email || '', role: 'owner' }]
+        : [],
+      memberCount: user ? 1 : 0,
+      ownerId: user?.id || 0,
+    };
+    setProjects(prev => [...prev, optimisticProject]);
+    setSelectedProjectId(tempId);
+    ensureProjectColumns(tempId);
+    setNewProjectName('');
+    setNewProjectDescription('');
+    setNewProjectColor(STORAGE_COLORS[0]);
+    setAddingProject(false);
+
     const response = await fetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({
-        name: newProjectName.trim(),
-        description: newProjectDescription.trim(),
-        color: newProjectColor,
-      }),
+      body: JSON.stringify({ name, description, color }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      setProjects(prev => prev.filter(p => p.id !== tempId));
       toast({ title: 'Could not create project', description: data.message || data.error || 'Try again.' });
       if (response.status === 402) setLimitHint(true);
       return;
     }
 
     if (data.project) {
-      setProjects(prev => [...prev, data.project]);
-      setSelectedProjectId(data.project.id);
+      setProjects(prev => prev.map(p => (p.id === tempId ? data.project : p)));
+      setSelectedProjectId(prev => (prev === tempId ? data.project.id : prev));
       ensureProjectColumns(data.project.id);
     }
-    setNewProjectName('');
-    setNewProjectDescription('');
-    setNewProjectColor(STORAGE_COLORS[0]);
-    setAddingProject(false);
   };
 
   const handleInvite = async () => {
@@ -1506,13 +1537,36 @@ const Projects: React.FC = () => {
               localStorage.setItem(`project_order_${user?.id}`, JSON.stringify(finalOrder));
             }}
           >
-            <Droppable droppableId={droppableId} type="project" direction="vertical">
+            <Droppable
+              droppableId={droppableId}
+              type="project"
+              direction="vertical"
+              renderClone={(cloneProvided, _cloneSnapshot, rubric) => {
+                const project = items[rubric.source.index];
+                if (!project) return null;
+                return (
+                  <CenteredDragClone
+                    draggableProps={cloneProvided.draggableProps}
+                    dragHandleProps={cloneProvided.dragHandleProps}
+                    innerRef={cloneProvided.innerRef}
+                    style={cloneProvided.draggableProps.style as any}
+                  >
+                    <div className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-card px-3 py-3 shadow-xl">
+                      <div className="p-1 -ml-1 rounded flex items-center justify-center text-muted-foreground/60">
+                        <GripVertical className="h-4 w-4" />
+                      </div>
+                      <div className="h-3 w-3 flex-shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
+                      <p className="truncate text-sm font-medium text-foreground flex-1">{project.name}</p>
+                    </div>
+                  </CenteredDragClone>
+                );
+              }}
+            >
               {(provided) => (
                 <div ref={provided.innerRef} {...provided.droppableProps} className="space-y-2">
                   {items.map((project, idx) => (
                     <Draggable key={project.id} draggableId={`project-${project.id}`} index={idx} isDragDisabled={editingProjectId === project.id}>
-                      {(dragProvided, dragSnapshot) => {
-                        const row = (
+                      {(dragProvided, dragSnapshot) => (
                         <div
                           ref={dragProvided.innerRef}
                           {...dragProvided.draggableProps}
@@ -1522,7 +1576,7 @@ const Projects: React.FC = () => {
                           className={cn(
                             'group relative cursor-grab active:cursor-grabbing rounded-2xl border px-3 py-3 transition-[background-color,border-color,box-shadow] duration-150',
                             selectedProject?.id === project.id ? 'border-primary bg-primary/5 shadow-sm' : 'border-border bg-background hover:border-primary/30 hover:bg-muted/40',
-                            dragSnapshot.isDragging ? 'shadow-lg border-primary/40 bg-card' : ''
+                            dragSnapshot.isDragging ? 'opacity-60 border-primary/40 bg-card' : ''
                           )}
                         >
                           <div className="flex items-center gap-3">
@@ -1565,7 +1619,7 @@ const Projects: React.FC = () => {
                                 {project.archived && <Lock className="h-3.5 w-3.5 text-amber-500" />}
                               </div>
                             </div>
-                  <div className="flex items-center gap-1 opacity-0 transition-all group-hover:opacity-100">
+                  <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                               <button
                                 data-project-menu-toggle
                                 onClick={(e) => openProjectMenu(e, project.id)}
@@ -1576,11 +1630,7 @@ const Projects: React.FC = () => {
                             </div>
                           </div>
                         </div>
-                        );
-                        // Portal the dragged row to <body> so ancestor transforms/filters can't
-                        // offset rbd's position:fixed placement — keeps the row under the cursor.
-                        return dragSnapshot.isDragging && typeof document !== 'undefined' ? createPortal(row, document.body) : row;
-                      }}
+                      )}
                     </Draggable>
                   ))}
                   {provided.placeholder}
@@ -1923,6 +1973,7 @@ const Projects: React.FC = () => {
                       dragHandleProps={cloneProvided.dragHandleProps}
                       innerRef={cloneProvided.innerRef}
                       style={cloneProvided.draggableProps.style as any}
+                      zoom={boardZoom}
                     >
                       <div className="w-80 flex items-center gap-2 px-3 py-2.5 rounded-xl border border-primary/40 bg-card shadow-lg">
                         <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: col.color }} />
@@ -2044,9 +2095,9 @@ const conversationProps = {
   );
 
   return (
-    <div className="flex h-full flex-1 min-h-0 flex-col overflow-hidden bg-gradient-to-br from-background via-background to-muted/30 lg:flex-row">
+    <div className="flex h-full flex-1 min-h-0 flex-col overflow-hidden bg-muted/20 lg:flex-row">
       <aside className={cn(
-        'flex flex-col border-b border-border/70 bg-card/70 backdrop-blur-xl lg:border-b-0 lg:border-r transition-all duration-300',
+        'flex flex-col border-b border-border/70 bg-card lg:border-b-0 lg:border-r transition-all duration-300',
         sidebarCollapsed ? 'lg:w-16' : 'lg:w-80 w-full'
       )}>
         <div className="border-b border-border px-5 h-16 flex items-center justify-between flex-shrink-0">
@@ -2755,7 +2806,7 @@ const conversationProps = {
           key={currentTask.id}
           task={currentTask}
           boardColumns={board.columns}
-          projects={projects.map(p => ({ id: p.id, name: p.name, color: p.color, description: p.description }))}
+          projects={projects.map(p => ({ id: p.id, name: p.name, color: p.color, description: p.description, members: p.members }))}
           allTags={allTags}
           onClose={() => setSelectedTask(null)}
           onUpdateTask={(taskId, updates) => updateTask(taskId, updates)}
@@ -2783,7 +2834,7 @@ const conversationProps = {
         <NoteFullView
           task={currentNote}
           boardColumns={board.columns}
-          projects={projects.map(p => ({ id: p.id, name: p.name, color: p.color, description: p.description }))}
+          projects={projects.map(p => ({ id: p.id, name: p.name, color: p.color, description: p.description, members: p.members }))}
           allTags={allTags}
           onClose={() => setSelectedNote(null)}
           onUpdateTask={(taskId, updates) => notesCtx.updateTask(taskId, updates)}

@@ -489,6 +489,11 @@ export const ProjectConversation: React.FC<Props> = ({
       e.dataTransfer?.getData('application/x-planner-item') ||
       e.dataTransfer?.getData('text/plain') ||
       '';
+    if (activeFallback && !isProjectItem(activeFallback.type, activeFallback.id, activeFallback.projectId)) {
+      rejectForeignItem();
+      return;
+    }
+
     if (rawData) {
       try {
         const parsed = JSON.parse(rawData);
@@ -516,6 +521,9 @@ export const ProjectConversation: React.FC<Props> = ({
         if (matchedNote) {
           void postLinkedCard({ type: 'note', id: String(matchedNote.id), title: matchedNote.title });
           return;
+        }
+        if (query) {
+          rejectForeignItem();
         }
       }
     }
