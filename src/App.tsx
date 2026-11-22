@@ -395,9 +395,9 @@ const AuthLoader = () => (
 const PageLoader = () => {
   // Layout-matching skeleton paints instantly; the "stuck" hint only appears
   // on genuinely slow chunk loads so users get feedback instead of a wait.
-  const [stuck, setStuck] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setStuck(true), 2500); return () => clearTimeout(t); }, []);
-  if (stuck) {
+  const [showSkeleton, setShowSkeleton] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setShowSkeleton(true), 80); return () => clearTimeout(t); }, []);
+  if (showSkeleton) {
     return (
       <div className="flex-1 min-h-0 overflow-y-auto bg-background">
         <PageSkeleton />

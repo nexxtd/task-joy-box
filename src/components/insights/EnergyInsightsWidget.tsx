@@ -3,6 +3,8 @@ import { Battery, Brain, RefreshCw, Sparkles, Clock, Target, ShieldAlert } from 
 import { CollapsibleRow, CollapseAllToggle, EmptyState, useExpanded } from './InsightWidgets';
 import { ENERGY_UPDATED_EVENT } from '@/utils/energyStats';
 import { useLanguage } from '@/context/LanguageContext';
+import { Skeleton } from '@/components/ui/skeleton';
+import { fetchEnergyRemoteCached, readCachedEnergyRemote, readEnergyAiCache, writeEnergyAiCache } from '@/lib/insightsCache';
 
 type Slot = 'morning' | 'midday' | 'afternoon';
 type Level = 'low' | 'medium' | 'high';
@@ -319,12 +321,14 @@ export function EnergyInsightsBody() {
   const [entries, setEntries] = useState<EnergyEntry[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
+      const local = raw ? JSON.parse(raw) : [];
+      const cached = readCachedEnergyRemote();
+      return Array.isArray(cached) ? mergeEnergyEntries(Array.isArray(local) ? local : [], cached) : (Array.isArray(local) ? local : []);
     } catch {
       return [];
     }
   });
-  const [aiByKey, setAiByKey] = useState<Record<string, DeepEnergyAnalysis>>({});
+  const [aiByKey, setAiByKey] = useState<Record<string, DeepEnergyAnalysis>>(() => readEnergyAiCache());
   const [aiLoading, setAiLoading] = useState(false);
   const lastFetchedRef = useRef<string>('');
 
@@ -338,14 +342,12 @@ export function EnergyInsightsBody() {
     }
   }, []);
 
-  const syncRemoteEntries = useCallback(async () => {
+  const syncRemoteEntries = useCallback(async (force = false) => {
     const local = readLocalEntries();
     try {
-      const res = await fetch('/api/energy', { credentials: 'include' });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data?.grouped)) {
-        const merged = mergeEnergyEntries(local, data.grouped);
+      const grouped = await fetchEnergyRemoteCached(force);
+      if (Array.isArray(grouped)) {
+        const merged = mergeEnergyEntries(local, grouped);
         setEntries(merged);
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
@@ -357,10 +359,10 @@ export function EnergyInsightsBody() {
   }, [readLocalEntries]);
 
   useEffect(() => {
-    void syncRemoteEntries();
+    void syncRemoteEntries(false);
     const refresh = () => {
       setEntries(readLocalEntries());
-      void syncRemoteEntries();
+      void syncRemoteEntries(true);
     };
     window.addEventListener('storage', refresh);
     window.addEventListener(ENERGY_UPDATED_EVENT, refresh);
@@ -374,7 +376,7 @@ export function EnergyInsightsBody() {
 
   const fetchDeepAnalysis = useCallback(async (force = false) => {
     if (entries.length === 0) return;
-    if (!force && lastFetchedRef.current === analysisKey) return;
+    if (!force && (lastFetchedRef.current === analysisKey || aiByKey[analysisKey])) return;
     lastFetchedRef.current = analysisKey;
     setAiLoading(true);
     try {
@@ -387,6 +389,7 @@ export function EnergyInsightsBody() {
       if (!res.ok) return;
       const data = await res.json();
       if (data?.headline && data?.patternSummary) {
+        writeEnergyAiCache(analysisKey, data);
         setAiByKey(prev => ({ ...prev, [analysisKey]: data }));
       }
     } catch {
@@ -394,7 +397,7 @@ export function EnergyInsightsBody() {
     } finally {
       setAiLoading(false);
     }
-  }, [analysisKey, entries, lang, timeRange]);
+  }, [aiByKey, analysisKey, entries, lang, timeRange]);
 
   useEffect(() => {
     void fetchDeepAnalysis(false);
@@ -531,12 +534,11 @@ export function EnergyInsightsBody() {
           }
         >
           {aiLoading && !deepAnalysis ? (
-            <p className="text-xs text-muted-foreground py-1 flex items-center gap-1.5">
-              <Brain className="w-3.5 h-3.5 text-primary animate-pulse" />
-              {t('Generating deep analysis for {{range}}...', {
-                range: t(RANGES.find(r => r.id === timeRange)?.label || '1 Week'),
-              })}
-            </p>
+            <div className="space-y-1.5 py-1" aria-busy="true">
+              <Skeleton className="h-3.5 w-3/4" />
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-5/6" />
+            </div>
           ) : deepAnalysis ? (
             <div className="space-y-2 py-1 text-xs">
               <p className="font-semibold text-foreground leading-relaxed">{deepAnalysis.headline}</p>

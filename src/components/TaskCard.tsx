@@ -11,10 +11,11 @@ interface TaskCardProps {
   onClick: () => void;
   isDragging?: boolean;
   onToggleComplete?: (e: React.MouseEvent) => void;
+  onUpdateTask?: (updates: Partial<Task>) => void;
   canEdit?: boolean;
 }
 
-const TaskCard: React.FC<TaskCardProps> = React.memo(({ task, onClick, isDragging, onToggleComplete, canEdit = true }) => {
+const TaskCard: React.FC<TaskCardProps> = React.memo(({ task, onClick, isDragging, onToggleComplete, onUpdateTask, canEdit = true }) => {
   const { open: openDeepFocus } = useDeepFocus();
   const { totalItems, doneItems, subtaskTotal, subtaskDone, isOverdue } = React.useMemo(() => {
     const totalItems = task.checklists.reduce((s, c) => s + c.items.length, 0);
@@ -34,7 +35,13 @@ const TaskCard: React.FC<TaskCardProps> = React.memo(({ task, onClick, isDraggin
     <div
       draggable={true}
       onDragStart={e => {
-        startPlannerItemDrag(e, { type: 'task', id: task.id, title: task.title });
+        startPlannerItemDrag(e, {
+          type: 'task',
+          id: task.id,
+          title: task.title,
+          projectId: task.projectId ?? null,
+          projectName: task.projectName,
+        });
       }}
       onDragEnd={endPlannerItemDrag}
       onClick={onClick}
@@ -59,7 +66,7 @@ const TaskCard: React.FC<TaskCardProps> = React.memo(({ task, onClick, isDraggin
           <div className="w-2.5 h-2.5 rounded-full shadow-sm flex-shrink-0" style={{ backgroundColor: task.color }} />
         )}
         <p className={`text-sm font-bold text-foreground leading-snug truncate flex-1 ${task.completed ? 'line-through text-muted-foreground' : ''}`}>{task.title}</p>
-        <AssignedBadge task={task} />
+        <AssignedBadge task={task} onUpdateTask={onUpdateTask} canEdit={canEdit} />
         <button
           onClick={handleDeepFocusClick}
           className="ml-auto opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 transition-opacity p-2 -m-1 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-primary/10 rounded text-muted-foreground hover:text-primary"

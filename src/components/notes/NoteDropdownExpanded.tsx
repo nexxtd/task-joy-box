@@ -4,7 +4,9 @@ import { Task, Label, LabelColor, ChecklistItem } from '@/types/board';
 import TaskMediaSections from '@/components/shared/TaskMediaSections';
 import { SquareToggle } from '@/components/ToggleComponents';
 import AutoGrowTextarea from '@/components/shared/AutoGrowTextarea';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
+import { useOptionalNotesContext } from '@/context/NotesContext';
 import { readTaskSections, writeTaskSections, readExpandedLists } from '@/lib/taskSectionState';
 import {
   DragDropContext,
@@ -63,9 +65,16 @@ export const NoteDropdownExpanded: React.FC<NoteDropdownExpandedProps> = ({
     () => readExpandedLists(note.id, (note.checklists || []).map(c => c.id)),
   );
   const { user } = useAuth();
+  const notesCtx = useOptionalNotesContext();
   const isPremium = user?.subscriptionTier === 'pro' || user?.subscriptionTier === 'premium';
 
-  React.useEffect(() => { setDescription(note.description || ''); }, [note.id]);
+  React.useEffect(() => {
+    if (note._bodyDeferred) {
+      void notesCtx?.loadNoteBody?.(note.id);
+    }
+  }, [note.id, note._bodyDeferred, notesCtx]);
+
+  React.useEffect(() => { setDescription(note.description || ''); }, [note.id, note._bodyDeferred]);
 
   useEffect(() => {
     const prev = readTaskSections(note.id);
@@ -207,13 +216,21 @@ export const NoteDropdownExpanded: React.FC<NoteDropdownExpandedProps> = ({
       {/* Content */}
       <div>
         <h4 className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Content</h4>
-        <textarea
-          value={description}
-          onChange={e => setDescription(e.target.value)}
-          onBlur={saveDescription}
-          rows={3}
-          className="w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground resize-y focus:outline-none focus:ring-2 focus:ring-primary/20 min-h-[80px]"
-        />
+        {note._bodyDeferred ? (
+          <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3 min-h-[80px]" aria-busy="true">
+            <Skeleton className="h-3.5 w-3/4" />
+            <Skeleton className="h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-2/3" />
+          </div>
+        ) : (
+          <textarea
+            value={description}
+            onChange={e => setDescription(e.target.value)}
+            onBlur={saveDescription}
+            rows={3}
+            className="w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground resize-y focus:outline-none focus:ring-2 focus:ring-primary/20 min-h-[80px]"
+          />
+        )}
       </div>
 
       {/* Checklists — same logic as the task dropdown: edit / delete / hide / move lists, edit / move / delete items */}

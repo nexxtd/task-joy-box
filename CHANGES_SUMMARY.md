@@ -40,9 +40,10 @@ PATCH /api/admin/tickets/:id - Update ticket status
 ### Database Schema Updates Needed
 The following features require schema changes and backend routes:
 
-1. **Task Assignment/Unassignment**
-   - Add `assignedTo` field to tasks table
-   - Add unassign functionality in task dropdown
+1. **Task Assignment/Unassignment (Reversed Removal Decision — Active)**
+   - Restored inline "Assigned to" badge directly next to the expand arrow on all task and note rows (`AssignedBadge` + `AssigneeModal`)
+   - Supports tag-style popup to assign/unassign or invite project members
+   - Strictly restricts assignment to members of that item's project and automatically clears assignments when a member leaves or is removed
 
 2. **Collapsible Project Sidebar**
    - Frontend state already supported

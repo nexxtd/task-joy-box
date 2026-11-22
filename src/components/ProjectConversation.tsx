@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '@/hooks/use-toast';
 import { createPortal } from 'react-dom';
 import {
+  AlertTriangle,
   Download,
   FileText,
   GripVertical,
@@ -269,7 +270,55 @@ export const ProjectConversation: React.FC<Props> = ({
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [linkPickerOpen]);
 
-  const canSend = Boolean(input.trim() || file) && !sending && Boolean(projectId);
+  const canSend = Boolean(input.trim() || file || link) && !sending && Boolean(projectId);
+
+  const postLinkedCard = async (item: { type: 'task' | 'note'; id: string; title: string; column?: string }) => {
+    if (!projectId) return;
+    const tempId = `temp-link-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimistic: ConversationMessage = {
+      id: tempId,
+      text: '',
+      authorName: 'You',
+      authorId: currentUserId,
+      createdAt: new Date().toISOString(),
+      linkedType: item.type,
+      linkedId: String(item.id),
+      linkedTitle: item.title,
+      linkedColumn: item.column || null,
+    };
+    setMessages(prev => [...prev, optimistic]);
+    try {
+      const form = new FormData();
+      form.append('message', '');
+      form.append('linkedType', item.type);
+      form.append('linkedId', String(item.id));
+      form.append('linkedTitle', item.title);
+      form.append('linkedColumn', item.column || '');
+      const res = await fetch(`/api/projects/${projectId}/chat`, {
+        method: 'POST',
+        credentials: 'include',
+        body: form,
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      const m = data?.message;
+      if (m?.id) {
+        setMessages(prev => prev.map(msg => msg.id === tempId ? {
+          id: String(m.id),
+          text: m.message || '',
+          authorName: m.authorName || 'You',
+          authorId: m.userId ?? currentUserId,
+          createdAt: m.createdAt || optimistic.createdAt,
+          linkedType: m.linkedType ?? optimistic.linkedType,
+          linkedId: m.linkedId ?? optimistic.linkedId,
+          linkedTitle: m.linkedTitle ?? optimistic.linkedTitle,
+          linkedColumn: m.linkedColumn ?? optimistic.linkedColumn,
+        } : msg));
+      }
+    } catch {
+      // Keep posted local card visible in offline/test environments
+    }
+  };
 
   const handleSend = async () => {
     if (!canSend || !projectId) return;
@@ -361,17 +410,21 @@ export const ProjectConversation: React.FC<Props> = ({
   };
 
   const [isDropTarget, setIsDropTarget] = useState(false);
-  const [dropHintKind, setDropHintKind] = useState<'file' | 'planner'>('planner');
+  const [dropHintKind, setDropHintKind] = useState<'file' | 'planner' | 'invalid'>('planner');
 
   // Only this project's own tasks and notes may be dropped into its chat.
-  const isProjectItem = (type: 'task' | 'note', id: string | number) => {
+  const isProjectItem = (type: 'task' | 'note', id: string | number, itemProjectId?: number | null) => {
+    if (itemProjectId !== undefined) {
+      if (itemProjectId === null) return false;
+      return Number(itemProjectId) === Number(projectId);
+    }
     const list = type === 'note' ? notes : tasks;
     return list.some(item => String(item.id) === String(id));
   };
   const rejectForeignItem = () => {
     toast({
-      title: 'Not part of this project',
-      description: 'Only tasks and notes from this project can be shared in its chat.',
+      title: 'Not in this project',
+      description: `Only tasks and notes in ${projectName} can be dropped into its chat.`,
       variant: 'destructive',
     });
   };
@@ -379,20 +432,22 @@ export const ProjectConversation: React.FC<Props> = ({
   const handleDragOver = (e: React.DragEvent) => {
     const types = Array.from(e.dataTransfer?.types || []);
     const activeItem = getActiveDraggedPlannerItem();
-    if (activeItem && !isProjectItem(activeItem.type, activeItem.id)) {
+    if (activeItem && !isProjectItem(activeItem.type, activeItem.id, activeItem.projectId)) {
+      e.preventDefault();
       e.dataTransfer.dropEffect = 'none';
-      if (isDropTarget) setIsDropTarget(false);
+      if (dropHintKind !== 'invalid') setDropHintKind('invalid');
+      if (!isDropTarget) setIsDropTarget(true);
       return;
     }
     const hasFiles = types.includes('Files');
     const hasPlanner =
       types.includes('application/x-planner-item') ||
-      Boolean(getActiveDraggedPlannerItem()) ||
+      Boolean(activeItem) ||
       types.includes('text/plain');
     if (!hasFiles && !hasPlanner) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    const nextKind: 'file' | 'planner' = hasFiles && !getActiveDraggedPlannerItem() ? 'file' : 'planner';
+    const nextKind: 'file' | 'planner' = hasFiles && !activeItem ? 'file' : 'planner';
     if (dropHintKind !== nextKind) setDropHintKind(nextKind);
     if (!isDropTarget) setIsDropTarget(true);
   };
@@ -438,11 +493,11 @@ export const ProjectConversation: React.FC<Props> = ({
       try {
         const parsed = JSON.parse(rawData);
         if (parsed && (parsed.type === 'task' || parsed.type === 'note') && parsed.id) {
-          if (!isProjectItem(parsed.type, parsed.id)) {
+          if (!isProjectItem(parsed.type, parsed.id, parsed.projectId)) {
             rejectForeignItem();
             return;
           }
-          setLink({
+          void postLinkedCard({
             type: parsed.type,
             id: String(parsed.id),
             title: String(parsed.title || (parsed.type === 'note' ? 'Untitled note' : 'Untitled task')),
@@ -454,23 +509,23 @@ export const ProjectConversation: React.FC<Props> = ({
         const query = rawData.trim().toLowerCase();
         const matchedTask = tasks.find(t => t.title.toLowerCase() === query);
         if (matchedTask) {
-          setLink({ type: 'task', id: String(matchedTask.id), title: matchedTask.title, column: matchedTask.columnName });
+          void postLinkedCard({ type: 'task', id: String(matchedTask.id), title: matchedTask.title, column: matchedTask.columnName });
           return;
         }
         const matchedNote = notes.find(n => n.title.toLowerCase() === query);
         if (matchedNote) {
-          setLink({ type: 'note', id: String(matchedNote.id), title: matchedNote.title });
+          void postLinkedCard({ type: 'note', id: String(matchedNote.id), title: matchedNote.title });
           return;
         }
       }
     }
 
     if (activeFallback) {
-      if (!isProjectItem(activeFallback.type, activeFallback.id)) {
+      if (!isProjectItem(activeFallback.type, activeFallback.id, activeFallback.projectId)) {
         rejectForeignItem();
         return;
       }
-      setLink({
+      void postLinkedCard({
         type: activeFallback.type,
         id: String(activeFallback.id),
         title: String(activeFallback.title || (activeFallback.type === 'note' ? 'Untitled note' : 'Untitled task')),
@@ -480,19 +535,41 @@ export const ProjectConversation: React.FC<Props> = ({
   };
 
   const dropOverlay = isDropTarget && (
-    <div className="absolute inset-0 z-30 bg-primary/15 border-2 border-dashed border-primary rounded-2xl flex flex-col items-center justify-center pointer-events-none backdrop-blur-[1px] transition-all animate-fade-in">
-      <div className="p-3 rounded-full bg-card shadow-lg text-primary mb-2">
-        {dropHintKind === 'file' ? (
+    <div
+      className={cn(
+        'absolute inset-0 z-30 border-2 border-dashed rounded-2xl flex flex-col items-center justify-center pointer-events-none backdrop-blur-[1px] transition-all animate-fade-in px-4 text-center',
+        dropHintKind === 'invalid'
+          ? 'bg-destructive/10 border-destructive/70'
+          : 'bg-primary/15 border-primary',
+      )}
+    >
+      <div
+        className={cn(
+          'p-3 rounded-full bg-card shadow-lg mb-2',
+          dropHintKind === 'invalid' ? 'text-destructive' : 'text-primary',
+        )}
+      >
+        {dropHintKind === 'invalid' ? (
+          <AlertTriangle className="w-6 h-6" />
+        ) : dropHintKind === 'file' ? (
           <Upload className="w-6 h-6 animate-bounce" />
         ) : (
           <Link2 className="w-6 h-6 animate-pulse" />
         )}
       </div>
-      <span className="text-sm font-semibold text-foreground">
-        {dropHintKind === 'file' ? 'Drop file to attach' : 'Drop task or note to reference'}
+      <span className={cn('text-sm font-semibold', dropHintKind === 'invalid' ? 'text-destructive' : 'text-foreground')}>
+        {dropHintKind === 'invalid'
+          ? 'Not in this project'
+          : dropHintKind === 'file'
+            ? 'Drop file to attach'
+            : 'Drop to share link card'}
       </span>
       <span className="text-[11px] text-muted-foreground mt-0.5">
-        {dropHintKind === 'file' ? 'Images, PDF, Office docs, TXT (max 25MB)' : 'Links directly in this conversation'}
+        {dropHintKind === 'invalid'
+          ? `Only tasks and notes assigned to ${projectName} can be dropped here`
+          : dropHintKind === 'file'
+            ? 'Images, PDF, Office docs, TXT (max 25MB)'
+            : `Posts a link card into ${projectName}`}
       </span>
     </div>
   );

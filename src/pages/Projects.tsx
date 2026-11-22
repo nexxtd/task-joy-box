@@ -1,6 +1,6 @@
 import { useLanguage } from '@/context/LanguageContext';
 import { dateLocale } from '@/i18n/format';
-import React, { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback, lazy, Suspense } from 'react';
 import { flushSync, createPortal } from 'react-dom';
 import { DragDropContext, Droppable, DropResult, Draggable, DragStart, BeforeCapture } from '@hello-pangea/dnd';
 import {
@@ -57,8 +57,10 @@ import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/utils';
 import { useWidgetGrid, cellStyle, type GridWidgetDef } from '@/hooks/useWidgetGrid';
 import { WidgetCatalog } from '@/components/shared/WidgetCatalog';
-import { getTaskAssignees } from '@/components/shared/AssignedBadge';
-import { PROJECT_HOME_WIDGETS, PROJECT_HOME_STORAGE_KEY, defaultProjectHomeLayout, type ProjectHomeWidgetType } from '@/components/projects/projectHomeWidgets';
+import { getTaskAssignees, stripMemberFromTask } from '@/components/shared/AssignedBadge';
+import { invalidateProjectsCache } from '@/lib/projectsCache';
+import { PROJECT_HOME_WIDGETS, PROJECT_HOME_STORAGE_KEY, defaultProjectHomeLayout, legacyDefaultProjectHomeLayout, type ProjectHomeWidgetType } from '@/components/projects/projectHomeWidgets';
+import { ProjectHomeWidgetBody } from '@/components/projects/ProjectHomeCardBody';
 import { Label, LabelColor, DEFAULT_LABELS, Task } from '@/types/board';
 import { fetchTags, createTag, deleteTag, updateTag } from '@/services/tagService';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -804,6 +806,11 @@ const Projects: React.FC = () => {
 
   const currentTask = selectedTask ? board.tasks.find(t => t.id === selectedTask.id) : null;
   const currentNote = selectedNote ? notesCtx.board.tasks.find(t => t.id === selectedNote.id) ?? selectedNote : null;
+  useEffect(() => {
+    if (selectedNote?.id) {
+      void notesCtx.loadNoteBody?.(selectedNote.id);
+    }
+  }, [selectedNote?.id, notesCtx.loadNoteBody]);
   const projectTasks = useMemo(
     () => board.tasks.filter(task => task.projectId === selectedProject?.id),
     [board.tasks, selectedProject?.id]
@@ -840,10 +847,6 @@ const Projects: React.FC = () => {
     [projectNotes, boardColumnById]
   );
 
-  const totalTasks = projectTasks.length;
-  const completedTasks = projectTasks.filter(task => task.completed || task.columnId.toLowerCase().includes('completed')).length;
-  const overdueTasks = projectTasks.filter(task => task.dueDate && new Date(task.dueDate) < new Date() && !task.completed).length;
-  const progressPct = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
   const recentActivity = useMemo(
     () => [...projectTasks]
       .sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime())
@@ -867,6 +870,7 @@ const Projects: React.FC = () => {
     defs: PROJECT_HOME_WIDGETS,
     storageKey: PROJECT_HOME_STORAGE_KEY,
     defaultLayout: defaultProjectHomeLayout,
+    legacyDefaults: [legacyDefaultProjectHomeLayout],
     tier: 'pro',
   });
   useEffect(() => {
@@ -1123,6 +1127,20 @@ const Projects: React.FC = () => {
     setProjectToDelete(null);
   };
 
+  const clearMemberAssignmentsInProject = useCallback((projectId: number, memberId: number) => {
+    board.tasks.forEach(t => {
+      if (t.projectId !== projectId) return;
+      const patch = stripMemberFromTask(t, memberId);
+      if (patch) updateTask(t.id, patch);
+    });
+    notesCtx.board.tasks.forEach(n => {
+      if (n.projectId !== projectId) return;
+      const patch = stripMemberFromTask(n, memberId);
+      if (patch) notesCtx.updateTask(n.id, patch);
+    });
+    invalidateProjectsCache(user?.id);
+  }, [board.tasks, notesCtx, updateTask, user?.id]);
+
   const handleLeaveConfirm = async () => {
     if (projectToLeave === null) return;
     const response = await fetch(`/api/projects/${projectToLeave}/leave`, {
@@ -1130,6 +1148,7 @@ const Projects: React.FC = () => {
       credentials: 'include',
     });
     if (response.ok) {
+      if (user?.id) clearMemberAssignmentsInProject(projectToLeave, user.id);
       setProjects(prev => prev.filter(project => project.id !== projectToLeave));
       if (selectedProjectId === projectToLeave) {
         const remaining = projects.filter(project => project.id !== projectToLeave);
@@ -1636,406 +1655,58 @@ const Projects: React.FC = () => {
     );
   };
 
-  const renderMembersList = () => (
-    <div className="space-y-2">
-      {selectedProject?.members.length ? selectedProject.members.map(member => (
-        <button
-          key={member.id}
-          onClick={() => {
-            if (canManage) {
-              setSelectedMember(member);
-            }
-          }}
-          className={cn(
-            'group flex w-full items-center gap-2 rounded-full border border-border bg-muted/20 px-3 py-2 text-xs text-left transition-colors',
-            canManage ? 'hover:border-primary/40 hover:bg-muted/50 cursor-pointer' : 'cursor-default'
-          )}
-        >
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-[10px] font-semibold text-background flex-shrink-0">
-            {member.name.slice(0, 1).toUpperCase()}
-          </div>
-          <span className="text-foreground font-medium truncate">{member.name}</span>
-          <span className="text-muted-foreground capitalize ml-auto flex-shrink-0">{member.role}</span>
-        </button>
-      )) : (
-        <div className="rounded-2xl border border-dashed border-border bg-muted/20 p-4 text-xs text-muted-foreground">
-          No members yet
-        </div>
-      )}
-    </div>
+  const renderProjectWidget = (widget: { type: ProjectHomeWidgetType; w: number; h: number }): React.ReactNode => (
+    <ProjectHomeWidgetBody
+      type={widget.type}
+      width={widget.w}
+      height={widget.h}
+      project={selectedProject}
+      projectTasks={projectTasks}
+      projectNotes={projectNotes}
+      columns={board.columns}
+      milestones={milestones}
+      recentActivity={recentActivity}
+      joinRequests={joinRequests}
+      canEdit={canEdit}
+      canManage={canManage}
+      currentUserRole={currentUserRole}
+      joinDecisionId={joinDecisionId}
+      onNavigateTab={(tab) => setCurrentTab(tab)}
+      onOpenNotesPage={() => navigate(selectedProject?.id ? `/notes?project=${selectedProject.id}` : '/notes')}
+      onUpdateDescription={(description) => updateSelectedProject({ description })}
+      onOpenTask={(task) => setSelectedTask(task)}
+      onOpenNote={(note) => {
+        void notesCtx.loadNoteBody?.(note.id);
+        setSelectedNote(note);
+      }}
+      onSelectMember={(member) => setSelectedMember(member as ProjectMember)}
+      onAddMilestone={() => {
+        setEditingMilestoneId(null);
+        setNewMilestoneName('');
+        setNewMilestoneDate('');
+        setNewMilestoneDesc('');
+        setShowMilestonePopup(true);
+      }}
+      onToggleMilestone={(m) => handleToggleMilestone(m)}
+      onEditMilestone={(milestone) => {
+        setEditingMilestoneId(milestone.id);
+        setNewMilestoneName(milestone.name);
+        setNewMilestoneDate(milestone.date);
+        setNewMilestoneDesc(milestone.description || '');
+        setShowMilestonePopup(true);
+      }}
+      onDeleteMilestone={(id) => { void handleDeleteMilestoneFromTab(id); }}
+      onJoinDecision={(requestId, action) => { void handleJoinDecision(requestId, action); }}
+    />
   );
-
-  const renderJoinRequests = () => {
-    if (!canManage) {
-      return <EmptyState title="Owner only" description="Only the project owner can review join requests." />;
-    }
-    if (joinRequests.length === 0) {
-      return <EmptyState title="No pending requests" description="New requests to join will show up here." />;
-    }
-    return (
-      <div className="space-y-2">
-        {joinRequests.map(request => (
-          <div key={request.id} className="rounded-2xl border border-border bg-muted/20 px-3 py-2.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary flex-shrink-0">
-                {request.name.slice(0, 1).toUpperCase()}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-foreground truncate">{request.name}</p>
-                <p className="text-[11px] text-muted-foreground truncate">{request.email}</p>
-              </div>
-            </div>
-            <div className="flex gap-2 mt-2">
-              <button
-                onClick={() => handleJoinDecision(request.id, 'approve')}
-                disabled={joinDecisionId !== null}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary px-2 py-2 text-[11px] font-bold text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
-              >
-                <Check className="h-3.5 w-3.5" />
-                Approve
-              </button>
-              <button
-                onClick={() => handleJoinDecision(request.id, 'deny')}
-                disabled={joinDecisionId !== null}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-destructive/30 px-2 py-2 text-[11px] font-bold text-destructive hover:bg-destructive/10 disabled:opacity-50 transition-colors"
-              >
-                <X className="h-3.5 w-3.5" />
-                Deny
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  };
-
-  const renderProjectDetails = () => (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {selectedProject?.completed && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-600">
-            <CheckCircle2 className="h-3.5 w-3.5" />Completed
-          </span>
-        )}
-        {selectedProject?.archived && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-600">
-            <Lock className="h-3.5 w-3.5" />Archived
-          </span>
-        )}
-        {!canEdit && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-600">
-            <EyeOff className="h-3.5 w-3.5" />View only
-          </span>
-        )}
-        <span className="inline-flex items-center gap-1 rounded-full bg-muted/60 px-3 py-1 text-xs font-medium text-muted-foreground capitalize">
-          Your role: {currentUserRole}
-        </span>
-      </div>
-      <textarea
-        value={selectedProject?.description || ''}
-        onChange={e => { if (canEdit) updateSelectedProject({ description: e.target.value }); }}
-        readOnly={!canEdit || Boolean(selectedProject?.archived || selectedProject?.completed)}
-        rows={3}
-        className="w-full rounded-2xl border border-border bg-muted/30 px-4 py-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/20 read-only:cursor-not-allowed read-only:opacity-75 resize-none"
-        placeholder={canEdit ? 'What is this project about?' : 'No description'}
-      />
-    </div>
-  );
-
-  const renderMilestoneList = () => (
-    <div className="space-y-2">
-      {canEdit && (
-        <button
-          onClick={() => {
-            setEditingMilestoneId(null);
-            setNewMilestoneName('');
-            setNewMilestoneDate('');
-            setNewMilestoneDesc('');
-            setShowMilestonePopup(true);
-          }}
-          className="w-full rounded-xl border border-dashed border-border bg-muted/20 px-3 py-2 text-xs font-semibold text-primary hover:bg-muted/40 transition-colors"
-        >
-          + Add milestone
-        </button>
-      )}
-      {milestones.length > 0 ? (
-        milestones.map(milestone => (
-          <div key={milestone.id} className={`flex items-start justify-between rounded-xl border p-3 transition-colors ${milestone.completed ? 'border-label-green/20 bg-label-green/5' : 'border-border bg-muted/20 hover:bg-muted/30'}`}>
-            <div className="flex items-start gap-2 min-w-0 flex-1">
-              <div onClick={e => e.stopPropagation()} className="mt-0.5">
-                <CircleToggle
-                  completed={!!milestone.completed}
-                  onClick={() => handleToggleMilestone(milestone)}
-                  size="sm"
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className={`text-xs font-semibold truncate ${milestone.completed ? 'text-muted-foreground/60 line-through' : 'text-foreground'}`}>{milestone.name}</p>
-                <p className="text-[10px] text-muted-foreground mt-0.5">
-                  {new Date(milestone.date + 'T12:00:00').toLocaleDateString(dateLocale())}
-                </p>
-                {milestone.description && <p className={`text-[10px] mt-1 break-words ${milestone.completed ? 'text-muted-foreground/50' : 'text-muted-foreground/80'}`}>{milestone.description}</p>}
-              </div>
-            </div>
-            {canEdit && (
-              <div className="flex items-center gap-1 ml-2 flex-shrink-0">
-                <button
-                  onClick={() => {
-                    setEditingMilestoneId(milestone.id);
-                    setNewMilestoneName(milestone.name);
-                    setNewMilestoneDate(milestone.date);
-                    setNewMilestoneDesc(milestone.description || '');
-                    setShowMilestonePopup(true);
-                  }}
-                  className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted"
-                  title="Edit milestone"
-                >
-                  <SquarePen className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  onClick={() => { void handleDeleteMilestoneFromTab(milestone.id); }}
-                  className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                  title="Delete milestone"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
-        ))
-      ) : (
-        <EmptyState title="No milestones yet" description={canEdit ? 'Add checkpoints to track project progress.' : 'No milestones have been set for this project.'} />
-      )}
-    </div>
-  );
-
-  const renderTaskRows = (list: typeof projectTasks, emptyTitle: string, emptyDesc: string, tone: 'muted' | 'danger' = 'muted') => (
-    list.length === 0 ? <EmptyState title={emptyTitle} description={emptyDesc} /> : (
-      <div className="space-y-1.5">
-        {list.map(task => (
-          <button
-            key={task.id}
-            onClick={() => setSelectedTask(task)}
-            className={cn(
-              'w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors',
-              tone === 'danger' ? 'border-destructive/20 bg-destructive/5 hover:bg-destructive/10' : 'border-border bg-muted/20 hover:bg-muted/40',
-            )}
-          >
-            <span className="text-xs font-medium text-foreground truncate">{task.title || 'Untitled task'}</span>
-            {task.dueDate && (
-              <span className={cn('text-[10px] font-semibold flex-shrink-0', tone === 'danger' ? 'text-destructive' : 'text-muted-foreground')}>
-                {new Date(task.dueDate + (task.dueDate.length <= 10 ? 'T12:00:00' : '')).toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' })}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-    )
-  );
-
-  const renderBarList = (rows: Array<{ key: string; label: string; value: number; color?: string }>, emptyTitle: string) => {
-    const max = Math.max(1, ...rows.map(r => r.value));
-    if (rows.length === 0 || rows.every(r => r.value === 0)) {
-      return <EmptyState title={emptyTitle} description="Add tasks to this project to see the breakdown." />;
-    }
-    return (
-      <div className="space-y-2.5">
-        {rows.map(row => (
-          <div key={row.key} className="space-y-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-foreground truncate">{row.label}</span>
-              <span className="font-semibold text-muted-foreground">{row.value}</span>
-            </div>
-            <div className="h-2 rounded-full bg-muted overflow-hidden">
-              <div
-                className="h-full rounded-full transition-[width] duration-500 ease-out"
-                style={{ width: `${(row.value / max) * 100}%`, backgroundColor: row.color || 'hsl(var(--primary))' }}
-              />
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  };
-
-  const renderProjectWidget = (type: ProjectHomeWidgetType): React.ReactNode => {
-    switch (type) {
-      case 'project-details':
-        return renderProjectDetails();
-      case 'summary-stats':
-        return (
-          <div className="grid grid-cols-2 gap-3">
-            <StatCard value={totalTasks} label="Total tasks" />
-            <StatCard value={completedTasks} label="Completed" />
-            <StatCard value={overdueTasks} label="Overdue" />
-            <StatCard value={selectedProject?.memberCount || selectedProject?.members.length || 0} label="Members" />
-          </div>
-        );
-      case 'progress-overview':
-        return (
-          <div>
-            <div className="mb-3">
-              <div className="text-3xl font-semibold text-foreground">{progressPct}%</div>
-              <div className="text-xs text-muted-foreground">Completed vs total items</div>
-            </div>
-            <div className="h-3 rounded-full bg-muted overflow-hidden">
-              <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-500 ease-out" style={{ width: `${progressPct}%` }} />
-            </div>
-            <div className="mt-3 text-xs text-muted-foreground">
-              {completedTasks} completed, {Math.max(0, totalTasks - completedTasks)} remaining
-            </div>
-          </div>
-        );
-      case 'members':
-        return renderMembersList();
-      case 'milestones':
-        return renderMilestoneList();
-      case 'next-milestone': {
-        const next = [...milestones]
-          .filter(m => !m.completed)
-          .sort((a, b) => a.date.localeCompare(b.date))[0];
-        if (!next) return <EmptyState title="No open milestones" description="Every milestone is done, or none are set yet." />;
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const days = Math.round((new Date(next.date + 'T00:00:00').getTime() - today.getTime()) / 86400000);
-        return (
-          <div className="space-y-1">
-            <p className="text-sm font-semibold text-foreground truncate">{next.name}</p>
-            <p className={cn('text-3xl font-semibold', days < 0 ? 'text-destructive' : 'text-foreground')}>
-              {days < 0 ? `${Math.abs(days)}d late` : days === 0 ? 'Today' : `${days}d`}
-            </p>
-            <p className="text-xs text-muted-foreground">{new Date(next.date + 'T12:00:00').toLocaleDateString(dateLocale())}</p>
-          </div>
-        );
-      }
-      case 'recent-activity':
-        return recentActivity.length > 0 ? (
-          <div className="space-y-2">
-            {recentActivity.map(activity => (
-              <div key={activity.id} className="flex items-start gap-3 rounded-2xl border border-border/60 bg-muted/20 p-3">
-                <Clock3 className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
-                <div className="min-w-0">
-                  <p className="text-sm text-foreground break-words">{activity.text}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    <span className="font-semibold">{activity.actor || 'Someone'}</span> · {new Date(activity.time).toLocaleString(dateLocale())}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : <EmptyState title="No recent activity" description="Changes and updates will appear here." />;
-      case 'task-status': {
-        const counts = new Map<string, number>();
-        projectTasks.forEach(task => counts.set(task.columnId, (counts.get(task.columnId) || 0) + 1));
-        const rows = board.columns
-          .filter(col => counts.has(col.id))
-          .map(col => ({ key: col.id, label: col.title, value: counts.get(col.id) || 0 }));
-        return renderBarList(rows, 'No tasks yet');
-      }
-      case 'priority-breakdown': {
-        const open = projectTasks.filter(task => !task.completed);
-        const rows = ([
-          ['urgent', 'Urgent', '#ef4444'],
-          ['high', 'High', '#f97316'],
-          ['medium', 'Medium', '#eab308'],
-          ['low', 'Low', '#3b82f6'],
-          ['none', 'No priority', '#9ca3af'],
-        ] as const).map(([key, label, color]) => ({
-          key, label, color, value: open.filter(task => (task.priority || 'none') === key).length,
-        }));
-        return renderBarList(rows, 'No open tasks');
-      }
-      case 'upcoming-deadlines': {
-        const now = new Date();
-        now.setHours(0, 0, 0, 0);
-        const horizon = now.getTime() + 14 * 86400000;
-        const list = projectTasks
-          .filter(task => !task.completed && task.dueDate)
-          .filter(task => {
-            const due = new Date(task.dueDate as string).getTime();
-            return due >= now.getTime() && due <= horizon;
-          })
-          .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))
-          .slice(0, 20);
-        return renderTaskRows(list, 'Nothing due soon', 'No open tasks are due in the next two weeks.');
-      }
-      case 'overdue-tasks': {
-        const now = new Date();
-        const list = projectTasks
-          .filter(task => !task.completed && task.dueDate && new Date(task.dueDate) < now)
-          .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))
-          .slice(0, 20);
-        return renderTaskRows(list, 'Nothing overdue', 'Every open task is on schedule.', 'danger');
-      }
-      case 'project-notes': {
-        const list = [...projectNotes]
-          .sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime())
-          .slice(0, 12);
-        return list.length === 0 ? <EmptyState title="No notes yet" description="Notes added to this project will appear here." /> : (
-          <div className="space-y-1.5">
-            {list.map(note => (
-              <button
-                key={note.id}
-                onClick={() => setSelectedNote(note)}
-                className="w-full flex items-center gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 text-left hover:bg-muted/40 transition-colors"
-              >
-                <StickyNote className="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />
-                <span className="text-xs font-medium text-foreground truncate flex-1">{note.title || 'Untitled note'}</span>
-                <span className="text-[10px] text-muted-foreground flex-shrink-0">
-                  {new Date(note.updatedAt || note.createdAt).toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' })}
-                </span>
-              </button>
-            ))}
-          </div>
-        );
-      }
-      case 'team-workload': {
-        const members = selectedProject?.members || [];
-        const rows = members.map(member => {
-          const mine = projectTasks.filter(task => getTaskAssignees(task).some(a => a.id === member.id));
-          return { member, open: mine.filter(t => !t.completed).length, done: mine.filter(t => t.completed).length };
-        });
-        if (rows.length === 0) return <EmptyState title="No members yet" description="Invite teammates to share the work." />;
-        const max = Math.max(1, ...rows.map(r => r.open + r.done));
-        return (
-          <div className="space-y-2.5">
-            {rows.map(({ member, open, done }) => (
-              <div key={member.id} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-foreground truncate">{member.name}</span>
-                  <span className="text-muted-foreground">{open} open · {done} done</span>
-                </div>
-                <div className="h-2 rounded-full bg-muted overflow-hidden flex">
-                  <div className="h-full bg-emerald-500 transition-[width] duration-500" style={{ width: `${(done / max) * 100}%` }} />
-                  <div className="h-full bg-primary transition-[width] duration-500" style={{ width: `${(open / max) * 100}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        );
-      }
-      case 'join-requests':
-        return renderJoinRequests();
-      default:
-        return null;
-    }
-  };
 
   const renderHome = () => (
-    <div className="space-y-4 animate-page-in">
+    <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground truncate">Project Home</h2>
           <p className="text-xs text-muted-foreground">Drag, resize and add widgets to make this page yours.</p>
         </div>
-        <button
-          onClick={() => projectHomeGrid.setShowCustomize(true)}
-          aria-label="Customize project home"
-          className="inline-flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors flex-shrink-0"
-        >
-          <LayoutDashboard className="h-4 w-4" />
-          <span className="hidden sm:inline">Customize Home</span>
-        </button>
       </div>
 
       {projectHomeGrid.layout.length === 0 ? (
@@ -2102,9 +1773,17 @@ const Projects: React.FC = () => {
                   </div>
                   <div
                     ref={(el) => { if (el) projectHomeGrid.bodyRefs.current.set(widget.id, el); else projectHomeGrid.bodyRefs.current.delete(widget.id); }}
-                    className="px-4 pb-4 overflow-y-auto overscroll-contain min-h-0 flex-1"
+                    className="px-4 pb-4 overflow-y-auto min-h-0 flex-1"
+                    onWheel={(e) => {
+                      const body = e.currentTarget;
+                      const atTop = body.scrollTop <= 0 && e.deltaY < 0;
+                      const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 1 && e.deltaY > 0;
+                      if ((body.scrollHeight <= body.clientHeight + 1 || atTop || atBottom) && mainScrollRef.current) {
+                        mainScrollRef.current.scrollTop += e.deltaY;
+                      }
+                    }}
                   >
-                    {renderProjectWidget(widget.type)}
+                    {renderProjectWidget(widget)}
                   </div>
                   <div
                     onPointerDown={e => projectHomeGrid.startGesture(e, widget, 'resize')}
@@ -2137,7 +1816,7 @@ const Projects: React.FC = () => {
                       <X className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
-                  <div className="px-4 pb-4 pt-1">{renderProjectWidget(widget.type)}</div>
+                  <div className="px-4 pb-4 pt-1">{renderProjectWidget(widget)}</div>
                 </section>
               );
             })}
@@ -2337,6 +2016,7 @@ const Projects: React.FC = () => {
       onTaskClick={setSelectedTask}
       onNoteClick={setSelectedNote}
       projectId={selectedProject?.id}
+      canEdit={canEdit}
       notes={projectNotes}
       onAddTask={canCreateTasks ? () => {
         setCreateModalColumnId(undefined);
@@ -2352,7 +2032,11 @@ const conversationProps = {
     tasks: linkableTasks,
     notes: linkableNotes,
     onOpenTask: (taskId: string) => setSelectedTask(board.tasks.find(t => String(t.id) === taskId) ?? null),
-    onOpenNote: (noteId: string) => setSelectedNote(notesCtx.board.tasks.find(n => String(n.id) === noteId) ?? null),
+    onOpenNote: (noteId: string) => {
+      const n = notesCtx.board.tasks.find(note => String(note.id) === noteId) ?? null;
+      if (n) void notesCtx.loadNoteBody?.(n.id);
+      setSelectedNote(n);
+    },
   };
 
   const renderChat = () => (
@@ -2360,7 +2044,7 @@ const conversationProps = {
   );
 
   return (
-    <div className="flex flex-1 min-h-0 flex-col bg-gradient-to-br from-background via-background to-muted/30 lg:flex-row">
+    <div className="flex h-full flex-1 min-h-0 flex-col overflow-hidden bg-gradient-to-br from-background via-background to-muted/30 lg:flex-row">
       <aside className={cn(
         'flex flex-col border-b border-border/70 bg-card/70 backdrop-blur-xl lg:border-b-0 lg:border-r transition-all duration-300',
         sidebarCollapsed ? 'lg:w-16' : 'lg:w-80 w-full'
@@ -2498,7 +2182,7 @@ const conversationProps = {
         )}
       </aside>
 
-      <div ref={projectWorkspaceRef} className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div ref={projectWorkspaceRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {!selectedProject ? (
           <div className="flex flex-1 flex-col bg-background">
             <div className="h-16 border-b border-border shrink-0" />
@@ -2523,7 +2207,7 @@ const conversationProps = {
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 overflow-hidden">
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <header className="min-h-16 py-2 border-b border-border bg-background/80 px-4 backdrop-blur-xl lg:px-8 flex items-center flex-shrink-0">
               <div className="flex items-center justify-between gap-2 min-w-0 w-full">
                 <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto">
@@ -2588,6 +2272,16 @@ const conversationProps = {
                   </button>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
+                  {currentTab === 'home' && (
+                    <button
+                      onClick={() => projectHomeGrid.setShowCustomize(true)}
+                      aria-label="Customize project home"
+                      className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+                    >
+                      <LayoutDashboard className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Customize Home</span>
+                    </button>
+                  )}
                   {canManage && (
                     <button onClick={() => setShowInviteModal(true)} className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
                       <Share2 className="h-3.5 w-3.5" />
@@ -2620,7 +2314,10 @@ const conversationProps = {
                   }}
                   onOpenNote={(noteId) => {
                     const n = notesCtx.board.tasks.find(x => x.id === noteId);
-                    if (n) setSelectedNote(n);
+                    if (n) {
+                      void notesCtx.loadNoteBody?.(n.id);
+                      setSelectedNote(n);
+                    }
                   }}
                   onInviteClick={() => setShowInviteModal(true)}
                   onChangeMemberRole={handleChangeProjectMemberRole}
@@ -2861,6 +2558,7 @@ const conversationProps = {
                     });
                     if (response.ok) {
                       const data = await response.json();
+                      clearMemberAssignmentsInProject(selectedProject.id, memberToRemove.id);
                       setProjects(prev => prev.map(p => p.id === selectedProject.id ? data.project : p));
                       toast({ title: 'Member removed', description: 'The member has been removed successfully.' });
                     }
@@ -3176,13 +2874,6 @@ const conversationProps = {
     </div>
   );
 };
-
-const StatCard = ({ value, label }: { value: number; label: string }) => (
-  <div className="rounded-2xl border border-border bg-muted/20 p-4">
-    <div className="text-2xl font-semibold text-foreground">{value}</div>
-    <div className="text-xs text-muted-foreground">{label}</div>
-  </div>
-);
 
 const MenuItem = ({
   icon,

@@ -175,12 +175,12 @@ export const preloadAppPage = (path: string): void => {
 };
 
 /**
- * Warm only the likeliest next pages, one per idle slot. Preloading every page
- * pulls in ~1.5 MB of JS (antd, admin, settings...) and evaluates it on the main
- * thread right after login, which makes the whole app stutter. Other pages are
- * still warmed on sidebar hover/focus via preloadAppPage.
+ * Warm the core workspace pages sequentially on idle so switching to Tasks,
+ * Projects, Notes, Insights, or Calendar is near-instant, while keeping
+ * heavy admin/settings chunks out of boot. Also warms shared projects and
+ * insights caches so initial renders avoid cold API waterfalls.
  */
-const LIKELY_NEXT_PAGES = ['/tasks', '/projects', '/notes'];
+const LIKELY_NEXT_PAGES = ['/tasks', '/projects', '/notes', '/insights', '/calendar'];
 export const preloadLikelyAppPages = (): (() => void) => {
   const ric: ((cb: () => void, opts?: { timeout: number }) => number) | undefined =
     typeof window !== 'undefined' ? (window as any).requestIdleCallback : undefined;
@@ -189,15 +189,26 @@ export const preloadLikelyAppPages = (): (() => void) => {
   const queue = LIKELY_NEXT_PAGES.map(findAppPage).filter((p): p is AppPageDef => !!p);
   let handle: number | undefined;
   let cancelled = false;
+  let warmedData = false;
+  const warmSharedData = () => {
+    if (warmedData || cancelled) return;
+    warmedData = true;
+    import('@/lib/projectsCache').then(m => m.fetchProjectsCached()).catch(() => {});
+    import('@/lib/insightsCache').then(m => {
+      void m.fetchEnergyRemoteCached();
+      void m.fetchDeepFocusTodayCached();
+    }).catch(() => {});
+  };
   const next = () => {
     if (cancelled) return;
+    warmSharedData();
     const page = queue.shift();
     if (!page) return;
     page.component.preload().catch(() => {}).finally(() => schedule());
   };
   const schedule = () => {
     if (cancelled || queue.length === 0) return;
-    handle = ric ? ric(next, { timeout: 10000 }) : (setTimeout(next, 2000) as unknown as number);
+    handle = ric ? ric(next, { timeout: 1500 }) : (setTimeout(next, 250) as unknown as number);
   };
   schedule();
   return () => {

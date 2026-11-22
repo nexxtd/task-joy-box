@@ -13,6 +13,7 @@ import {
 } from './InsightWidgets';
 import { WidgetInsightBlock } from './WidgetInsightBlock';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 
 // ---------------------------------------------------------------------------
 // Shared
@@ -613,9 +614,10 @@ export function AiBottlenecksBody({ tasks, aiData }: { tasks: Task[]; aiData: Ai
 
   if (aiData.loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-8 text-center gap-2">
-        <div className="w-6 h-6 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
-        <p className="text-xs text-muted-foreground">{t('AI is scanning for bottlenecks…')}</p>
+      <div className="space-y-2.5 py-2" aria-busy="true">
+        <Skeleton className="h-4 w-36" />
+        <Skeleton className="h-12 w-full rounded-xl" />
+        <Skeleton className="h-12 w-full rounded-xl" />
       </div>
     );
   }
@@ -675,9 +677,15 @@ export function AiScoreBody({ scoreData }: { scoreData: AiScoreData }) {
 
   if (scoreData.loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-8 text-center gap-2">
-        <div className="w-6 h-6 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
-        <p className="text-xs text-muted-foreground">{t('AI is scoring your productivity…')}</p>
+      <div className="space-y-3 py-2" aria-busy="true">
+        <div className="flex items-center gap-3">
+          <Skeleton className="w-12 h-12 rounded-full shrink-0" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-3.5 w-28" />
+            <Skeleton className="h-3 w-full" />
+          </div>
+        </div>
+        <Skeleton className="h-10 w-full rounded-xl" />
       </div>
     );
   }

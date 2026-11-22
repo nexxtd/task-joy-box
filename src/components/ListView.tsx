@@ -25,6 +25,7 @@ interface ListViewProps {
   projectId?: number | null;
   notes?: Task[];
   onAddTask?: () => void;
+  canEdit?: boolean;
 }
 
 const PRIORITY_COLORS: Record<string, { bg: string; label: string }> = {
@@ -150,7 +151,7 @@ const PriorityBadge: React.FC<{
   );
 };
 
-const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId, notes = [], onAddTask }) => {
+const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId, notes = [], onAddTask, canEdit = true }) => {
   const { board, updateTask, moveTask, updateColumn, deleteTask, toggleChecklistItem, addChecklistItem, deleteChecklistItem } = useBoardContext();
   const notesCtx = useNotesContext();
   const { user } = useAuth();
@@ -549,7 +550,14 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
         draggable={true}
         onDragStart={(e) => {
           const colName = board.columns.find(c => c.id === task.columnId)?.title;
-          startPlannerItemDrag(e, { type: 'task', id: task.id, title: task.title, column: colName });
+          startPlannerItemDrag(e, {
+            type: 'task',
+            id: task.id,
+            title: task.title,
+            column: colName,
+            projectId: task.projectId ?? projectId ?? null,
+            projectName: task.projectName,
+          });
         }}
         onDragEnd={endPlannerItemDrag}
         onClick={() => onTaskClick(task)}
@@ -669,7 +677,13 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
             </div>
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            <AssignedBadge task={task} currentUserId={user?.id} />
+            <AssignedBadge
+              task={task}
+              currentUserId={user?.id}
+              projectId={task.projectId ?? projectId ?? null}
+              canEdit={canEdit}
+              onUpdateTask={updates => updateTask(task.id, updates)}
+            />
             <button
               onClick={e => { e.stopPropagation(); toggleExpand(task.id); }}
               className="p-1.5 rounded-md hover:bg-muted text-muted-foreground"
@@ -788,7 +802,14 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
         draggable={true}
         onDragStart={(e) => {
           const colName = board.columns.find(c => c.id === note.columnId)?.title;
-          startPlannerItemDrag(e, { type: 'note', id: note.id, title: note.title, column: colName });
+          startPlannerItemDrag(e, {
+            type: 'note',
+            id: note.id,
+            title: note.title,
+            column: colName,
+            projectId: note.projectId ?? projectId ?? null,
+            projectName: note.projectName,
+          });
         }}
         onDragEnd={endPlannerItemDrag}
         onClick={() => { if (onNoteClick) onNoteClick(note); else onTaskClick(note as any); }}
@@ -848,7 +869,13 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
             </div>
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            <AssignedBadge task={note} currentUserId={user?.id} />
+            <AssignedBadge
+              task={note}
+              currentUserId={user?.id}
+              projectId={note.projectId ?? projectId ?? null}
+              canEdit={canEdit}
+              onUpdateTask={updates => notesCtx.updateTask(note.id, updates)}
+            />
             <button
               onClick={e => { e.stopPropagation(); toggleExpand(note.id); }}
               className="p-1.5 rounded-md hover:bg-muted text-muted-foreground"
@@ -969,20 +996,20 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
                       return null;
                     }}
                   >
-                    {(dropProvided) => {
-                      const hasCompleted = columnCompleted.length > 0 || colNotesCompleted.length > 0;
+                    {(dropProvided, snapshot) => {
                       const hasActiveVisible = !isColumnCollapsed && combinedActive.length > 0;
                       return (
                         <div
                           ref={dropProvided.innerRef}
                           {...dropProvided.droppableProps}
-                          className={`pl-3 ${
-                            isDragging
-                              ? 'min-h-[40px]'
-                              : (!isColumnCollapsed && combinedActive.length === 0 && !hasCompleted)
-                                ? 'min-h-[24px]'
-                                : 'min-h-0'
-                          }`}
+                          data-has-active={hasActiveVisible ? 'true' : 'false'}
+                          className={`pl-3 rounded-lg transition-colors ${
+                            isColumnCollapsed
+                              ? (isDragging ? 'min-h-[40px]' : 'min-h-0')
+                              : combinedActive.length === 0
+                                ? 'min-h-[48px] py-1'
+                                : 'min-h-[48px]'
+                          } ${snapshot.isDraggingOver ? 'bg-primary/5 ring-1 ring-primary/25' : ''}`}
                         >
                           {hasActiveVisible && (
                             <div className="space-y-1.5">

@@ -6,6 +6,7 @@ interface CircleToggleProps {
   size?: 'sm' | 'md' | 'lg';
   title?: string;
   className?: string;
+  disabled?: boolean;
 }
 
 export const CircleToggle: React.FC<CircleToggleProps> = ({
@@ -14,6 +15,7 @@ export const CircleToggle: React.FC<CircleToggleProps> = ({
   size = 'md',
   title,
   className = '',
+  disabled = false,
 }) => {
   const sizes = { sm: 'w-4 h-4', md: 'w-5 h-5', lg: 'w-6 h-6' };
   const checkSizes = { sm: 'w-2 h-2', md: 'w-2.5 h-2.5', lg: 'w-3 h-3' };
@@ -22,7 +24,8 @@ export const CircleToggle: React.FC<CircleToggleProps> = ({
     <button
       onClick={onClick}
       title={title}
-      className={`${sizes[size]} rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all duration-200 ${
+      disabled={disabled}
+      className={`${sizes[size]} rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed ${
         completed
           ? 'bg-label-green border-label-green shadow-sm shadow-label-green/30'
           : 'border-muted-foreground/40 hover:border-label-green hover:bg-label-green/10'

@@ -106,6 +106,14 @@ export interface Task {
   images?: Attachment[];
   comments?: TaskComment[];
   activityLog?: TaskActivity[];
+  /** True when only note metadata/title was fetched in summary mode; full body loads on open. */
+  _bodyDeferred?: boolean;
+  /** True when the deferred note body contains non-empty content/checklists/media on the server. */
+  hasDescription?: boolean;
+  checklistCount?: number;
+  attachmentCount?: number;
+  imageCount?: number;
+  commentCount?: number;
 }
 
 export interface Column {

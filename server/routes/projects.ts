@@ -715,6 +715,64 @@ router.patch('/:projectId/members/:memberId', requireAuth, async (req: AuthReque
 });
 
 // Remove member (owner only)
+async function stripMemberAssignmentsFromSnapshots(projectId: number, removedUserId: number) {
+  try {
+    const memberRows = await db
+      .select({ userId: projectMembers.userId })
+      .from(projectMembers)
+      .where(eq(projectMembers.projectId, projectId));
+    const userIds = Array.from(new Set([...memberRows.map(m => m.userId), removedUserId]));
+    if (userIds.length === 0) return;
+
+    const cleanItems = (list: any[]) => {
+      let touched = false;
+      const next = list.map((item: any) => {
+        if (!item || Number(item.projectId) !== projectId) return item;
+        const usersList = Array.isArray(item.assignedToUsers) ? item.assignedToUsers : [];
+        const idList = Array.isArray(item.assignedToUserIds) ? item.assignedToUserIds : [];
+        const hasMember = item.assignedToUserId === removedUserId || idList.includes(removedUserId) || usersList.some((u: any) => u?.id === removedUserId);
+        if (!hasMember) return item;
+        touched = true;
+        const nextUsers = usersList.filter((u: any) => u?.id !== removedUserId);
+        const nextIds = idList.filter((id: number) => id !== removedUserId);
+        const primary = nextUsers[0] ?? null;
+        return {
+          ...item,
+          assignedToUsers: nextUsers,
+          assignedToUserIds: nextIds,
+          assignedToUserId: primary ? primary.id : null,
+          assignedToUserName: primary ? primary.name : null,
+        };
+      });
+      return { next, touched };
+    };
+
+    const scrubRow = async (snap: { id: number; snapshot: string }, table: typeof boardSnapshots | typeof noteSnapshots) => {
+      try {
+        const parsed = JSON.parse(snap.snapshot);
+        if (!Array.isArray(parsed?.tasks)) return;
+        const { next, touched } = cleanItems(parsed.tasks);
+        if (!touched) return;
+        await db.update(table)
+          .set({ snapshot: JSON.stringify({ ...parsed, tasks: next }), updatedAt: new Date().toISOString() })
+          .where(eq(table.id, snap.id));
+      } catch { /* ignore invalid snapshot */ }
+    };
+
+    const existingBoards = await db.select().from(boardSnapshots).where(inArray(boardSnapshots.userId, userIds));
+    for (const snap of existingBoards) {
+      await scrubRow(snap, boardSnapshots);
+    }
+
+    for (const uid of userIds) {
+      const latestNotes = await db.select().from(noteSnapshots).where(eq(noteSnapshots.userId, uid)).orderBy(desc(noteSnapshots.updatedAt)).limit(1);
+      if (latestNotes.length > 0) await scrubRow(latestNotes[0], noteSnapshots);
+    }
+  } catch (err) {
+    console.error('Failed to strip removed member assignments:', err);
+  }
+}
+
 router.delete('/:projectId/members/:memberId', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const projectId = parseInt(req.params.projectId, 10);
@@ -732,6 +790,8 @@ router.delete('/:projectId/members/:memberId', requireAuth, async (req: AuthRequ
 
     await db.delete(projectMembers)
       .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, memberId)));
+
+    await stripMemberAssignmentsFromSnapshots(projectId, memberId);
 
     const projectData = await serializeProject(projectId);
     res.json({ project: projectData, message: 'Member removed from project' });
@@ -755,6 +815,8 @@ router.post('/:projectId/leave', requireAuth, async (req: AuthRequest, res: Resp
 
     await db.delete(projectMembers)
       .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, req.userId!)));
+
+    await stripMemberAssignmentsFromSnapshots(projectId, req.userId!);
 
     res.json({ success: true, message: 'Left the project successfully' });
   } catch (error) {
@@ -1030,7 +1092,9 @@ router.post('/:projectId/chat', requireAuth, uploadChatFile.single('file'), asyn
 
     const text = String(req.body?.message ?? '').trim();
     const file = req.file as Express.Multer.File | undefined;
-    if (!text && !file) {
+    const linkedTypeRawPre = String(req.body?.linkedType ?? '').trim();
+    const hasValidLinkPre = Boolean((linkedTypeRawPre === 'task' || linkedTypeRawPre === 'note') && String(req.body?.linkedId ?? '').trim());
+    if (!text && !file && !hasValidLinkPre) {
       return res.status(400).json({ error: 'Message is required' });
     }
     if (file) {

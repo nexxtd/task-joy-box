@@ -32,6 +32,16 @@ import { useLanguage } from '@/context/LanguageContext';
 import { dateLocale, formatFullDate } from '@/i18n/format';
 import { tt } from '@/i18n/translations';
 import { compactWidgets, getWidgetGrab, moveWidgetFromGrab, normalizeWidget, resizeWidget, type WidgetSizeLimits } from '@/lib/widgetGeometry';
+import { fetchDeepFocusTodayCached, readCachedDeepFocusToday } from '@/lib/insightsCache';
+import {
+  clearLayoutCustomization,
+  markLayoutCustomized,
+  shouldUpgradeUncustomizedLayout,
+} from '@/lib/widgetDefaults';
+import { WidgetMetricHeader } from '@/components/shared/WidgetMetricHeader';
+import { WidgetSizeProvider } from '@/components/shared/WidgetSizeContext';
+import { buildAnalyticsWidgetHeader } from '@/lib/analyticsWidgetHeaders';
+import { comparePeriodCounts } from '@/lib/widgetTrends';
 
 const SHARED_TAG_PREFIX = 'shared-tag-';
 
@@ -209,20 +219,24 @@ const timeAgo = (ts: number) => {
 const AiWidgetStatus: React.FC<{ loading?: boolean; error?: string | null; onRetry: () => void }> = ({ loading, error, onRetry }) => {
   const { t } = useLanguage();
   return (
-    <div className="flex flex-col items-center justify-center py-6 text-center gap-2">
+    <div className="py-3 space-y-2.5" aria-busy={loading || undefined}>
       {loading ? (
-        <>
-          <div className="w-6 h-6 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
-          <p className="text-xs text-muted-foreground">{t('AI is analysing your tasks…')}</p>
-        </>
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <Skeleton className="h-6 w-24 rounded-lg" />
+            <Skeleton className="h-4 w-16 rounded-full" />
+          </div>
+          <Skeleton className="h-10 w-full rounded-xl" />
+          <Skeleton className="h-10 w-full rounded-xl" />
+        </div>
       ) : error ? (
-        <>
+        <div className="flex flex-col items-center justify-center py-4 text-center gap-2">
           <div className="w-9 h-9 rounded-full bg-destructive/10 flex items-center justify-center">
             <AlertTriangle className="w-4 h-4 text-destructive" />
           </div>
           <p className="text-xs text-muted-foreground max-w-[220px] leading-snug">{error}</p>
           <button onClick={onRetry} className="text-[11px] font-bold text-primary hover:underline">{t('Try again')}</button>
-        </>
+        </div>
       ) : null}
     </div>
   );
@@ -549,7 +563,7 @@ const Dashboard: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, user]);
 
-  const defaultLayout = (): DashboardWidget[] => {
+  const legacyDefaultLayout = (): DashboardWidget[] => {
     const w = (type: DashboardWidgetType, title: string, col: number, row: number, wd: number, ht: number, projectId?: number | null): DashboardWidget => ({
       id: `${type}-${row}-${col}-${genKey()}`, type, title, col, row, w: wd, h: ht, projectId,
     });
@@ -565,6 +579,21 @@ const Dashboard: React.FC = () => {
     ];
   };
 
+  const defaultLayout = (): DashboardWidget[] => {
+    const w = (type: DashboardWidgetType, title: string, col: number, row: number, wd: number, ht: number, projectId?: number | null): DashboardWidget => ({
+      id: `${type}-${row}-${col}-${genKey()}`, type, title, col, row, w: wd, h: ht, projectId,
+    });
+    return [
+      w('stats', 'Stats Overview', 1, 1, 12, 5),
+      w('tasks', 'Tasks', 1, 6, 6, 6),
+      w('deadlines', 'Upcoming Deadlines', 7, 6, 6, 6),
+      w('projects', 'Projects', 1, 12, 6, 5),
+      w('weekly', 'Weekly Activity', 7, 12, 6, 5),
+      w('notes-overview', 'Notes Overview', 1, 17, 6, 5),
+      w('insights', 'Insights', 7, 17, 6, 5),
+    ];
+  };
+
   useEffect(() => {
     try {
       const raw = localStorage.getItem(layoutKey);
@@ -573,6 +602,17 @@ const Dashboard: React.FC = () => {
         if (Array.isArray(parsed)) {
           const known = parsed.filter((w: DashboardWidget) => WIDGET_DEFS.some(d => d.type === w.type));
           if (parsed.length === 0 || known.length > 0) {
+            const legacyRaw = legacyDefaultLayout();
+            const legacySigs = [
+              legacyRaw.map(w => `${w.type}:${w.col}:${w.row}:${w.w}:${w.h}`).sort().join('|'),
+              packLayout(legacyRaw).map(w => `${w.type}:${w.col}:${w.row}:${w.w}:${w.h}`).sort().join('|'),
+            ];
+            const legacyTypeSigs = [legacyRaw.map(w => w.type).sort().join('|')];
+            if (shouldUpgradeUncustomizedLayout(layoutKey, known, legacySigs, legacyTypeSigs)) {
+              setLayout(packLayout(defaultLayout()));
+              setLoadedLayoutKey(layoutKey);
+              return;
+            }
             setLayout(packLayout(known));
             setLoadedLayoutKey(layoutKey);
             return;
@@ -595,10 +635,15 @@ const Dashboard: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/deep-focus/sessions/today', { credentials: 'include' })
-      .then(r => r.ok ? r.json() : null)
+    const cached = readCachedDeepFocusToday();
+    if (cached && !cancelled) {
+      setDeepFocusMinutes(Number(cached.minutes ?? cached.totalMinutes) || 0);
+    }
+    fetchDeepFocusTodayCached(false)
       .then((data: any) => {
-        if (data) setDeepFocusMinutes(Number(data.minutes) || 0);
+        if (!cancelled && data) {
+          setDeepFocusMinutes(Number(data.minutes ?? data.totalMinutes) || 0);
+        }
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -909,9 +954,14 @@ const Dashboard: React.FC = () => {
 
   const hasWidget = (type: DashboardWidgetType) => layout.some(w => w.type === type);
 
-  const removeWidget = (id: string) => setLayout(prev => packLayout(prev.filter(w => w.id !== id)));
-  const updateWidget = (id: string, patch: Partial<DashboardWidget>) =>
+  const removeWidget = (id: string) => {
+    markLayoutCustomized(layoutKey);
+    setLayout(prev => packLayout(prev.filter(w => w.id !== id)));
+  };
+  const updateWidget = (id: string, patch: Partial<DashboardWidget>) => {
+    markLayoutCustomized(layoutKey);
     setLayout(prev => resolveCollisions(prev.map(w => w.id === id ? { ...w, ...patch } : w), id));
+  };
 
   const solveLayout = (g: NonNullable<typeof gestureRef.current>, rect: Rect) => {
     const others = layoutRef.current.filter(o => g.mode === 'panel' || o.id !== g.w.id);
@@ -933,7 +983,7 @@ const Dashboard: React.FC = () => {
       }
       placed.push(cur);
     }
-    const widgets = g.mode === 'resize' ? packLayout(placed, active.id) : placed;
+    const widgets = packLayout(placed, active.id);
     const solved = widgets.find(o => o.id === active.id) ?? active;
     return { widgets, activeRect: { col: solved.col, row: solved.row, w: solved.w, h: solved.h } };
   };
@@ -1007,13 +1057,14 @@ const Dashboard: React.FC = () => {
     setPreviewLayout(null);
     setActiveDragId(null);
     if (g && finalRect) {
+      markLayoutCustomized(layoutKey);
       const solved = solveLayout(g, finalRect).widgets;
       if (g.mode === 'panel') {
         const def = g.def;
         const widget: DashboardWidget = { ...finalRect, id: genKey(), type: def.type, title: def.title };
-        setLayout(solved.map(item => item.id === '__dragging__' ? widget : item));
+        setLayout(packLayout(solved.map(item => item.id === '__dragging__' ? widget : item)));
       } else {
-        setLayout(solved);
+        setLayout(g.mode === 'resize' ? solved : packLayout(solved));
       }
     }
   };
@@ -1110,6 +1161,7 @@ const Dashboard: React.FC = () => {
   const renderWidgetBody = (widget: DashboardWidget) => {
     const def = WIDGET_DEFS.find(d => d.type === widget.type);
     const accent = def?.accent || 'label-blue';
+    const isLarge = widget.w >= 8 || widget.h >= 6;
     if (def && !canAccessTier(def.tier)) return <LockedWidget tierLabel={def.tier === 'pro' ? 'Pro' : 'Premium'} onUpgrade={() => navigate('/pricing')} />;
     switch (widget.type) {
       case 'stats': {
@@ -1143,6 +1195,17 @@ const Dashboard: React.FC = () => {
         const unscheduledActive = activeTasks.filter(t => !t.dueDate).length;
         return (
           <div className="space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2 text-[11px] font-semibold">
+                <span className="text-muted-foreground">{tr('7-day velocity')}:</span>
+                <span className="rounded-full bg-primary/10 text-primary px-2 py-0.5">
+                  {comparePeriodCounts(board.tasks, x => x.completedAt || x.updatedAt, 7, '', tr('vs prev 7d'), x => Boolean(x.completed)).label}
+                </span>
+              </div>
+              <button type="button" onClick={() => navigate('/tasks')} className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1">
+                {tr('Open Tasks')} <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-1">
               {stats.map((stat) => {
                 const Icon = stat.icon;
@@ -1287,7 +1350,7 @@ const Dashboard: React.FC = () => {
                   </span>
                 </div>
                 <div className="space-y-1.5">
-                  {projectsInfo.slice(0, 6).map(p => {
+                  {projectsInfo.slice(0, isLarge ? 12 : 6).map(p => {
                     const pct = p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
                     return (
                       <button key={p.id} onClick={() => navigate('/projects')}
@@ -1544,7 +1607,7 @@ const Dashboard: React.FC = () => {
                   </span>
                 </div>
                 <div className="space-y-1.5">
-                  {overdueTasks.slice(0, 5).map(t => {
+                  {overdueTasks.slice(0, isLarge ? 10 : 5).map(t => {
                     const overdueDays = Math.max(1, Math.floor((Date.now() - dueEnd(t).getTime()) / DAY_MS));
                     const cfg = t.priority !== 'none' ? PRIORITY_CONFIG[t.priority] : null;
                     return (
@@ -1598,7 +1661,7 @@ const Dashboard: React.FC = () => {
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600">{tr('Upcoming')}</span>
                 </div>
                 <div className="space-y-1.5">
-                  {upcomingDeadlines.slice(0, 5).map(t => {
+                  {upcomingDeadlines.slice(0, isLarge ? 10 : 5).map(t => {
                     const days = Math.max(1, Math.ceil((dueEnd(t).getTime() - Date.now()) / DAY_MS));
                     const cfg = t.priority !== 'none' ? PRIORITY_CONFIG[t.priority] : null;
                     return (
@@ -1648,7 +1711,7 @@ const Dashboard: React.FC = () => {
                     {avgPct >= 60 ? tr('On track') : tr('Lagging')}
                   </span>
                 </div>
-                {projectsInfo.slice(0, 6).map(p => {
+                {projectsInfo.slice(0, isLarge ? 12 : 6).map(p => {
                   const pct = p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
                   return (
                     <div key={p.id}>
@@ -1869,7 +1932,7 @@ const Dashboard: React.FC = () => {
       }
       case 'recent-notes': {
         const allNotes = notesBoard.tasks || [];
-        const notes = [...allNotes].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()).slice(0, 6);
+        const notes = [...allNotes].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()).slice(0, isLarge ? 12 : 6);
         const recentWeek = allNotes.filter(n => n.createdAt && (Date.now() - new Date(n.createdAt).getTime()) <= 7 * DAY_MS).length;
         return (
           <div>
@@ -2042,7 +2105,7 @@ const Dashboard: React.FC = () => {
                     {spread > 0.5 ? tr('Wide spread') : tr('Balanced')}
                   </span>
                 </div>
-                {projectsInfo.slice(0, 6).map(p => {
+                {projectsInfo.slice(0, isLarge ? 12 : 6).map(p => {
                   const pct = p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
                   const vsAvg = pct - avgPct;
                   return (
@@ -2512,7 +2575,30 @@ const Dashboard: React.FC = () => {
                       }}
                       className={`px-4 pb-4 min-h-0 flex-1 ${widget.type === 'project-tasks' ? 'overflow-visible pt-1' : 'overflow-y-auto'}`}
                     >
-                      {renderWidgetBody(widget)}
+                      {(() => {
+                        const def2 = WIDGET_DEFS.find(d => d.type === widget.type);
+                        const unlocked = !def2 || canAccessTier(def2.tier);
+                        const header = unlocked && widget.type !== 'stats'
+                          ? buildAnalyticsWidgetHeader({
+                              type: widget.type,
+                              tasks: board.tasks,
+                              columns: board.columns,
+                              notes: notesBoard.tasks || [],
+                              projectId: widget.projectId,
+                              deepFocusMinutes,
+                              aiScore: aiState.data?.productivityScore?.score ?? null,
+                              bottleneckCount: Array.isArray(aiState.data?.bottlenecks) ? aiState.data.bottlenecks.length : null,
+                              navigate,
+                              t: tr,
+                            })
+                          : null;
+                        return (
+                          <WidgetSizeProvider w={widget.w} h={widget.h}>
+                            {header && <WidgetMetricHeader compact={widget.w <= 6 && widget.h <= 5} {...header} />}
+                            {renderWidgetBody(widget)}
+                          </WidgetSizeProvider>
+                        );
+                      })()}
                     </div>
                     <div
                       onPointerDown={e => startGesture(e, widget, 'resize')}
@@ -2556,7 +2642,30 @@ const Dashboard: React.FC = () => {
                       </button>
                     </div>
                     <div className="px-4 pb-4 pt-1">
-                      {renderWidgetBody(widget)}
+                      {(() => {
+                        const def2 = WIDGET_DEFS.find(d => d.type === widget.type);
+                        const unlocked = !def2 || canAccessTier(def2.tier);
+                        const header = unlocked && widget.type !== 'stats'
+                          ? buildAnalyticsWidgetHeader({
+                              type: widget.type,
+                              tasks: board.tasks,
+                              columns: board.columns,
+                              notes: notesBoard.tasks || [],
+                              projectId: widget.projectId,
+                              deepFocusMinutes,
+                              aiScore: aiState.data?.productivityScore?.score ?? null,
+                              bottleneckCount: Array.isArray(aiState.data?.bottlenecks) ? aiState.data.bottlenecks.length : null,
+                              navigate,
+                              t: tr,
+                            })
+                          : null;
+                        return (
+                          <WidgetSizeProvider w={widget.w} h={widget.h}>
+                            {header && <WidgetMetricHeader compact={widget.w <= 6 && widget.h <= 5} {...header} />}
+                            {renderWidgetBody(widget)}
+                          </WidgetSizeProvider>
+                        );
+                      })()}
                     </div>
                   </section>
                 );
@@ -2580,6 +2689,7 @@ const Dashboard: React.FC = () => {
           onStartDrag={onPanelItemPointerDown}
           onAdd={definition => {
             if (!canAccessTier(definition.tier)) return;
+            markLayoutCustomized(layoutKey);
             setLayout(previous => {
               if (previous.some(widget => widget.type === definition.type)) return previous;
               const row = previous.reduce((bottom, widget) => Math.max(bottom, widget.row + widget.h), 1);
@@ -2591,7 +2701,7 @@ const Dashboard: React.FC = () => {
           }}
           onClose={() => setShowCustomize(false)}
           onUpgrade={() => navigate('/pricing')}
-          onReset={() => { setLayout(packLayout(defaultLayout())); setShowCustomize(false); }}
+          onReset={() => { clearLayoutCustomization(layoutKey); setLayout(packLayout(defaultLayout())); setShowCustomize(false); }}
         />
       )}
 

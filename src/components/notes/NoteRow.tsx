@@ -42,6 +42,7 @@ interface NoteRowProps {
   onChangeExpandedContent: (id: number | string, content: string) => void;
   onDelete: () => void;
   onTagPopup: () => void;
+  onUpdateNote?: (id: number | string, updates: any) => void;
 }
 
 const NoteRow: React.FC<NoteRowProps> = ({
@@ -50,7 +51,7 @@ const NoteRow: React.FC<NoteRowProps> = ({
   expandedContentMap, projects,
   onToggleSelect, onClick, onTogglePin, onToggleExpand,
   onStartEditTitle, onFinishEditTitle, onStartEditContent, onFinishEditContent,
-  onChangeExpandedContent, onDelete, onTagPopup
+  onChangeExpandedContent, onDelete, onTagPopup, onUpdateNote
 }) => {
   const preview = note.content.split('\n').slice(0, 2).join(' ').trim();
   const proj = note.projectId ? projects.find(p => p.id === note.projectId) : null;
@@ -59,7 +60,13 @@ const NoteRow: React.FC<NoteRowProps> = ({
     <div
       draggable={true}
       onDragStart={(e) => {
-        startPlannerItemDrag(e, { type: 'note', id: String(note.id), title: note.title });
+        startPlannerItemDrag(e, {
+          type: 'note',
+          id: String(note.id),
+          title: note.title,
+          projectId: (note as any).projectId ?? null,
+          projectName: (note as any).projectName,
+        });
       }}
       onDragEnd={endPlannerItemDrag}
       className={cn(
@@ -123,7 +130,10 @@ const NoteRow: React.FC<NoteRowProps> = ({
           <span className="text-[10px] text-muted-foreground">
             {new Date(note.updatedAt || note.createdAt).toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' })}
           </span>
-          <AssignedBadge task={note as any} />
+          <AssignedBadge
+            task={note as any}
+            onUpdateTask={onUpdateNote ? (updates) => onUpdateNote(note.id, updates) : undefined}
+          />
           <button
             onClick={e => { e.stopPropagation(); onToggleExpand(); }}
             className="p-1.5 rounded-md hover:bg-muted text-muted-foreground"

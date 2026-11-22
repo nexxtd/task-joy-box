@@ -8,7 +8,36 @@ import { resolveEffectiveUserPlan } from '../lib/orgLifecycle.js';
 
 const router = Router();
 
-// Get board snapshot
+function stripNoteBody(note: any) {
+  const checklists = Array.isArray(note.checklists) ? note.checklists : [];
+  const attachments = Array.isArray(note.attachments) ? note.attachments : [];
+  const images = Array.isArray(note.images) ? note.images : [];
+  const comments = Array.isArray(note.comments) ? note.comments : [];
+  const hasHeavyBody = Boolean(
+    (typeof note.description === 'string' && note.description.length > 0) ||
+    checklists.length > 0 ||
+    attachments.length > 0 ||
+    images.length > 0
+  );
+  if (!hasHeavyBody) {
+    return { ...note, _bodyDeferred: false };
+  }
+  return {
+    ...note,
+    description: '',
+    checklists: [],
+    attachments: [],
+    images: [],
+    hasDescription: Boolean(note.description),
+    checklistCount: checklists.length,
+    attachmentCount: attachments.length,
+    imageCount: images.length,
+    commentCount: comments.length,
+    _bodyDeferred: true,
+  };
+}
+
+// Get board snapshot (supports ?summary=1 to defer heavy note bodies until opened)
 router.get('/snapshot', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const snapshot = await db.select()
@@ -22,6 +51,12 @@ router.get('/snapshot', requireAuth, async (req: AuthRequest, res: Response) => 
     }
     try {
       const boardData = JSON.parse(snapshot[0].snapshot);
+      if (req.query.summary === '1' && Array.isArray(boardData?.tasks)) {
+        return res.json({
+          board: { ...boardData, tasks: boardData.tasks.map(stripNoteBody) },
+          summary: true,
+        });
+      }
       res.json({ board: boardData });
     } catch {
       console.error('Failed to parse note board snapshot');
@@ -30,6 +65,32 @@ router.get('/snapshot', requireAuth, async (req: AuthRequest, res: Response) => 
   } catch (error) {
     console.error('Failed to fetch board snapshot:', error);
     res.status(500).json({ error: 'Failed to fetch board snapshot' });
+  }
+});
+
+// Get full single note payload (body, checklists, images, attachments) on demand
+router.get('/note/:noteId', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const noteId = String(req.params.noteId || '');
+    const snapshot = await db.select()
+      .from(noteSnapshots)
+      .where(eq(noteSnapshots.userId, req.userId!))
+      .orderBy(desc(noteSnapshots.updatedAt))
+      .limit(1);
+    if (snapshot.length === 0) {
+      return res.status(404).json({ error: 'Note not found' });
+    }
+    const boardData = JSON.parse(snapshot[0].snapshot);
+    const note = Array.isArray(boardData?.tasks)
+      ? boardData.tasks.find((item: any) => String(item.id) === noteId)
+      : null;
+    if (!note) {
+      return res.status(404).json({ error: 'Note not found' });
+    }
+    res.json({ note: { ...note, _bodyDeferred: false } });
+  } catch (error) {
+    console.error('Failed to fetch note body:', error);
+    res.status(500).json({ error: 'Failed to fetch note body' });
   }
 });
 
@@ -43,6 +104,47 @@ router.post('/snapshot', requireAuth, async (req: AuthRequest, res: Response) =>
 
     const effectivePlan = await resolveEffectiveUserPlan(req.userId!);
     const tier = effectivePlan.tier;
+
+    // Preserve deferred note bodies so saving metadata/column changes never wipes unopened bodies.
+    if (Array.isArray(boardData.tasks) && boardData.tasks.some((n: any) => n?._bodyDeferred)) {
+      const latest = await db.select()
+        .from(noteSnapshots)
+        .where(eq(noteSnapshots.userId, req.userId!))
+        .orderBy(desc(noteSnapshots.updatedAt))
+        .limit(1);
+      if (latest.length > 0) {
+        try {
+          const prevBoard = JSON.parse(latest[0].snapshot);
+          const prevById = new Map<string, any>(
+            Array.isArray(prevBoard?.tasks) ? prevBoard.tasks.map((n: any) => [String(n.id), n]) : []
+          );
+          boardData.tasks = boardData.tasks.map((note: any) => {
+            if (!note?._bodyDeferred) return note;
+            const prev = prevById.get(String(note.id));
+            const clean = { ...note };
+            delete clean._bodyDeferred;
+            delete clean.hasDescription;
+            if (!prev) return clean;
+            return {
+              ...clean,
+              description: note.description ? note.description : (prev.description ?? ''),
+              checklists: Array.isArray(note.checklists) && note.checklists.length > 0 ? note.checklists : (prev.checklists ?? []),
+              attachments: Array.isArray(note.attachments) && note.attachments.length > 0 ? note.attachments : (prev.attachments ?? []),
+              images: Array.isArray(note.images) && note.images.length > 0 ? note.images : (prev.images ?? []),
+            };
+          });
+        } catch { /* ignore */ }
+      }
+    }
+    if (Array.isArray(boardData.tasks)) {
+      boardData.tasks = boardData.tasks.map((note: any) => {
+        if (!note || typeof note !== 'object') return note;
+        const clean = { ...note };
+        delete clean._bodyDeferred;
+        delete clean.hasDescription;
+        return clean;
+      });
+    }
 
     // Auto-delete completed notes based on tier: Free 5 days, Premium 30 days, Pro never
     const autoDeleteDays = SERVER_PLAN_LIMITS.noteAutoDeleteDays[tier];

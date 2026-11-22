@@ -4,6 +4,8 @@ export const WIDGET_GAP = 16;
 export const WIDGET_ROW_PITCH = WIDGET_ROW_HEIGHT + WIDGET_GAP;
 export const MIN_WIDGET_COLUMNS = 6;
 export const MIN_WIDGET_ROWS = 5;
+export const COMPACT_MIN_WIDGET_COLUMNS = 4;
+export const COMPACT_MIN_WIDGET_ROWS = 2;
 export const MAX_WIDGET_ROWS = 30;
 
 export interface WidgetSizeLimits {
@@ -40,22 +42,23 @@ export interface WidgetGrab {
 const clamp = (value: number, minimum: number, maximum: number) => Math.max(minimum, Math.min(maximum, value));
 const integer = (value: number, fallback: number) => Number.isFinite(value) ? Math.round(value) : fallback;
 
+function resolveWidgetBounds(widget: WidgetRect, limits?: WidgetSizeLimits, maxCols = WIDGET_COLUMNS) {
+  const minW = limits?.minW !== undefined
+    ? clamp(integer(limits.minW, MIN_WIDGET_COLUMNS), COMPACT_MIN_WIDGET_COLUMNS, WIDGET_COLUMNS)
+    : MIN_WIDGET_COLUMNS;
+  const maxW = Math.min(maxCols, limits?.maxW ?? widget.maxW ?? WIDGET_COLUMNS);
+  const minH = limits?.minH !== undefined
+    ? clamp(integer(limits.minH, MIN_WIDGET_ROWS), COMPACT_MIN_WIDGET_ROWS, MAX_WIDGET_ROWS)
+    : MIN_WIDGET_ROWS;
+  const maxH = Math.min(MAX_WIDGET_ROWS, limits?.maxH ?? widget.maxH ?? MAX_WIDGET_ROWS);
+  return { minW, maxW: Math.max(minW, maxW), minH, maxH: Math.max(minH, maxH) };
+}
+
 /** The space between column starts includes the gutter, unlike width / 12. */
 export const widgetColumnPitch = (width: number) => (width + WIDGET_GAP) / WIDGET_COLUMNS;
 
 export function normalizeWidget<T extends WidgetRect>(widget: T, limits?: WidgetSizeLimits): T {
-  const customLimits: WidgetSizeLimits = {
-    minW: limits?.minW ?? widget.minW ?? MIN_WIDGET_COLUMNS,
-    minH: limits?.minH ?? widget.minH ?? MIN_WIDGET_ROWS,
-    maxW: limits?.maxW ?? widget.maxW ?? WIDGET_COLUMNS,
-    maxH: limits?.maxH ?? widget.maxH ?? MAX_WIDGET_ROWS,
-  };
-
-  const minW = Math.max(MIN_WIDGET_COLUMNS, customLimits.minW ?? MIN_WIDGET_COLUMNS);
-  const maxW = Math.min(WIDGET_COLUMNS, customLimits.maxW ?? WIDGET_COLUMNS);
-  const minH = Math.max(MIN_WIDGET_ROWS, customLimits.minH ?? MIN_WIDGET_ROWS);
-  const maxH = Math.min(MAX_WIDGET_ROWS, customLimits.maxH ?? MAX_WIDGET_ROWS);
-
+  const { minW, maxW, minH, maxH } = resolveWidgetBounds(widget, limits);
   const w = clamp(integer(widget.w, minW), minW, maxW);
   return {
     ...widget,
@@ -117,17 +120,7 @@ export function resizeWidget(
   gridWidth: number,
   limits?: WidgetSizeLimits,
 ): WidgetRect {
-  const customLimits: WidgetSizeLimits = {
-    minW: limits?.minW ?? widget.minW ?? MIN_WIDGET_COLUMNS,
-    minH: limits?.minH ?? widget.minH ?? MIN_WIDGET_ROWS,
-    maxW: limits?.maxW ?? widget.maxW ?? WIDGET_COLUMNS,
-    maxH: limits?.maxH ?? widget.maxH ?? MAX_WIDGET_ROWS,
-  };
-
-  const minW = Math.max(MIN_WIDGET_COLUMNS, customLimits.minW ?? MIN_WIDGET_COLUMNS);
-  const maxW = Math.min(customLimits.maxW ?? WIDGET_COLUMNS, WIDGET_COLUMNS - widget.col + 1);
-  const minH = Math.max(MIN_WIDGET_ROWS, customLimits.minH ?? MIN_WIDGET_ROWS);
-  const maxH = customLimits.maxH ?? MAX_WIDGET_ROWS;
+  const { minW, maxW, minH, maxH } = resolveWidgetBounds(widget, limits, WIDGET_COLUMNS - widget.col + 1);
 
   const targetW = widget.w + Math.round(deltaX / widgetColumnPitch(gridWidth));
   const targetH = widget.h + Math.round(deltaY / WIDGET_ROW_PITCH);

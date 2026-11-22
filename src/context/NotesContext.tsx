@@ -35,6 +35,8 @@ interface NotesContextType {
   syncStatus: 'synced' | 'syncing' | 'offline';
   // True while the board is still being resolved (cold start, no cache).
   loading: boolean;
+  /** Lazily fetches and merges full description/media/checklists for a deferred note on open. */
+  loadNoteBody?: (noteId: string) => Promise<void>;
 }
 
 const NotesContext = createContext<NotesContextType | null>(null);
@@ -44,6 +46,8 @@ export const useNotesContext = () => {
   if (!ctx) throw new Error('useNotesContext must be used within NotesProvider');
   return ctx;
 };
+
+export const useOptionalNotesContext = () => useContext(NotesContext);
 
 const genId = () => crypto.randomUUID();
 
@@ -63,7 +67,9 @@ async function loadBoard(userId: number, cachedBoard: Board | null): Promise<Boa
   try {
     const ctrl = new AbortController();
     const tid = setTimeout(() => ctrl.abort(), 10000);
-    const res = await fetch('/api/note-boards/snapshot', { credentials: 'include', signal: ctrl.signal });
+    // Load titles/metadata first so Notes & project notes appear quickly; full
+    // note bodies hydrate lazily when opened or expanded.
+    const res = await fetch('/api/note-boards/snapshot?summary=1', { credentials: 'include', signal: ctrl.signal });
     clearTimeout(tid);
     if (res.status === 403 || res.status === 400) return { ...emptyBoard };
     if (res.ok) {
@@ -400,7 +406,22 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           changed.forEach(s => activityTexts.push(s.completed ? `Subtask "${s.text}" completed` : `Subtask "${s.text}" uncompleted`));
         }
       }
-      return { ...b, tasks: b.tasks.map(t => t.id === taskId ? { ...t, ...updates } : t) };
+      return {
+        ...b,
+        tasks: b.tasks.map(t => {
+          if (t.id !== taskId) return t;
+          const clearsDeferred =
+            updates.description !== undefined ||
+            updates.checklists !== undefined ||
+            updates.attachments !== undefined ||
+            updates.images !== undefined;
+          return {
+            ...t,
+            ...updates,
+            ...(clearsDeferred ? { _bodyDeferred: false } : {}),
+          };
+        }),
+      };
     });
     activityTexts.forEach(text => logActivity(taskId, text));
   }, [persist, logActivity]);
@@ -683,6 +704,42 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   }, [persist]);
 
+  const bodyRequestsRef = useRef<Map<string, Promise<void>>>(new Map());
+
+  const loadNoteBody = useCallback(async (noteId: string) => {
+    const existing = boardRef.current.tasks.find(t => t.id === noteId);
+    if (!existing || !existing._bodyDeferred) return;
+    const inflight = bodyRequestsRef.current.get(noteId);
+    if (inflight) return inflight;
+    const req = (async () => {
+      try {
+        const res = await fetch(`/api/note-boards/note/${encodeURIComponent(noteId)}`, { credentials: 'include' });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        const full = data?.note;
+        if (!full) return;
+        setBoard(prev => ({
+          ...prev,
+          tasks: prev.tasks.map(t => (t.id === noteId ? {
+            ...t,
+            description: t._bodyDeferred ? (full.description ?? t.description) : t.description,
+            checklists: t._bodyDeferred ? (full.checklists ?? t.checklists) : t.checklists,
+            attachments: t._bodyDeferred ? (full.attachments ?? t.attachments) : t.attachments,
+            images: t._bodyDeferred ? (full.images ?? t.images) : t.images,
+            comments: t.comments?.length ? t.comments : (full.comments ?? t.comments),
+            _bodyDeferred: false,
+          } : t)),
+        }));
+      } catch {
+        // Ignore network errors — user can still view/edit local fields
+      } finally {
+        bodyRequestsRef.current.delete(noteId);
+      }
+    })();
+    bodyRequestsRef.current.set(noteId, req);
+    return req;
+  }, []);
+
   // Keep the context object identity stable so consumers don't re-render
   // every time the provider re-renders for an unrelated reason.
   const contextValue = useMemo<NotesContextType>(() => ({
@@ -691,14 +748,14 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addChecklist, toggleChecklistItem, addChecklistItem, deleteChecklistItem,
     findTasksByTitle, findDuplicates, getColumnByName, bulkDeleteTasks, reorderTasks, reorderTasksInSection,
     moveCrossSection,
-    lastSyncTime, syncStatus, loading,
+    lastSyncTime, syncStatus, loading, loadNoteBody,
   }), [
     board, addTask, updateTask, deleteTask, moveTask,
     addColumn, updateColumn, deleteColumn, reorderColumns,
     addChecklist, toggleChecklistItem, addChecklistItem, deleteChecklistItem,
     findTasksByTitle, findDuplicates, getColumnByName, bulkDeleteTasks, reorderTasks, reorderTasksInSection,
     moveCrossSection,
-    lastSyncTime, syncStatus, loading,
+    lastSyncTime, syncStatus, loading, loadNoteBody,
   ]);
 
   return (

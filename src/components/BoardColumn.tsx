@@ -320,7 +320,14 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
         data-no-pan="true"
         draggable={true}
         onDragStart={(e) => {
-          startPlannerItemDrag(e, { type: 'task', id: task.id, title: task.title, column: column.title });
+          startPlannerItemDrag(e, {
+            type: 'task',
+            id: task.id,
+            title: task.title,
+            column: column.title,
+            projectId: task.projectId ?? column.projectId ?? null,
+            projectName: task.projectName,
+          });
         }}
         onDragEnd={endPlannerItemDrag}
         onClick={() => onTaskClick(task)}
@@ -442,7 +449,13 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
             </div>
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            <AssignedBadge task={task} currentUserId={user?.id} />
+            <AssignedBadge
+              task={task}
+              currentUserId={user?.id}
+              projectId={task.projectId ?? column.projectId ?? null}
+              canEdit={canEdit}
+              onUpdateTask={updates => updateTask(task.id, updates)}
+            />
             <button
               onClick={e => { e.stopPropagation(); toggleExpand(task.id); }}
               className="p-2.5 -m-1 rounded-md hover:bg-muted text-muted-foreground min-w-[40px] min-h-[40px] flex items-center justify-center"
@@ -568,7 +581,14 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
         data-note-row="true"
         draggable={true}
         onDragStart={(e) => {
-          startPlannerItemDrag(e, { type: 'note', id: note.id, title: note.title, column: column.title });
+          startPlannerItemDrag(e, {
+            type: 'note',
+            id: note.id,
+            title: note.title,
+            column: column.title,
+            projectId: note.projectId ?? column.projectId ?? null,
+            projectName: note.projectName,
+          });
         }}
         onDragEnd={endPlannerItemDrag}
         onClick={() => { if (onNoteClick) onNoteClick(note); else onTaskClick(note); }}
@@ -624,7 +644,13 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
             </div>
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            <AssignedBadge task={note} currentUserId={user?.id} />
+            <AssignedBadge
+              task={note}
+              currentUserId={user?.id}
+              projectId={note.projectId ?? column.projectId ?? null}
+              canEdit={canEdit}
+              onUpdateTask={updates => notesCtx.updateTask(note.id, updates)}
+            />
             <button
               onClick={e => { e.stopPropagation(); toggleExpand(note.id); }}
               className="p-2.5 -m-1 rounded-md hover:bg-muted text-muted-foreground min-w-[40px] min-h-[40px] flex items-center justify-center"
@@ -822,13 +848,9 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
                 ref={dropProvided.innerRef}
                 {...dropProvided.droppableProps}
                 className={`${tasksCollapsed
-                  ? 'min-h-0 p-0 overflow-hidden'
-                  : /* Only reserve the tall drop area when there is something to hold
-                       it open — an empty column collapses so the title sits right
-                       above the Completed section. The drag hint below re-expands it
-                       while a drag is in flight. */
-                    combinedItems.length === 0 && !isTaskDragging
-                    ? 'min-h-0 px-2'
+                  ? (isTaskDragging ? 'min-h-[48px] p-2' : 'min-h-0 p-0 overflow-hidden')
+                  : combinedItems.length === 0
+                    ? 'min-h-[56px] p-2'
                     : 'min-h-[100px] p-2'} space-y-3 rounded-xl transition-colors duration-150 ${snapshot.isDraggingOver ? 'bg-primary/5 ring-2 ring-primary/20 ring-inset' : ''}`}
               >
                 {/* Uncompleted tasks + notes share one ordering — only Draggables + placeholder may live inside a Droppable */}

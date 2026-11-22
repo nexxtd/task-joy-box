@@ -9,7 +9,12 @@ import {
   Lock, Pencil, RefreshCw, Sparkles, Tag, Target, TrendingUp, X,
 } from 'lucide-react';
 import { useBoardContext } from '@/context/BoardContext';
+import { useNotesContext } from '@/context/NotesContext';
 import { useAuth } from '@/context/AuthContext';
+import { WidgetMetricHeader } from '@/components/shared/WidgetMetricHeader';
+import { WidgetSizeProvider } from '@/components/shared/WidgetSizeContext';
+import { buildAnalyticsWidgetHeader } from '@/lib/analyticsWidgetHeaders';
+import { readCachedDeepFocusToday } from '@/lib/insightsCache';
 import { toast } from '@/hooks/use-toast';
 import { DoneCtx, buildAiScoreFallback } from '@/components/insights/insightData';
 import TagsModal from '@/components/shared/TagsModal';
@@ -82,7 +87,7 @@ const WIDGET_DEFS: GridWidgetDef<InsightWidgetType>[] = [
 const w = (id: string, type: InsightWidgetType, title: string, col: number, row: number, ww: number, hh: number): InsightWidget =>
   ({ id, type, title, col, row, w: ww, h: hh });
 
-const defaultLayout = (): InsightWidget[] => [
+const legacyDefaultLayout = (): InsightWidget[] => [
   w('w1', 'completion-overview', 'Completion Overview', 1, 1, 6, 5),
   w('w2', 'active-vs-overdue', 'Active vs Overdue', 7, 1, 6, 5),
   w('w3', 'tasks-by-priority', 'Tasks by Priority', 1, 6, 6, 5),
@@ -90,6 +95,16 @@ const defaultLayout = (): InsightWidget[] => [
   w('w5', 'project-breakdown', 'Project Breakdown', 1, 11, 6, 5),
   w('w6', 'tags-overview', 'Tags Overview', 7, 11, 6, 5),
   w('w7', 'notes-overview', 'Notes Overview', 1, 16, 6, 5),
+];
+
+const defaultLayout = (): InsightWidget[] => [
+  w('w1', 'completion-overview', 'Completion Overview', 1, 1, 6, 5),
+  w('w2', 'weekly-activity', 'Weekly Activity', 7, 1, 6, 5),
+  w('w3', 'active-vs-overdue', 'Active vs Overdue', 1, 6, 6, 5),
+  w('w4', 'tasks-by-priority', 'Tasks by Priority', 7, 6, 6, 5),
+  w('w5', 'project-breakdown', 'Project Breakdown', 1, 11, 12, 5),
+  w('w6', 'tags-overview', 'Tags Overview', 1, 16, 6, 5),
+  w('w7', 'notes-overview', 'Notes Overview', 7, 16, 6, 5),
 ];
 
 
@@ -155,6 +170,7 @@ const Insights: React.FC = () => {
   const { language, t } = useLanguage();
   const navigate = useNavigate();
   const { board, updateTask } = useBoardContext();
+  const { board: notesBoard } = useNotesContext();
   const { user } = useAuth();
   const tier: WidgetTier = user?.subscriptionTier === 'pro'
     ? 'pro'
@@ -244,6 +260,7 @@ const Insights: React.FC = () => {
     defs: WIDGET_DEFS,
     storageKey: 'insights-grid-v1',
     defaultLayout,
+    legacyDefaults: [legacyDefaultLayout],
     tier,
   });
 
@@ -515,43 +532,77 @@ const Insights: React.FC = () => {
     if (definition && !canAccessTier(definition.tier)) {
       return <LockedAiWidget label={t(definition.tier === 'pro' ? 'Pro' : 'Premium')} onUpgrade={() => navigate('/pricing')} />;
     }
+    const header = buildAnalyticsWidgetHeader({
+      type: widget.type,
+      tasks,
+      columns,
+      notes: notesBoard.tasks || [],
+      deepFocusMinutes: readCachedDeepFocusToday()?.minutes ?? 0,
+      aiScore: scoreData?.overallScore ?? null,
+      bottleneckCount: bottlenecks?.length ?? null,
+      navigate,
+      t,
+    });
+    let content: React.ReactNode = null;
     switch (widget.type) {
       case 'completion-overview':
-        return <CompletionOverviewBody widget={widget} tasks={tasks} ctx={ctx} onUpdate={patch => updateWidget(widget.id, patch)} />;
+        content = <CompletionOverviewBody widget={widget} tasks={tasks} ctx={ctx} onUpdate={patch => updateWidget(widget.id, patch)} />;
+        break;
       case 'active-vs-overdue':
-        return <ActiveVsOverdueBody tasks={tasks} ctx={ctx} />;
+        content = <ActiveVsOverdueBody tasks={tasks} ctx={ctx} />;
+        break;
       case 'tasks-by-priority':
-        return <TasksByPriorityBody tasks={tasks} ctx={ctx} />;
+        content = <TasksByPriorityBody tasks={tasks} ctx={ctx} />;
+        break;
       case 'weekly-activity':
-        return <WeeklyActivityBody tasks={tasks} ctx={ctx} />;
+        content = <WeeklyActivityBody tasks={tasks} ctx={ctx} />;
+        break;
       case 'project-breakdown':
-        return <ProjectBreakdownBody tasks={tasks} columns={columns} ctx={ctx} />;
+        content = <ProjectBreakdownBody tasks={tasks} columns={columns} ctx={ctx} />;
+        break;
       case 'tags-overview':
-        return <TagsOverviewBody tasks={tasks} ctx={ctx} />;
+        content = <TagsOverviewBody tasks={tasks} ctx={ctx} />;
+        break;
       case 'notes-overview':
-        return <NotesOverviewBody />;
+        content = <NotesOverviewBody />;
+        break;
       case 'completion-trend':
-        return <Suspense fallback={<WidgetBodySkeleton />}><CompletionTrendBody tasks={tasks} ctx={ctx} /></Suspense>;
+        content = <Suspense fallback={<WidgetBodySkeleton />}><CompletionTrendBody tasks={tasks} ctx={ctx} /></Suspense>;
+        break;
       case 'avg-completion-time':
-        return <Suspense fallback={<WidgetBodySkeleton />}><AvgCompletionTimeBody tasks={tasks} ctx={ctx} /></Suspense>;
+        content = <Suspense fallback={<WidgetBodySkeleton />}><AvgCompletionTimeBody tasks={tasks} ctx={ctx} /></Suspense>;
+        break;
       case 'busiest-days-times':
-        return <Suspense fallback={<WidgetBodySkeleton />}><BusiestDaysBody tasks={tasks} ctx={ctx} /></Suspense>;
+        content = <Suspense fallback={<WidgetBodySkeleton />}><BusiestDaysBody tasks={tasks} ctx={ctx} /></Suspense>;
+        break;
       case 'multi-project-comparison':
-        return <Suspense fallback={<WidgetBodySkeleton />}><MultiProjectBody tasks={tasks} columns={columns} ctx={ctx} /></Suspense>;
+        content = <Suspense fallback={<WidgetBodySkeleton />}><MultiProjectBody tasks={tasks} columns={columns} ctx={ctx} /></Suspense>;
+        break;
       case 'subtask-checklist-health':
-        return <Suspense fallback={<WidgetBodySkeleton />}><SubtaskHealthBody tasks={tasks} ctx={ctx} /></Suspense>;
+        content = <Suspense fallback={<WidgetBodySkeleton />}><SubtaskHealthBody tasks={tasks} ctx={ctx} /></Suspense>;
+        break;
       case 'custom-report':
-        return <Suspense fallback={<WidgetBodySkeleton />}><CustomReportBody widget={widget} tasks={tasks} ctx={ctx} onUpdate={patch => updateWidget(widget.id, patch)} /></Suspense>;
+        content = <Suspense fallback={<WidgetBodySkeleton />}><CustomReportBody widget={widget} tasks={tasks} ctx={ctx} onUpdate={patch => updateWidget(widget.id, patch)} /></Suspense>;
+        break;
       case 'energy-insights':
         if (!canAccessTier('premium')) return <LockedAiWidget label={t('Premium')} onUpgrade={() => navigate('/pricing')} />;
-        return <Suspense fallback={<WidgetBodySkeleton />}><EnergyInsightsBody /></Suspense>;
+        content = <Suspense fallback={<WidgetBodySkeleton />}><EnergyInsightsBody /></Suspense>;
+        break;
       case 'ai-bottlenecks':
         if (!canAccessTier('pro')) return <LockedAiWidget label={t('Pro')} onUpgrade={() => navigate('/pricing')} />;
-        return <Suspense fallback={<WidgetBodySkeleton />}><AiBottlenecksBody tasks={tasks} aiData={aiWidgetsData} /></Suspense>;
+        content = <Suspense fallback={<WidgetBodySkeleton />}><AiBottlenecksBody tasks={tasks} aiData={aiWidgetsData} /></Suspense>;
+        break;
       case 'ai-score':
         if (!canAccessTier('pro')) return <LockedAiWidget label={t('Pro')} onUpgrade={() => navigate('/pricing')} />;
-        return <Suspense fallback={<WidgetBodySkeleton />}><AiScoreBody scoreData={aiScoreData} /></Suspense>;
+        content = <Suspense fallback={<WidgetBodySkeleton />}><AiScoreBody scoreData={aiScoreData} /></Suspense>;
+        break;
     }
+    return (
+      <WidgetSizeProvider w={widget.w} h={widget.h}>
+        {header && <WidgetMetricHeader compact={widget.w <= 6 && widget.h <= 5} {...header} />}
+        {content}
+      </WidgetSizeProvider>
+    );
   };
 
   return (

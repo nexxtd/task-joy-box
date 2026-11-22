@@ -5,6 +5,8 @@ export interface DraggedPlannerItem {
   id: string;
   title: string;
   column?: string;
+  projectId?: number | null;
+  projectName?: string;
 }
 
 let activeDraggedItem: DraggedPlannerItem | null = null;
@@ -34,6 +36,8 @@ export function startPlannerItemDrag(
     id: String(item.id),
     title: item.title || (item.type === 'note' ? 'Untitled note' : 'Untitled task'),
     ...(item.column ? { column: item.column } : {}),
+    ...(item.projectId !== undefined ? { projectId: item.projectId } : {}),
+    ...(item.projectName ? { projectName: item.projectName } : {}),
   };
   const encoded = JSON.stringify(payload);
   setActiveDraggedPlannerItem(payload);
@@ -50,4 +54,3 @@ export function startPlannerItemDrag(
 export function endPlannerItemDrag(): void {
   setActiveDraggedPlannerItem(null);
 }
-

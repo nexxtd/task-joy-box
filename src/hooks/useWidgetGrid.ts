@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { compactWidgets, getWidgetGrab, moveWidgetFromGrab, normalizeWidget, resizeWidget, widgetsIntersect, type WidgetSizeLimits } from '@/lib/widgetGeometry';
+import {
+  clearLayoutCustomization,
+  markLayoutCustomized,
+  shouldUpgradeUncustomizedLayout,
+  type LayoutGeometryLike,
+} from '@/lib/widgetDefaults';
 
 export type WidgetTier = 'free' | 'premium' | 'pro';
 
@@ -68,6 +74,7 @@ export interface UseWidgetGridOptions<T extends string> {
   defs: GridWidgetDef<T>[];
   storageKey: string;
   defaultLayout: () => GridWidget<T>[];
+  legacyDefaults?: Array<() => GridWidget<T>[]>;
   tier: WidgetTier;
 }
 
@@ -100,6 +107,7 @@ export function useWidgetGrid<T extends string>({
   defs,
   storageKey,
   defaultLayout,
+  legacyDefaults = [],
   tier,
 }: UseWidgetGridOptions<T>): UseWidgetGridApi<T> {
   const [layout, setLayout] = useState<GridWidget<T>[]>([]);
@@ -135,6 +143,18 @@ export function useWidgetGrid<T extends string>({
         if (Array.isArray(parsed)) {
           const known = parsed.filter((w: GridWidget<T>) => defs.some(d => d.type === w.type));
           if (parsed.length === 0 || known.length > 0) {
+            const legacyRaw = legacyDefaults.map(fn => fn());
+            const legacySigs = legacyRaw.flatMap(items => {
+              const rawSig = items.map(w => `${w.type}:${w.col}:${w.row}:${w.w}:${w.h}`).sort().join('|');
+              const packedSig = pack(items).map(w => `${w.type}:${w.col}:${w.row}:${w.w}:${w.h}`).sort().join('|');
+              return [rawSig, packedSig];
+            });
+            const legacyTypeSigs = legacyRaw.map(items => items.map(w => w.type).sort().join('|'));
+            if (shouldUpgradeUncustomizedLayout(storageKey, known as LayoutGeometryLike[], legacySigs, legacyTypeSigs)) {
+              setLayout(pack(defaultLayout()));
+              setLoadedStorageKey(storageKey);
+              return;
+            }
             setLayout(pack(known));
             setLoadedStorageKey(storageKey);
             return;
@@ -162,6 +182,7 @@ export function useWidgetGrid<T extends string>({
 
   const addWidget = useCallback((definition: GridWidgetDef<T>) => {
     if (!canAccessTier(definition.tier)) return;
+    markLayoutCustomized(storageKey);
     setLayout(previous => {
       if (previous.some(widget => widget.type === definition.type)) return previous;
       const row = previous.reduce((bottom, widget) => Math.max(bottom, widget.row + widget.h), 1);
@@ -170,15 +191,17 @@ export function useWidgetGrid<T extends string>({
         col: 1, row, w: definition.w, h: definition.h,
       }]);
     });
-  }, [canAccessTier, pack]);
+  }, [canAccessTier, pack, storageKey]);
 
   const removeWidget = useCallback((id: string) => {
+    markLayoutCustomized(storageKey);
     setLayout(prev => pack(prev.filter(w => w.id !== id)));
-  }, [pack]);
+  }, [pack, storageKey]);
 
   const updateWidget = useCallback((id: string, patch: Partial<GridWidget<T>> & Record<string, unknown>) => {
+    markLayoutCustomized(storageKey);
     setLayout(prev => pack(prev.map(w => w.id === id ? { ...w, ...patch } : w)));
-  }, [pack]);
+  }, [pack, storageKey]);
 
   const solveLayout = useCallback((g: NonNullable<Gesture<T>>, rect: GridRect) => {
     const others = layoutRef.current.filter(o => g.mode === 'panel' || o.id !== g.w.id);
@@ -200,9 +223,9 @@ export function useWidgetGrid<T extends string>({
       }
       placed.push(cur);
     }
-    // A shorter module releases space immediately. Other modules rise into
-    // matching-width gaps while the module under the pointer keeps its anchor.
-    const widgets = g.mode === 'resize' ? pack(placed, active.id) : placed;
+    // Pull lower widgets up into any matching-width gaps while the active widget
+    // keeps its dragged/resized position so there are never empty holes.
+    const widgets = pack(placed, active.id);
     const solved = widgets.find(o => o.id === active.id) ?? active;
     return { widgets, activeRect: { col: solved.col, row: solved.row, w: solved.w, h: solved.h } };
   }, [pack]);
@@ -311,14 +334,13 @@ export function useWidgetGrid<T extends string>({
     setPreviewLayout(null);
     setActiveDragId(null);
     if (g && finalRect) {
+      markLayoutCustomized(storageKey);
       if (g.mode === 'panel') {
         const def = g.def;
         const widget: GridWidget<T> = { ...finalRect, id: genKey(), type: def.type, title: def.title };
-        setLayout(prev => solved ? solved.map(item => item.id === '__dragging__' ? widget : item) : pack([...prev, widget]));
+        setLayout(prev => pack(solved ? solved.map(item => item.id === '__dragging__' ? widget : item) : [...prev, widget]));
       } else if (solved) {
-        // Commit exactly what the preview showed, so a move-up actually
-        // swaps the widget instead of being re-derived (and undone) by packing.
-        setLayout(solved);
+        setLayout(g.mode === 'resize' ? solved : pack(solved));
       } else {
         setLayout(prev => pack(prev.map(wg => wg.id === g.w.id
           ? { ...wg, col: finalRect.col, row: finalRect.row, w: finalRect.w, h: finalRect.h }
@@ -418,10 +440,11 @@ export function useWidgetGrid<T extends string>({
   })();
 
   const resetToDefault = useCallback(() => {
+    clearLayoutCustomization(storageKey);
     setLayout(pack(defaultLayout()));
     setShowCustomize(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pack]);
+  }, [pack, storageKey]);
 
   return {
     layout,

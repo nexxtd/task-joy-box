@@ -5,6 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 
 interface BoardContextType {
   board: Board;
+  loading: boolean;
   addTask: (columnId: string, title: string, details?: Partial<Task>) => void;
   updateTask: (taskId: string, updates: Partial<Task>) => void;
   appendTaskImages: (taskId: string, newImages: any[]) => void;
@@ -789,7 +790,7 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   return (
     <BoardContext.Provider value={{
-      board, addTask, updateTask, appendTaskImages, appendTaskAttachments, deleteTask, moveTask,
+      board, loading, addTask, updateTask, appendTaskImages, appendTaskAttachments, deleteTask, moveTask,
       addColumn, ensureProjectColumns, updateColumn, deleteColumn, reorderColumns,
       addChecklist, toggleChecklistItem, addChecklistItem, deleteChecklistItem,
       findTasksByTitle, findDuplicates, getColumnByName, bulkDeleteTasks, reorderTasks, reorderTasksInSection,
