@@ -10,14 +10,29 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import NotificationBell from '@/components/NotificationBell';
 import { preloadAppPage } from '@/lib/appPages';
+import { useResizablePanelWidth } from '@/hooks/useResizablePanelWidth';
+import { useFeatureEnabled } from '@/hooks/usePublicSettings';
 
 const AppSidebar: React.FC = () => {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem('app_sidebar_collapsed') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('app_sidebar_collapsed', collapsed ? '1' : '0'); } catch {}
+  }, [collapsed]);
   const location = useLocation();
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
   const { user, logout } = useAuth();
   const { T, t } = useLanguage();
+  const isFeatureEnabled = useFeatureEnabled();
+  const sidebarResize = useResizablePanelWidth({
+    storageKey: `app_sidebar_width_${user?.id ?? 'guest'}`,
+    defaultWidth: 220,
+    minWidth: 168,
+    maxWidth: 340,
+    side: 'left',
+  });
 
   const isPremium = user?.subscriptionTier === 'pro' || user?.subscriptionTier === 'premium';
   const [managedOrgs, setManagedOrgs] = useState<Array<{ id: number; name: string; type: string; role: string }>>([]);
@@ -52,7 +67,7 @@ const AppSidebar: React.FC = () => {
     { icon: FileText, label: t('Documents'), path: '/documents' },
     { icon: Users, label: T.nav_collaboration, path: '/collaboration' },
     { icon: BarChart3, label: T.nav_insights, path: '/insights' },
-    { icon: Wand2, label: t('AI Assistant'), path: '/ai-chat' },
+    ...(isFeatureEnabled('ai') ? [{ icon: Wand2, label: t('AI Assistant'), path: '/ai-chat' }] : []),
     { icon: LifeBuoy, label: t('Support'), path: '/support' },
     ...(user?.isAdmin ? [{ icon: ShieldCheck, label: t('Admin Panel'), path: '/admin' }] : []),
   ];
@@ -73,18 +88,19 @@ const AppSidebar: React.FC = () => {
 
   return (
     <div
-      className={`h-dvh bg-card border-r border-border flex flex-col flex-shrink-0 transition-all duration-300 ease-in-out ${
-        collapsed ? 'w-[68px]' : 'w-[220px]'
+      style={{ width: collapsed ? 68 : sidebarResize.width }}
+      className={`relative h-dvh bg-card border-r border-border flex flex-col flex-shrink-0 overflow-hidden ${
+        sidebarResize.isResizing ? 'transition-none select-none' : 'transition-[width] duration-200 ease-out'
       }`}
     >
       {/* Logo */}
-      <div className="px-4 h-16 border-b border-border flex items-center justify-between flex-shrink-0">
-        <div className="flex items-center gap-2.5 overflow-hidden">
+      <div className="px-4 h-16 border-b border-border flex items-center justify-between gap-2 flex-shrink-0 min-w-0">
+        <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
           <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center flex-shrink-0">
             <Sparkles className="w-4 h-4 text-primary-foreground" />
           </div>
           {!collapsed && (
-            <span className="font-bold text-foreground text-base whitespace-nowrap animate-fade-in">
+            <span className="font-bold text-foreground text-base whitespace-nowrap truncate min-w-0 animate-fade-in">
               MyPlanner
             </span>
           )}
@@ -113,15 +129,15 @@ const AppSidebar: React.FC = () => {
               onFocus={() => preloadAppPage(item.path)}
               title={collapsed ? item.label : undefined}
               data-testid={`nav-${item.path === '/' ? 'dashboard' : item.path.slice(1)}`}
-              className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-all duration-200 group ${
+              className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-all duration-200 group ${
                 active
                   ? 'bg-primary/10 text-primary font-medium border border-black'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
               }`}
             >
               <item.icon className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${active ? 'scale-110' : 'group-hover:scale-105'}`} />
-              {!collapsed && <span className="truncate">{item.label}</span>}
-              {active && !collapsed && <div className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" />}
+              {!collapsed && <span className="truncate whitespace-nowrap text-left flex-1 min-w-0">{item.label}</span>}
+              {active && !collapsed && <div className="ml-auto w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
             </button>
           );
         })}
@@ -129,7 +145,7 @@ const AppSidebar: React.FC = () => {
         {managedOrgs.length > 0 && (
           <div className="pt-3 mt-3 border-t border-border/60 space-y-0.5">
             {!collapsed && (
-              <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+              <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground truncate whitespace-nowrap">
                 {t('Organizations')}
               </div>
             )}
@@ -145,14 +161,14 @@ const AppSidebar: React.FC = () => {
                   onClick={() => navigate(targetPath)}
                   title={collapsed ? org.name : undefined}
                   data-testid={`nav-org-${org.id}`}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm rounded-lg transition-all duration-200 group ${
+                  className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2 text-sm rounded-lg transition-all duration-200 group ${
                     active
                       ? 'bg-primary/10 text-primary font-medium border border-black'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
                   }`}
                 >
                   <Building2 className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${active ? 'scale-110' : 'group-hover:scale-105'}`} />
-                  {!collapsed && <span className="truncate flex-1 text-left">{org.name}</span>}
+                  {!collapsed && <span className="truncate whitespace-nowrap flex-1 min-w-0 text-left">{org.name}</span>}
                 </button>
               );
             })}
@@ -161,25 +177,25 @@ const AppSidebar: React.FC = () => {
       </nav>
 
       {/* Bottom */}
-      <div className="px-2 py-3 border-t border-border space-y-0.5">
+      <div className="px-2 py-3 border-t border-border space-y-0.5 min-w-0">
         <button
           type="button"
           onClick={() => window.dispatchEvent(new CustomEvent('shortcut:global-search'))}
           title={t('Global Search (Ctrl+K)')}
-          className={`w-full flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors mb-1`}
+          className={`w-full min-w-0 overflow-hidden flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors mb-1 gap-2`}
         >
           <span className="flex items-center gap-2.5 min-w-0">
             <Search className="w-4 h-4 flex-shrink-0 text-primary" />
-            {!collapsed && <span className="truncate">{t('Search')}</span>}
+            {!collapsed && <span className="truncate whitespace-nowrap">{t('Search')}</span>}
           </span>
-          {!collapsed && (
-            <kbd className="text-[9px] font-bold px-1.5 py-0.5 rounded border border-border bg-background/80 text-muted-foreground">
+          {!collapsed && sidebarResize.width >= 188 && (
+            <kbd className="text-[9px] font-bold px-1.5 py-0.5 rounded border border-border bg-background/80 text-muted-foreground shrink-0">
               Ctrl+K
             </kbd>
           )}
         </button>
-        <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'} px-1 py-1`}>
-          {!collapsed && <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Notifications</span>}
+        <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'} gap-2 px-1 py-1 min-w-0`}>
+          {!collapsed && <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground truncate whitespace-nowrap min-w-0">Notifications</span>}
           <NotificationBell />
         </div>
         {bottomItems.map(item => {
@@ -191,14 +207,14 @@ const AppSidebar: React.FC = () => {
               onMouseEnter={() => preloadAppPage(item.path)}
               title={collapsed ? item.label : undefined}
               data-testid={`nav-${item.path.slice(1)}`}
-              className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-all duration-200 ${
+              className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-all duration-200 ${
                 active
                   ? 'bg-primary/10 text-primary font-medium border border-black'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
               }`}
             >
               <item.icon className="w-4 h-4 flex-shrink-0" />
-              {!collapsed && <span className="truncate">{item.label}</span>}
+              {!collapsed && <span className="truncate whitespace-nowrap text-left flex-1 min-w-0">{item.label}</span>}
             </button>
           );
         })}
@@ -208,20 +224,20 @@ const AppSidebar: React.FC = () => {
           onClick={() => isPremium ? toggleTheme() : navigate('/pricing')}
           title={collapsed ? (theme === 'dark' ? T.nav_light_mode : T.nav_dark_mode) : undefined}
           data-testid="button-toggle-theme"
-          className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-all duration-200 text-muted-foreground ${isPremium ? 'hover:text-foreground hover:bg-muted' : 'opacity-80 hover:bg-primary/5'}`}
+          className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-all duration-200 text-muted-foreground ${isPremium ? 'hover:text-foreground hover:bg-muted' : 'opacity-80 hover:bg-primary/5'}`}
         >
           {theme === 'dark' ? <Sun className="w-4 h-4 flex-shrink-0" /> : <Moon className="w-4 h-4 flex-shrink-0" />}
           {!collapsed && (
-            <span className="flex items-center flex-1">
-              {theme === 'dark' ? T.nav_light_mode : T.nav_dark_mode}
-              {!isPremium && <Sparkles className="w-3.5 h-3.5 text-primary ml-auto" />}
+            <span className="flex items-center flex-1 min-w-0 gap-1.5">
+              <span className="truncate whitespace-nowrap text-left">{theme === 'dark' ? T.nav_light_mode : T.nav_dark_mode}</span>
+              {!isPremium && <Sparkles className="w-3.5 h-3.5 text-primary ml-auto flex-shrink-0" />}
             </span>
           )}
         </button>
 
         {/* User + Logout */}
         {user && (
-          <div className={`flex items-center gap-2 px-3 py-2 mt-1 ${collapsed ? 'justify-center' : ''}`}>
+          <div className={`flex items-center gap-2 px-3 py-2 mt-1 min-w-0 ${collapsed ? 'justify-center' : ''}`}>
             {user.avatarUrl ? (
               <img src={user.avatarUrl} alt={user.name} loading="lazy" decoding="async" className="w-6 h-6 rounded-full flex-shrink-0 object-cover" />
             ) : (
@@ -231,13 +247,13 @@ const AppSidebar: React.FC = () => {
             )}
             {!collapsed && (
               <>
-                <span className="text-xs text-muted-foreground truncate flex-1">{user.name}</span>
+                <span className="text-xs text-muted-foreground truncate whitespace-nowrap flex-1 min-w-0">{user.name}</span>
                 <button
                   onClick={logout}
                   title={T.sign_out}
                   aria-label={T.sign_out}
                   data-testid="button-logout"
-                  className="text-muted-foreground hover:text-destructive transition-colors"
+                  className="text-muted-foreground hover:text-destructive transition-colors shrink-0"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                 </button>
@@ -246,6 +262,20 @@ const AppSidebar: React.FC = () => {
           </div>
         )}
       </div>
+
+      {!collapsed && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize navigation sidebar"
+          title="Drag to resize sidebar (double-click to reset)"
+          onPointerDown={sidebarResize.startResize}
+          onDoubleClick={sidebarResize.resetWidth}
+          className="hidden md:flex absolute top-0 bottom-0 -right-1 w-2.5 cursor-col-resize z-30 items-center justify-center group/sb-resize touch-none select-none"
+        >
+          <div className={`h-full w-0.5 transition-colors ${sidebarResize.isResizing ? 'bg-primary' : 'bg-transparent group-hover/sb-resize:bg-primary/50'}`} />
+        </div>
+      )}
     </div>
   );
 };

@@ -57,7 +57,10 @@ router.patch('/:projectId/:milestoneId', requireAuth, async (req: AuthRequest, r
     if (name !== undefined) updates.name = name;
     if (date !== undefined) updates.date = date;
     if (description !== undefined) updates.description = description;
-    if (completed !== undefined) updates.completed = completed;
+    if (completed !== undefined) updates.completed = completed === true || completed === 'true' || completed === 1;
+    // Always set updatedAt: it records the edit and keeps .set() non-empty
+    // (an empty body used to throw "No values to set" -> 500).
+    updates.updatedAt = new Date().toISOString();
 
     const [milestone] = await db.update(milestones)
       .set(updates)

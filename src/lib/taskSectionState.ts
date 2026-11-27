@@ -156,3 +156,47 @@ export function writeDraftSections(patch: Partial<DraftSectionState>, scope = 'd
     draftCache = all;
   } catch {}
 }
+
+/**
+ * Side view (TaskSideViewPanel) section open/closed state, remembered per user
+ * and per surface (task / note). A section the user closed stays closed until
+ * they open it again — nothing else writes this map.
+ */
+export interface SideViewSectionState {
+  assign?: boolean;
+  templates?: boolean;
+  comments?: boolean;
+  activity?: boolean;
+}
+
+const SIDE_VIEW_KEY = 'side-view-sections-v1';
+
+function sideViewScope(userId: number | string | null | undefined, kind: string) {
+  return `${userId ?? 'anon'}:${kind}`;
+}
+
+export function readSideViewSections(userId: number | string | null | undefined, kind: string): SideViewSectionState {
+  try {
+    const raw = localStorage.getItem(SIDE_VIEW_KEY);
+    const all = raw ? JSON.parse(raw) : null;
+    const state = all && typeof all === 'object' ? all[sideViewScope(userId, kind)] : null;
+    return state && typeof state === 'object' ? state : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeSideViewSections(
+  userId: number | string | null | undefined,
+  kind: string,
+  patch: Partial<SideViewSectionState>,
+) {
+  try {
+    const raw = localStorage.getItem(SIDE_VIEW_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    const all: Record<string, SideViewSectionState> = parsed && typeof parsed === 'object' ? parsed : {};
+    const scope = sideViewScope(userId, kind);
+    all[scope] = { ...all[scope], ...patch };
+    localStorage.setItem(SIDE_VIEW_KEY, JSON.stringify(all));
+  } catch {}
+}

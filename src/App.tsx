@@ -1,5 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router-dom";
+import { notifyToast as appToast } from '@/components/shared/confirmDialog';
+import { BrowserRouter, Route, Routes, Navigate, useLocation, Link } from "react-router-dom";
+import { ShieldOff } from "lucide-react";
+import { useFeatureEnabled, type PublicFeatureKey } from "@/hooks/usePublicSettings";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -8,11 +11,13 @@ import { NotesProvider } from "@/context/NotesContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import AnnouncementBanner from "@/components/shared/AnnouncementBanner";
+import MascotWatcher from "@/components/mascot/MascotWatcher";
 import AppLayout from "@/components/AppLayout";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { PageSkeleton, AppShellSkeleton } from "@/components/PageSkeleton";
 import { APP_VERSION, needsWhatsNew } from "@/lib/appVersion";
-import { Suspense, lazy, useEffect, useState, useRef } from "react";
+import { Suspense, lazy, useEffect, useState, useRef, type ReactNode } from "react";
 import { APP_PAGES, preloadLikelyAppPages } from "@/lib/appPages";
 import { hasCompletedTutorialLocally, markTutorialCompleted } from "@/lib/tutorialProgress";
 
@@ -28,7 +33,14 @@ const Tutorial = lazy(() => import("@/pages/Tutorial"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 const WhatsNew = lazy(() => import("@/pages/WhatsNew"));
 const VerifyEmail = lazy(() => import("@/pages/VerifyEmail"));
+const ComparePlans = lazy(() => import("@/pages/ComparePlans"));
+const Checkout = lazy(() => import("@/pages/Checkout"));
+const CheckoutSuccess = lazy(() => import("@/pages/CheckoutSuccess"));
+const ReferralTerms = lazy(() => import("@/pages/ReferralTerms"));
+const ReferralLanding = lazy(() => import("@/pages/ReferralLanding"));
 import { applyFontFamily } from "@/lib/fonts";
+import { applyReduceMotion, applyStoredReduceMotion } from "@/lib/reduceMotion";
+applyStoredReduceMotion();
 import { useBoardContext } from "@/context/BoardContext";
 import { toast } from "@/hooks/use-toast";
 // Rarely-shown overlays: parsed only when actually opened.
@@ -50,6 +62,39 @@ import {
   SMART_ALERTS_CHANGED_EVENT,
   NOTIFICATIONS_REFRESH_EVENT,
 } from "@/lib/notifications";
+
+// Routes that an admin can switch off in Admin > Settings > Features.
+const ROUTE_FEATURES: Record<string, { feature: PublicFeatureKey; label: string }> = {
+  '/ai-chat': { feature: 'ai', label: 'AI Assistant' },
+  '/templates': { feature: 'templates', label: 'Templates' },
+};
+
+/** Friendly placeholder shown when a route's feature is disabled by an administrator. */
+const FeatureGate = ({ path, children }: { path: string; children: ReactNode }) => {
+  const isFeatureEnabled = useFeatureEnabled();
+  const { user } = useAuth();
+  const gate = ROUTE_FEATURES[path];
+  if (!gate || isFeatureEnabled(gate.feature)) return <>{children}</>;
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center p-6 animate-in fade-in duration-300">
+      <div className="w-full max-w-md rounded-2xl border border-border/60 bg-card p-8 text-center shadow-sm">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+          <ShieldOff className="h-6 w-6 text-muted-foreground" />
+        </div>
+        <h1 className="truncate text-lg font-semibold">{gate.label} is unavailable</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          This feature has been disabled by your administrator. Please check back later or contact support if you need it.
+        </p>
+        <div className="mt-6 flex items-center justify-center gap-2">
+          <Link to="/" className="rounded-lg border border-border/60 px-4 py-2 text-sm font-medium transition-colors hover:bg-muted">Back to dashboard</Link>
+          {(user as any)?.isAdmin && (
+            <Link to="/admin" className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90">Admin settings</Link>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const AppearanceSync = () => {
   const { user } = useAuth();
@@ -86,6 +131,9 @@ const AppearanceSync = () => {
         }
         if (typeof data.weeklyAiSummary === 'boolean') {
           try { localStorage.setItem('weeklyAiSummary', String(data.weeklyAiSummary)); } catch {}
+        }
+        if (typeof data.reduceMotion === 'boolean') {
+          applyReduceMotion(data.reduceMotion);
         }
       } catch {
         clearTimeout(tid);
@@ -224,6 +272,7 @@ function ProtectedRoutes() {
   const { user, loading } = useAuth();
   const location = useLocation();
   const { isOpen: isDeepFocusOpen, task: deepFocusTask } = useDeepFocus();
+  const isFeatureEnabled = useFeatureEnabled();
   const [maintenance, setMaintenance] = useState<{ maintenance_mode: boolean; message: string | null }>({ maintenance_mode: false, message: null });
   // Settings > Appearance can replay the tutorial without a page reload.
   const [tutorialRequested, setTutorialRequested] = useState(false);
@@ -309,7 +358,7 @@ function ProtectedRoutes() {
           <button
             onClick={async () => {
               await fetch('/api/auth/resend-verification', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: user.email }) });
-              alert('Verification email resent if your address is registered.');
+              appToast('Verification email resent if your address is registered.');
             }}
             className="w-full py-2.5 bg-primary text-primary-foreground rounded-xl text-sm font-medium mb-3"
           >
@@ -344,11 +393,13 @@ function ProtectedRoutes() {
     <BoardProvider>
       <NotesProvider>
             <Notifier />
+            <AnnouncementBanner />
+            <MascotWatcher userId={(user as any)?.id ?? null} />
             <AppearanceSync />
             <Suspense fallback={null}><EnergyPopup /></Suspense>
             <Suspense fallback={null}><WhatsNewModal /></Suspense>
             {shouldShowTutorial && <Suspense fallback={null}><Tutorial onClose={() => { setTutorialRequested(false); setTutorialStatus('done'); }} /></Suspense>}
-            {isDeepFocusOpen && <Suspense fallback={null}><DeepFocusMode task={deepFocusTask} /></Suspense>}
+            {isDeepFocusOpen && isFeatureEnabled('deepFocus') && <Suspense fallback={null}><DeepFocusMode task={deepFocusTask} /></Suspense>}
             <Routes>
               <Route element={<AppLayout />}>
                 {APP_PAGES.map(page => {
@@ -359,7 +410,9 @@ function ProtectedRoutes() {
                       path={page.path}
                       element={
                         <ErrorBoundary resetKey={location.pathname}>
-                          <Suspense fallback={<PageLoader />}><Page /></Suspense>
+                          <FeatureGate path={page.path}>
+                            <Suspense fallback={<PageLoader />}><Page /></Suspense>
+                          </FeatureGate>
                         </ErrorBoundary>
                       }
                     />
@@ -367,6 +420,9 @@ function ProtectedRoutes() {
                 })}
                 <Route path="/whats-new" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><WhatsNew /></Suspense></ErrorBoundary>} />
                 <Route path="/admin" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><AdminDashboard /></Suspense></ErrorBoundary>} />
+                <Route path="/pricing/compare" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><ComparePlans /></Suspense></ErrorBoundary>} />
+                <Route path="/checkout" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><Checkout /></Suspense></ErrorBoundary>} />
+                <Route path="/checkout/success" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><CheckoutSuccess /></Suspense></ErrorBoundary>} />
               </Route>
               <Route path="*" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><NotFound /></Suspense></ErrorBoundary>} />
             </Routes>
@@ -422,6 +478,8 @@ const App = () => (
             <BrowserRouter>
               <Routes>
                 <Route path="/verify-email" element={<ErrorBoundary variant="app"><Suspense fallback={<AuthLoader />}><VerifyEmail /></Suspense></ErrorBoundary>} />
+                <Route path="/referral-terms" element={<ErrorBoundary variant="app"><Suspense fallback={<AuthLoader />}><ReferralTerms /></Suspense></ErrorBoundary>} />
+                <Route path="/r/:code" element={<ErrorBoundary variant="app"><Suspense fallback={<AuthLoader />}><ReferralLanding /></Suspense></ErrorBoundary>} />
                 <Route path="/login" element={<PublicLogin />} />
                 <Route path="/reset-password" element={<PublicLogin />} />
                 <Route path="/*" element={<ProtectedRoutes />} />

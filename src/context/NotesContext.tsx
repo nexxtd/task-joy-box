@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { Board, Task, TaskActivity, Column, Checklist, ChecklistItem } from '@/types/board';
 import { emptyBoard } from '@/data/initialBoard';
 import { useAuth } from '@/context/AuthContext';
+import { PLAN_LIMITS, normalizePlanTier } from '@/lib/planLimits';
+import { toast } from '@/hooks/use-toast';
 import {
   appendActivityEntries,
   computeTaskUpdateActivityTexts,
@@ -60,6 +62,21 @@ function getBoardKey(userId: number) {
   return `note_board_${userId}`;
 }
 
+// Set while local edits have not been confirmed by the server; survives a
+// reload so unsaved edits are pushed on next boot instead of being lost.
+function getPendingKey(userId: number) {
+  return `note_board_pending_${userId}`;
+}
+function markPending(userId: number) {
+  try { localStorage.setItem(getPendingKey(userId), '1'); } catch {}
+}
+function clearPending(userId: number) {
+  try { localStorage.removeItem(getPendingKey(userId)); } catch {}
+}
+function hasPending(userId: number) {
+  try { return localStorage.getItem(getPendingKey(userId)) === '1'; } catch { return false; }
+}
+
 async function loadBoard(userId: number, cachedBoard: Board | null): Promise<Board> {
   // 1) Return the cached board IMMEDIATELY if present (instant load).
   //    The cache is parsed by the caller and handed in, so a notes board
@@ -89,39 +106,84 @@ async function loadBoard(userId: number, cachedBoard: Board | null): Promise<Boa
   return { ...emptyBoard };
 }
 
-async function saveBoard(userId: number, board: Board, retryCount = 0): Promise<boolean> {
+type SaveResult = { ok: boolean; message?: string; warning?: string };
+
+// Images/attachments are inlined data URLs and can push a notes board past the
+// ~5MB localStorage quota — then NOTHING was cached and every visit waited on
+// the network. The local cache leaves media out (flagged _mediaDeferred); it is
+// fetched on demand when a note is opened (loadNoteBody) and the server keeps
+// the stored media when a deferred note is saved.
+function boardForCache(board: Board): Board {
+  let changed = false;
+  const tasks = board.tasks.map(t => {
+    const imgs = Array.isArray(t.images) ? t.images : [];
+    const atts = Array.isArray(t.attachments) ? t.attachments : [];
+    if (imgs.length === 0 && atts.length === 0) return t;
+    changed = true;
+    return { ...t, images: [], attachments: [], imageCount: imgs.length, attachmentCount: atts.length, _mediaDeferred: true } as Task;
+  });
+  return changed ? { ...board, tasks } : board;
+}
+
+// Save problems must never be silent: a rejected/failed save keeps the dirty
+// flag (the flush retries with backoff) and tells the user why. Toasts are
+// throttled so a retry loop doesn't spam.
+let lastSaveToastAt = 0;
+let lastSaveToastMsg = '';
+function notifySaveProblem(title: string, description: string, destructive = true) {
+  const now = Date.now();
+  if (description === lastSaveToastMsg && now - lastSaveToastAt < 120_000) return;
+  lastSaveToastAt = now;
+  lastSaveToastMsg = description;
+  toast({ title, description, ...(destructive ? { variant: 'destructive' as const } : {}) });
+}
+
+async function readServerMessage(response: Response): Promise<string> {
   try {
-    localStorage.setItem(getBoardKey(userId), JSON.stringify(board));
-  } catch { /* quota — server snapshot remains the source of truth */ }
+    const data = await response.json();
+    return String(data?.message || data?.error || '') || `Server error ${response.status}`;
+  } catch {
+    return `Server error ${response.status}`;
+  }
+}
+
+async function saveBoard(userId: number, board: Board, retryCount = 0): Promise<SaveResult> {
+  // localStorage is best-effort only (5MB quota; boards with image data URLs
+  // can exceed it). A quota failure must never block the server save below.
   try {
-    // Sync to server with retry logic
+    localStorage.setItem(getBoardKey(userId), JSON.stringify(boardForCache(board)));
+  } catch { /* server snapshot remains the source of truth */ }
+  try {
+    // Generous timeout: boards with inlined images can be several MB and a
+    // 5s abort made every save of a large board fail.
     const ac = new AbortController();
-    const at = setTimeout(() => ac.abort(), 5000);
+    const at = setTimeout(() => ac.abort(), 30000);
     const response = await fetch('/api/note-boards/snapshot', {
-      signal: ac.signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
+      signal: ac.signal,
       body: JSON.stringify({ boardData: board }),
     });
-
     clearTimeout(at);
     if (!response.ok) {
-      if (response.status === 403 || response.status === 400) return false;
-      throw new Error(`Server error: ${response.status}`);
+      const message = await readServerMessage(response);
+      // Client errors won't succeed on an immediate retry; the flush backoff retries later.
+      if (response.status >= 400 && response.status < 500) return { ok: false, message };
+      throw new Error(message);
     }
-
-    return true;
-  } catch (err) {
-    console.error('Failed to save board to server:', err);
-
-    // Retry up to 3 times with exponential backoff
+    const data = await response.json().catch(() => null);
+    return { ok: true, warning: data?.limitReached ? String(data.message || '') : undefined };
+  } catch (err: any) {
+    console.error('Failed to save notes to server:', err);
     if (retryCount < 1) {
       await new Promise(resolve => setTimeout(resolve, 500));
       return saveBoard(userId, board, retryCount + 1);
     }
-
-    return false;
+    const message = err?.name === 'AbortError'
+      ? 'The server took too long to respond.'
+      : (err?.message && !/Failed to fetch|NetworkError/i.test(err.message) ? err.message : 'You appear to be offline.');
+    return { ok: false, message };
   }
 }
 
@@ -154,16 +216,53 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (mirrorTimerRef.current) { clearTimeout(mirrorTimerRef.current); mirrorTimerRef.current = null; }
     mirrorTimerRef.current = setTimeout(() => {
       mirrorTimerRef.current = null;
-      try { if (user) localStorage.setItem(getBoardKey(user.id), JSON.stringify(board)); } catch {}
+      try { if (user) localStorage.setItem(getBoardKey(user.id), JSON.stringify(boardForCache(board))); } catch {}
     }, 0);
     return () => { if (mirrorTimerRef.current) { clearTimeout(mirrorTimerRef.current); mirrorTimerRef.current = null; } };
   }, [board, user?.id]);
+  // See BoardContext: revision tracking so an edit made while a save is in
+  // flight is never marked clean, and uploads are serialised.
+  const revRef = useRef(0);
+  const appliedRevRef = useRef(0);
+  const savingRef = useRef(false);
+  const flushRef = useRef<() => void>(() => {});
+  const failCountRef = useRef(0);
   const flushBoardSave = useCallback(() => {
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
     if (!dirtyRef.current || !user) return;
+    if (savingRef.current) return;
+    const rev = appliedRevRef.current;
     const boardToSave = boardRef.current;
-    saveBoard(user.id, boardToSave).then(ok => { if (ok) { dirtyRef.current = false; setLastSyncTime(new Date()); } });
+    const userId = user.id;
+    savingRef.current = true;
+    saveBoard(userId, boardToSave).then(res => {
+      savingRef.current = false;
+      if (!res.ok) {
+        // Keep dirty + pending; retry with backoff and tell the user.
+        failCountRef.current += 1;
+        setSyncStatus('offline');
+        notifySaveProblem("Notes aren't saving", `${res.message || 'Save failed.'} Your changes are kept on this device and will retry automatically.`);
+        const delay = Math.min(60_000, 5_000 * 2 ** Math.min(failCountRef.current - 1, 4));
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = setTimeout(() => flushRef.current(), delay);
+        return;
+      }
+      if (failCountRef.current > 0) {
+        failCountRef.current = 0;
+        toast({ title: 'Notes saved', description: 'Your pending changes are synced again.' });
+      }
+      setSyncStatus('synced');
+      if (res.warning) notifySaveProblem('Plan limit reached', res.warning);
+      setLastSyncTime(new Date());
+      if (revRef.current === rev) {
+        dirtyRef.current = false;
+        clearPending(userId);
+      } else {
+        saveTimerRef.current = setTimeout(() => flushRef.current(), 0);
+      }
+    });
   }, [user]);
+  flushRef.current = flushBoardSave;
 
   // Track sync status for cross-device sync
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null);
@@ -187,12 +286,14 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (cached) {
         setBoard(cached); boardRef.current = cached; setLoading(false); setLastSyncTime(new Date());
+        if (hasPending(user.id)) dirtyRef.current = true;
       } else {
         const def = { ...emptyBoard, columns: [{ id: 'col-to-do', title: 'To Do', order: 0, projectId: null, color: '' }, { id: 'col-in-progress', title: 'In Progress', order: 1, projectId: null, color: '' }, { id: 'col-done', title: 'Done', order: 2, projectId: null, color: '' }] };
         // No local cache — render defaults locally but NEVER push them to
         // the server yet; loadBoard below adopts the real server board when
-        // one exists, so a fresh device can't wipe server notes.
-        setBoard(def); boardRef.current = def; setLoading(false);
+        // one exists, so a fresh device can't wipe server notes. Loading stays
+        // true until then so pages show skeleton rows, not a false "No notes".
+        setBoard(def); boardRef.current = def;
       }
       loadBoard(user.id, cached).then(loaded => {
         if (loaded.columns.length === 0) {
@@ -244,6 +345,7 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           flushBoardSave();
           return;
         }
+        const revAtStart = revRef.current;
         try {
           const vc = new AbortController();
           const tid = setTimeout(() => vc.abort(), 4000);
@@ -252,13 +354,13 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (res.ok) {
             const data = await res.json();
             const serverBoard = data?.board ?? (data && typeof data === 'object' && 'columns' in data ? data : null);
-            if (serverBoard) {
+            if (serverBoard?.columns && !dirtyRef.current && revRef.current === revAtStart) {
               const localBoardStr = JSON.stringify(boardRef.current);
               const serverBoardStr = JSON.stringify(serverBoard);
               if (serverBoardStr !== localBoardStr) {
                 setBoard(serverBoard);
                 boardRef.current = serverBoard;
-                localStorage.setItem(getBoardKey(user.id), JSON.stringify(serverBoard));
+                try { localStorage.setItem(getBoardKey(user.id), JSON.stringify(boardForCache(serverBoard))); } catch {}
                 setLastSyncTime(new Date());
               }
             }
@@ -280,15 +382,19 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const actorName = resolveActivityActor(user);
 
   const persist = useCallback((updater: (b: Board) => Board) => {
+    revRef.current += 1;
+    const rev = revRef.current;
+    dirtyRef.current = true;
+    if (user) markPending(user.id);
     setBoard(prev => {
       const next = updater(prev);
       boardRef.current = next;
-      dirtyRef.current = true;
+      appliedRevRef.current = Math.max(appliedRevRef.current, rev);
       return next;
     });
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(flushBoardSave, 0);
-  }, [flushBoardSave]);
+    saveTimerRef.current = setTimeout(() => flushRef.current(), 0);
+  }, [user]);
 
   const logActivity = useCallback((taskId: string, text: string) => {
     persist(prev => ({
@@ -340,6 +446,7 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const tasksInCol = b.tasks.filter(t => t.columnId === columnId);
       const now = new Date().toISOString();
       const newTask: Task = {
+        ...details,
         id: taskId,
         title,
       description: details.description || '',
@@ -405,13 +512,18 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [persist, logActivity]);
 
   const moveTask = useCallback((taskId: string, toColumnId: string, newOrder: number) => {
+    // Logged after persist(): calling setState from inside an updater is
+    // unsafe (runs twice in StrictMode / may be dropped).
+    const cur = boardRef.current;
+    const curTask = cur.tasks.find(t => t.id === taskId);
+    const moveText = curTask
+      ? `Moved from "${cur.columns.find(c => c.id === curTask.columnId)?.title || 'unknown'}" to "${cur.columns.find(c => c.id === toColumnId)?.title || 'unknown'}"`
+      : null;
     persist(b => {
       const task = b.tasks.find(t => t.id === taskId);
       if (!task) return b;
       
       const toCol = b.columns.find(c => c.id === toColumnId);
-      const fromCol = b.columns.find(c => c.id === task.columnId);
-      logActivity(taskId, `Moved from "${fromCol?.title || 'unknown'}" to "${toCol?.title || 'unknown'}"`);
       const isCompletedCol = toCol?.title.toLowerCase().trim() === 'completed';
       
       const otherTasks = b.tasks.filter(t => t.id !== taskId);
@@ -437,38 +549,28 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       
       return nextBoard;
     });
+    if (moveText) logActivity(taskId, moveText);
   }, [persist, handleRecurrence, logActivity]);
 
-  // Auto-delete completed tasks after 5 days
+  // Auto-delete completed notes per plan (Free 5 days, Premium 30, Pro never),
+  // matching the server; previously 5 days for everyone, written outside persist().
+  const autoDeleteDays = PLAN_LIMITS.noteAutoDeleteDays[normalizePlanTier(user?.subscriptionTier)];
   useEffect(() => {
     const cleanup = () => {
-      const fiveDaysAgo = new Date();
-      fiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5);
-      
-      setBoard(prev => {
-        const hasOld = prev.tasks.some(t => {
-          if (!t.completed || !t.completedAt) return false;
-          return new Date(t.completedAt) < fiveDaysAgo;
-        });
-        
-        if (!hasOld) return prev;
-        
-        const next = {
-          ...prev,
-          tasks: prev.tasks.filter(t => {
-            if (!t.completed || !t.completedAt) return true;
-            return new Date(t.completedAt) >= fiveDaysAgo;
-          }),
-        };
-        if (user) saveBoard(user.id, next);
-        return next;
+      if (!user || !Number.isFinite(autoDeleteDays)) return;
+      const cutoff = Date.now() - Number(autoDeleteDays) * 24 * 60 * 60 * 1000;
+      const isOld = (t: Task) => !!t.completed && !!t.completedAt && new Date(t.completedAt).getTime() < cutoff;
+      if (!boardRef.current.tasks.some(isOld)) return;
+      persist(prev => {
+        if (!prev.tasks.some(isOld)) return prev;
+        return { ...prev, tasks: prev.tasks.filter(t => !isOld(t)) };
       });
     };
     
     cleanup(); // Run on mount
     const timer = setInterval(cleanup, 60 * 60 * 1000); // Check every hour
     return () => clearInterval(timer);
-  }, [user]);
+  }, [user, autoDeleteDays, persist]);
 
   const addColumn = useCallback((title: string, projectId?: number | null) => {
     persist(b => {
@@ -681,7 +783,7 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const loadNoteBody = useCallback(async (noteId: string) => {
     const existing = boardRef.current.tasks.find(t => t.id === noteId);
-    if (!existing || !existing._bodyDeferred) return;
+    if (!existing || !(existing._bodyDeferred || (existing as any)._mediaDeferred)) return;
     const inflight = bodyRequestsRef.current.get(noteId);
     if (inflight) return inflight;
     const req = (async () => {
@@ -699,6 +801,11 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             checklists: t._bodyDeferred ? (full.checklists ?? t.checklists) : t.checklists,
             attachments: t._bodyDeferred ? (full.attachments ?? t.attachments) : t.attachments,
             images: t._bodyDeferred ? (full.images ?? t.images) : t.images,
+            ...((t as any)._mediaDeferred ? {
+              images: full.images ?? t.images,
+              attachments: full.attachments ?? t.attachments,
+              _mediaDeferred: false,
+            } : {}),
             comments: t.comments?.length ? t.comments : (full.comments ?? t.comments),
             _bodyDeferred: false,
           } : t)),

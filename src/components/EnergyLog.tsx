@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Zap, Sun, Coffee, Moon, Loader2 } from 'lucide-react';
-import { ENERGY_STORAGE_KEY, ENERGY_UPDATED_EVENT, EnergyLevel, EnergySlot } from '@/utils/energyStats';
+import { ENERGY_STORAGE_KEY, ENERGY_UPDATED_EVENT, EnergyLevel, EnergySlot, flushPendingEnergy, mergeEnergyWithRemote, saveEnergyLevels } from '@/utils/energyStats';
 import { useLanguage } from '@/context/LanguageContext';
+import { toast } from '@/hooks/use-toast';
 
 interface EnergyEntry {
   date: string;
@@ -36,26 +37,16 @@ function localDayKey(d = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
-function mergeEnergyLists(localList: EnergyEntry[], remoteList: EnergyEntry[]): EnergyEntry[] {
-  const map = new Map<string, EnergyEntry>();
-  for (const item of localList) {
-    if (item?.date) map.set(item.date, { ...item });
-  }
-  for (const item of remoteList) {
-    if (!item?.date) continue;
-    const prev = map.get(item.date) || { date: item.date };
-    map.set(item.date, {
-      date: item.date,
-      morning: item.morning || prev.morning,
-      midday: item.midday || prev.midday,
-      afternoon: item.afternoon || prev.afternoon,
-      evening: prev.evening || prev.evening,
-    });
-  }
-  return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
+// Server wins except for slots logged locally that are still uploading.
+const mergeEnergyLists = (localList: EnergyEntry[], remoteList: EnergyEntry[]): EnergyEntry[] =>
+  mergeEnergyWithRemote(localList, remoteList);
+
+interface EnergyLogProps {
+  /** 'checkin' shows today's check-in plus the last 7 days only (Energy page). */
+  variant?: 'full' | 'checkin';
 }
 
-const EnergyLog: React.FC = () => {
+const EnergyLog: React.FC<EnergyLogProps> = ({ variant = 'full' }) => {
   const { language, t } = useLanguage();
   const [entries, setEntries] = useState<EnergyEntry[]>([]);
   const [syncing, setSyncing] = useState(true);
@@ -84,6 +75,8 @@ const EnergyLog: React.FC = () => {
     let cancelled = false;
     (async () => {
       try {
+        // Retry any check-ins that never reached the server (offline, error).
+        await flushPendingEnergy();
         const localList = readLocal();
         const res = localList.length > 0
           ? await fetch('/api/energy/sync', {
@@ -127,22 +120,19 @@ const EnergyLog: React.FC = () => {
   const handleQuickLog = async (slot: EnergySlot, level: EnergyLevel) => {
     setSavingSlot(slot);
     try {
-      const current = readLocal();
-      const existing = current.find(e => e.date === today) || { date: today };
-      const updated: EnergyEntry = { ...existing, [slot]: level };
-      const next = [...current.filter(e => e.date !== today), updated].sort((a, b) => a.date.localeCompare(b.date));
-      localStorage.setItem(ENERGY_STORAGE_KEY, JSON.stringify(next));
-      window.dispatchEvent(new Event(ENERGY_UPDATED_EVENT));
-      setEntries([...next].reverse());
-
-      await fetch('/api/energy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ date: today, timeSlot: slot, energyLevel: level }),
-      });
+      // Updates local copy + every listener immediately, then persists to the server.
+      const ok = await saveEnergyLevels(today, { [slot]: level });
+      if (ok) {
+        toast({ title: t('Saved'), description: t('Energy check-in saved.'), duration: 1600 });
+      } else {
+        toast({
+          title: t("Couldn't reach the server"),
+          description: t('Your check-in is saved on this device and will upload automatically when the connection is back.'),
+          variant: 'destructive',
+        });
+      }
     } catch {
-      /* optimistic local entry already saved */
+      toast({ title: t("Couldn't save check-in"), description: t('Please try again.'), variant: 'destructive' });
     } finally {
       setSavingSlot(null);
     }
@@ -209,7 +199,7 @@ const EnergyLog: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-2.5">
-          {entries.map(entry => {
+          {(variant === 'checkin' ? entries.slice(0, 7) : entries).map(entry => {
             const dateObj = new Date(entry.date.includes('T') ? entry.date : `${entry.date}T00:00:00`);
             const dateStr = !isNaN(dateObj.getTime())
               ? dateObj.toLocaleDateString(language && language !== 'en' ? language : undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })

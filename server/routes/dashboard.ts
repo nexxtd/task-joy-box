@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { db } from '../db.js';
-import { dashboardWidgetUsage, dashboardUsageEvents } from '../../shared/schema.js';
+import { dashboardWidgetUsage, dashboardUsageEvents, userWidgetLayouts } from '../../shared/schema.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
 
@@ -41,6 +41,69 @@ router.post('/widget-usage', requireAuth, async (req: AuthRequest, res: Response
   } catch (error) {
     console.error('Failed to record widget usage:', error);
     res.status(500).json({ error: 'Failed to record widget usage' });
+  }
+});
+
+// ---- Widget grid layouts ------------------------------------------------
+// One row per (user, layout key). The client keeps a localStorage copy for
+// instant paint and treats this as the source of truth across devices.
+const LAYOUT_KEY_RE = /^[a-z0-9_-]{1,64}$/i;
+const MAX_LAYOUT_WIDGETS = 100;
+const MAX_LAYOUT_BYTES = 64 * 1024;
+
+const isFiniteInt = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+
+/** Keeps only well-formed widget entries; returns null when the payload is unusable. */
+export function sanitizeLayoutPayload(input: unknown): Array<Record<string, unknown>> | null {
+  if (!Array.isArray(input) || input.length > MAX_LAYOUT_WIDGETS) return null;
+  const out: Array<Record<string, unknown>> = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') return null;
+    const w = raw as Record<string, unknown>;
+    if (typeof w.id !== 'string' || typeof w.type !== 'string') return null;
+    if (![w.col, w.row, w.w, w.h].every(isFiniteInt)) return null;
+    out.push(w);
+  }
+  return out;
+}
+
+router.get('/layouts/:key', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const key = String(req.params.key || '');
+    if (!LAYOUT_KEY_RE.test(key)) return res.status(400).json({ error: 'Invalid layout key' });
+    const rows = await db.select().from(userWidgetLayouts)
+      .where(and(eq(userWidgetLayouts.userId, req.userId!), eq(userWidgetLayouts.layoutKey, key)))
+      .limit(1);
+    if (rows.length === 0) return res.json({ layout: null, customized: false, updatedAt: null });
+    let layout: unknown = null;
+    try { layout = JSON.parse(rows[0].layoutJson); } catch { layout = null; }
+    res.json({ layout: sanitizeLayoutPayload(layout), customized: rows[0].customized, updatedAt: rows[0].updatedAt });
+  } catch (error) {
+    console.error('Failed to load widget layout:', error);
+    res.status(500).json({ error: 'Failed to load layout' });
+  }
+});
+
+router.put('/layouts/:key', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const key = String(req.params.key || '');
+    if (!LAYOUT_KEY_RE.test(key)) return res.status(400).json({ error: 'Invalid layout key' });
+    const layout = sanitizeLayoutPayload(req.body?.layout);
+    if (!layout) return res.status(400).json({ error: 'layout must be an array of widgets' });
+    const layoutJson = JSON.stringify(layout);
+    if (layoutJson.length > MAX_LAYOUT_BYTES) return res.status(413).json({ error: 'Layout too large' });
+    const customized = Boolean(req.body?.customized);
+    const updatedAt = new Date().toISOString();
+    await db.insert(userWidgetLayouts)
+      .values({ userId: req.userId!, layoutKey: key, layoutJson, customized, updatedAt })
+      .onConflictDoUpdate({
+        target: [userWidgetLayouts.userId, userWidgetLayouts.layoutKey],
+        set: { layoutJson, customized, updatedAt },
+      });
+    res.json({ success: true, updatedAt });
+  } catch (error) {
+    console.error('Failed to save widget layout:', error);
+    res.status(500).json({ error: 'Failed to save layout' });
   }
 });
 

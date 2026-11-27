@@ -1,4 +1,5 @@
 import React from 'react';
+import { notifyToast as appToast } from '@/components/shared/confirmDialog';
 import { CheckIcon, Sparkles, Zap, Shield, Crown, DollarSign } from 'lucide-react';
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -71,7 +72,7 @@ async function startPayPalCheckout(tier: string, planType = 'personal', seats = 
     if (data.approvalUrl) window.location.href = data.approvalUrl;
     else throw new Error('No PayPal approval URL returned');
   } catch (err) {
-    alert(err instanceof Error ? err.message : 'Checkout failed. Please try again.');
+    appToast(err instanceof Error ? err.message : 'Checkout failed. Please try again.');
   }
 }
 
@@ -100,7 +101,7 @@ const PricingPage = () => {
 
         {/* Header */}
         <div className="text-center mb-14">
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight">
+          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight">
             Simple, transparent pricing
           </h1>
           <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
@@ -113,10 +114,10 @@ const PricingPage = () => {
         </div>
 
         {/* ── 3 Plan Cards ── */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
+        <div className="stagger-in grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
 
           {/* FREE */}
-          <div className="rounded-2xl border border-border bg-card p-8 flex flex-col gap-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 flex flex-col gap-6 shadow-sm hover:shadow-md transition-shadow">
             <div>
               <div className="w-11 h-11 rounded-xl bg-slate-500/10 flex items-center justify-center mb-4">
                 <Shield className="w-5 h-5 text-slate-500" />
@@ -142,7 +143,7 @@ const PricingPage = () => {
           </div>
 
           {/* PREMIUM */}
-          <div className="rounded-2xl border border-border bg-card p-8 flex flex-col gap-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 flex flex-col gap-6 shadow-sm hover:shadow-md transition-shadow">
             <div>
               <div className="w-11 h-11 rounded-xl bg-blue-500/10 flex items-center justify-center mb-4">
                 <Zap className="w-5 h-5 text-blue-500" />
@@ -169,7 +170,7 @@ const PricingPage = () => {
           </div>
 
           {/* PRO — Most Popular */}
-          <div className="rounded-2xl border-2 border-purple-400/60 bg-card p-8 flex flex-col gap-6 shadow-xl shadow-purple-500/10 scale-[1.03] relative">
+          <div className="rounded-2xl border-2 border-purple-400/60 bg-card p-6 sm:p-8 flex flex-col gap-6 shadow-xl shadow-purple-500/10 md:scale-[1.03] relative">
             <div className="absolute -top-4 left-1/2 -translate-x-1/2">
               <span className="bg-gradient-to-r from-purple-600 to-pink-600 text-white text-[11px] font-bold px-4 py-1.5 rounded-full shadow-lg uppercase tracking-wider">
                 Most Popular

@@ -14,6 +14,21 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS dashboard_usage_events_user_date_idx
         ON dashboard_usage_events(user_id, created_at);
     `);
+
+    // Widget grid layouts (Dashboard / Insights) persisted per user + surface.
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS user_widget_layouts (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        layout_key TEXT NOT NULL,
+        layout_json TEXT NOT NULL,
+        customized BOOLEAN DEFAULT FALSE NOT NULL,
+        updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS user_widget_layouts_user_key_idx
+        ON user_widget_layouts(user_id, layout_key);
+      ALTER TABLE user_widget_layouts ENABLE ROW LEVEL SECURITY;
+    `);
     
     // First, check if support_tickets table exists
     const checkSupportTickets = await pool.query(`
@@ -231,6 +246,7 @@ export async function initDatabase() {
       `);
       console.log('Added energy level columns to user_settings');
     }
+    await pool.query(`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS reduce_motion BOOLEAN DEFAULT FALSE;`).catch(() => {});
 
     // Add missing columns to goals table if they don't exist
     const checkGoalsColumns = await pool.query(`
@@ -406,6 +422,20 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS deep_focus_sessions_user_id_idx ON deep_focus_sessions(user_id);
     `);
     console.log('Deep focus sessions table verified');
+
+    // --- ENERGY LOGS TABLE (was only in drizzle/0003; fresh DBs had no table so every energy save 500'd) ---
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS energy_logs (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        time_slot TEXT NOT NULL,
+        energy_level TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_energy_logs_user_date ON energy_logs(user_id, date);`).catch(() => {});
+    console.log('Energy logs table verified');
 
     // --- PROJECTS TABLES ---
     await pool.query(`
@@ -914,6 +944,67 @@ export async function initDatabase() {
     await pool.query(`CREATE INDEX IF NOT EXISTS pending_payments_user_id_idx ON pending_payments(user_id);`);
     console.log('Pending payments table verified');
 
+    // --- PRICING / BILLING (personal plans, receipts, FX rates) ---
+    await addColumnIfNotExists('pending_payments', 'currency', 'TEXT');
+    await addColumnIfNotExists('pending_payments', 'meta', 'TEXT');
+    await addColumnIfNotExists('coupons', 'duration', "TEXT DEFAULT 'once'");
+    await addColumnIfNotExists('coupons', 'duration_months', 'INTEGER');
+    await addColumnIfNotExists('coupons', 'allowed_plans', 'TEXT');
+    await addColumnIfNotExists('coupon_redemptions', 'device_id', 'TEXT');
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS billing_subscriptions (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+        tier TEXT NOT NULL DEFAULT 'free',
+        period TEXT NOT NULL DEFAULT 'monthly',
+        currency TEXT NOT NULL DEFAULT 'USD',
+        price_minor INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'active',
+        current_period_start TEXT,
+        current_period_end TEXT,
+        cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
+        pending_tier TEXT,
+        pending_period TEXT,
+        discount_kind TEXT,
+        discount_label TEXT,
+        discount_pct INTEGER,
+        discount_amount_usd TEXT,
+        discount_coupon_id INTEGER,
+        discount_months_left INTEGER,
+        discount_forever BOOLEAN NOT NULL DEFAULT FALSE,
+        first_purchase_at TEXT,
+        updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS billing_receipts (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        number TEXT NOT NULL UNIQUE,
+        description TEXT NOT NULL,
+        tier TEXT NOT NULL,
+        period TEXT NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        subtotal_minor INTEGER NOT NULL DEFAULT 0,
+        discount_minor INTEGER NOT NULL DEFAULT 0,
+        credit_minor INTEGER NOT NULL DEFAULT 0,
+        amount_minor INTEGER NOT NULL DEFAULT 0,
+        code_label TEXT,
+        provider TEXT NOT NULL DEFAULT 'paypal',
+        provider_transaction_id TEXT,
+        status TEXT NOT NULL DEFAULT 'paid',
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS billing_receipts_user_id_idx ON billing_receipts(user_id);
+      CREATE TABLE IF NOT EXISTS fx_rates (
+        currency TEXT PRIMARY KEY,
+        rate TEXT NOT NULL,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        overrides TEXT,
+        source TEXT,
+        updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+      );
+    `);
+    console.log('Billing tables verified');
+
     // --- USER PROFILE COLUMNS ---
     await addColumnIfNotExists('users', 'location', 'TEXT');
     await addColumnIfNotExists('users', 'last_active_at', 'TIMESTAMP');
@@ -1092,6 +1183,169 @@ export async function initDatabase() {
     await pool.query(`CREATE INDEX IF NOT EXISTS connected_accounts_provider_idx ON connected_accounts(user_id, provider);`).catch(() => {});
     console.log('Connected accounts table verified');
 
+    // --- REFERRALS + CREATOR PROGRAM ---
+    try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS referral_codes (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+          code TEXT NOT NULL UNIQUE,
+          kind TEXT NOT NULL DEFAULT 'user',
+          status TEXT NOT NULL DEFAULT 'active',
+          reserved BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+          retired_at TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS referral_codes_user_idx ON referral_codes(user_id, kind, status);
+        CREATE TABLE IF NOT EXISTS referral_profiles (
+          user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          credits INTEGER NOT NULL DEFAULT 0,
+          show_name BOOLEAN NOT NULL DEFAULT FALSE,
+          leaderboard_hidden BOOLEAN NOT NULL DEFAULT FALSE,
+          notif_prefs TEXT NOT NULL DEFAULT '{}',
+          device_id TEXT,
+          creator_status TEXT,
+          creator_months INTEGER,
+          creator_cut_pct NUMERIC(6,2),
+          reward_ends_at TEXT,
+          reward_tier TEXT,
+          reward_bank_days INTEGER NOT NULL DEFAULT 0,
+          reward_warned_7d BOOLEAN NOT NULL DEFAULT FALSE,
+          reward_warned_1d BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+          updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS referrals (
+          id SERIAL PRIMARY KEY,
+          referrer_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          referred_user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+          code TEXT NOT NULL,
+          code_kind TEXT NOT NULL DEFAULT 'user',
+          status TEXT NOT NULL DEFAULT 'joined',
+          block_reason TEXT,
+          discount_pct INTEGER NOT NULL DEFAULT 0,
+          discount_used BOOLEAN NOT NULL DEFAULT FALSE,
+          device_id TEXT,
+          first_payment_at TIMESTAMP,
+          first_payment_id TEXT,
+          credits_awarded INTEGER NOT NULL DEFAULT 0,
+          creator_months INTEGER,
+          creator_cut_pct NUMERIC(6,2),
+          admin_override BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+          updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS referrals_referrer_idx ON referrals(referrer_user_id, status);
+        CREATE INDEX IF NOT EXISTS referrals_device_idx ON referrals(device_id);
+        CREATE TABLE IF NOT EXISTS referral_credit_ledger (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          delta INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          description TEXT NOT NULL,
+          referral_id INTEGER,
+          reward_id INTEGER,
+          payment_id TEXT,
+          actor_user_id INTEGER,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS referral_credit_ledger_user_idx ON referral_credit_ledger(user_id, created_at);
+        CREATE TABLE IF NOT EXISTS referral_rewards (
+          id SERIAL PRIMARY KEY,
+          name TEXT NOT NULL,
+          tier TEXT NOT NULL,
+          days INTEGER NOT NULL,
+          cost INTEGER NOT NULL,
+          active BOOLEAN NOT NULL DEFAULT TRUE,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS creator_applications (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          platforms TEXT NOT NULL,
+          content_link TEXT NOT NULL,
+          agreed_terms BOOLEAN NOT NULL DEFAULT FALSE,
+          status TEXT NOT NULL DEFAULT 'pending',
+          admin_note TEXT,
+          decided_by INTEGER,
+          decided_at TIMESTAMP,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS creator_applications_user_idx ON creator_applications(user_id, created_at);
+        CREATE TABLE IF NOT EXISTS creator_earnings (
+          id SERIAL PRIMARY KEY,
+          creator_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          referral_id INTEGER,
+          referred_user_id INTEGER,
+          payment_id TEXT NOT NULL,
+          kind TEXT NOT NULL DEFAULT 'earning',
+          amount_paid_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
+          earning_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'held',
+          available_at TIMESTAMP NOT NULL,
+          ready_notified BOOLEAN NOT NULL DEFAULT FALSE,
+          payout_id INTEGER,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS creator_earnings_payment_uniq ON creator_earnings(payment_id, creator_user_id, kind);
+        CREATE INDEX IF NOT EXISTS creator_earnings_creator_idx ON creator_earnings(creator_user_id, status);
+        CREATE TABLE IF NOT EXISTS creator_payouts (
+          id SERIAL PRIMARY KEY,
+          creator_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          amount_usd NUMERIC(12,2) NOT NULL,
+          note TEXT,
+          created_by INTEGER,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS referral_clicks (
+          id SERIAL PRIMARY KEY,
+          code TEXT NOT NULL,
+          owner_user_id INTEGER,
+          device_id TEXT,
+          ip_hash TEXT,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS referral_clicks_owner_idx ON referral_clicks(owner_user_id, created_at);
+        CREATE TABLE IF NOT EXISTS referral_devices (
+          device_id TEXT PRIMARY KEY,
+          account_user_id INTEGER,
+          referred_user_id INTEGER,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS referral_signup_intents (
+          email TEXT PRIMARY KEY,
+          code TEXT,
+          device_id TEXT,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS referral_audit_log (
+          id SERIAL PRIMARY KEY,
+          actor_user_id INTEGER,
+          action TEXT NOT NULL,
+          target_user_id INTEGER,
+          amount TEXT,
+          details TEXT,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS referral_audit_log_created_idx ON referral_audit_log(created_at);
+        CREATE TABLE IF NOT EXISTS creator_kit_files (
+          id SERIAL PRIMARY KEY,
+          category TEXT NOT NULL,
+          name TEXT NOT NULL,
+          file_name TEXT NOT NULL,
+          file_type TEXT NOT NULL,
+          file_size INTEGER NOT NULL,
+          file_data TEXT NOT NULL,
+          updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+      `);
+      console.log('Referral tables verified');
+    } catch (e) {
+      console.error('Referral tables init failed:', (e as any)?.message || e);
+    }
+
     // --- ENABLE ROW LEVEL SECURITY (Supabase lint compliance) ---
     // The app connects as the table owner (RLS bypassed), so no policies are
     // needed. Enabling RLS without permissive policies satisfies the linter
@@ -1109,6 +1363,10 @@ export async function initDatabase() {
       // direct PostgREST/anon access stays denied.
       'email_verification_tokens', 'pending_signups', 'two_factor_tokens',
       'password_reset_tokens', 'sessions',
+      // Referral program (server-only)
+      'referral_codes', 'referral_profiles', 'referrals', 'referral_credit_ledger', 'referral_rewards',
+      'creator_applications', 'creator_earnings', 'creator_payouts', 'referral_clicks', 'referral_devices',
+      'referral_signup_intents', 'referral_audit_log', 'creator_kit_files',
     ];
     for (const tbl of rlsTables) {
       try {

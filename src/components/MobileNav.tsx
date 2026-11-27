@@ -9,6 +9,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import NotificationBell from '@/components/NotificationBell';
+import { useFeatureEnabled } from '@/hooks/usePublicSettings';
 
 const MobileNav: React.FC = () => {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -17,6 +18,7 @@ const MobileNav: React.FC = () => {
   const { user, logout } = useAuth();
   const { T, t } = useLanguage();
   const { theme, toggleTheme } = useTheme();
+  const isFeatureEnabled = useFeatureEnabled();
 
   const isPremium = user?.subscriptionTier === 'pro' || user?.subscriptionTier === 'premium';
   const [managedOrgs, setManagedOrgs] = useState<Array<{ id: number; name: string; type: string; role: string }>>([]);
@@ -55,7 +57,7 @@ const MobileNav: React.FC = () => {
     { icon: FileText, label: t('Documents'), path: '/documents' },
     { icon: Users, label: T.nav_collaboration, path: '/collaboration' },
     { icon: BarChart3, label: T.nav_insights, path: '/insights' },
-    { icon: Wand2, label: t('AI Assistant'), path: '/ai-chat' },
+    ...(isFeatureEnabled('ai') ? [{ icon: Wand2, label: t('AI Assistant'), path: '/ai-chat' }] : []),
     { icon: LifeBuoy, label: t('Support'), path: '/support' },
     ...(user?.isAdmin ? [{ icon: ShieldCheck, label: t('Admin Panel'), path: '/admin' }] : []),
     { icon: CreditCard, label: T.nav_pricing, path: '/pricing' },

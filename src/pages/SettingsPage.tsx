@@ -1,4 +1,6 @@
 import '@/styles/pagePanels.css';
+import { confirmDialog } from '@/components/shared/confirmDialog';
+import { notifyToast as appToast } from '@/components/shared/confirmDialog';
 import { dateLocale } from '@/i18n/format';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -24,6 +26,14 @@ import EnergyLog from '@/components/EnergyLog';
 import SupportContent from '@/components/SupportContent';
 import DiscordCommunitySection from '@/components/shared/DiscordCommunitySection';
 import IntegrationsSection from '@/components/settings/IntegrationsSection';
+import BillingSection from '@/components/settings/BillingSection';
+import ReferralsSection, { ReferralNotificationSettings } from '@/components/settings/ReferralsSection';
+import CreatorSection from '@/components/settings/CreatorSection';
+import { Gift, Megaphone } from 'lucide-react';
+import MascotSection from '@/components/settings/MascotSection';
+import MascotNudgeSetting from '@/components/mascot/MascotNudgeSetting';
+import { XpProfileBadge } from '@/components/mascot/XpWidgets';
+import { PawPrint } from 'lucide-react';
 import { TemplatesBrowser } from '@/pages/Templates';
 import { notificationsSupported, notificationPermission, requestNotificationPermission, deviceNotify, sendTestNotification, setSmartAlertsEnabled } from '@/lib/notifications';
 import TicketConversation, { TicketData, TicketMessage } from '@/components/TicketConversation';
@@ -32,6 +42,7 @@ import { applyAccentHsl, normalizeAccent } from '@/lib/accent';
 import { applyFontFamily, ensureFontLoaded } from '@/lib/fonts';
 import { ColorPicker, ConfigProvider, theme as antdTheme } from 'antd';
 import { trackUsage, trackPageVisit } from '@/lib/usage';
+import { applyReduceMotion, readReduceMotion } from '@/lib/reduceMotion';
 
 const THEMES = [
   { id: 'light', label: 'Light', icon: Sun },
@@ -97,6 +108,8 @@ const SettingsPage: React.FC = () => {
   const [activeSection, setActiveSection] = useState('appearance');
   const [selectedTheme, setSelectedTheme] = useState(theme);
   const [font, setFont] = useState(() => localStorage.getItem('font') || 'Inter');
+  const [reduceMotion, setReduceMotion] = useState(() => readReduceMotion());
+  const [savingReduceMotion, setSavingReduceMotion] = useState(false);
   // Remove local language state since we're using context
   const [accentColor, setAccentColor] = useState(() => localStorage.getItem('accentColor') || '#000000');
   const [normalAlerts, setNormalAlerts] = useState(() => localStorage.getItem('normalAlerts') !== 'false');
@@ -277,14 +290,18 @@ const SettingsPage: React.FC = () => {
   const sections = [
     { id: 'appearance', label: 'Appearance', icon: Palette },
     { id: 'notifications', label: 'Notifications', icon: Bell },
+    { id: 'mascot', label: 'Mascot', icon: PawPrint },
     { id: 'energy', label: 'Energy Levels', icon: Battery },
     { id: 'history', label: 'History', icon: History },
     { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
     { id: 'templates', label: 'Templates', icon: LayoutTemplate },
     { id: 'account', label: 'Account', icon: User },
     { id: 'security', label: 'Privacy', icon: Shield },
+    { id: 'billing', label: 'Billing', icon: CreditCard },
     { id: 'organization', label: 'Organization', icon: Building2 },
     { id: 'tickets', label: 'Tickets', icon: MessageSquare },
+    { id: 'referrals', label: 'Referrals', icon: Gift },
+    { id: 'creator', label: 'Creator', icon: Megaphone },
   ];
 
   const location = useLocation();
@@ -426,6 +443,10 @@ const SettingsPage: React.FC = () => {
         if (data.fontFamily) {
           setFont(data.fontFamily);
           applyFontFamily(data.fontFamily);
+        }
+        if (typeof data.reduceMotion === 'boolean') {
+          setReduceMotion(data.reduceMotion);
+          applyReduceMotion(data.reduceMotion);
         }
         if (data.accentColor || data.accentHsl) {
           const { hex, hsl } = normalizeAccent(data.accentColor, data.accentHsl);
@@ -681,6 +702,33 @@ const SettingsPage: React.FC = () => {
   const showSaved = () => {
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
+  };
+
+  // Reduce motion: apply instantly, persist to the account, roll back on failure.
+  const handleReduceMotionToggle = async () => {
+    const next = !reduceMotion;
+    setReduceMotion(next);
+    applyReduceMotion(next);
+    setSavingReduceMotion(true);
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ reduceMotion: next }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || `Server answered ${res.status}`);
+      }
+      showSaved();
+    } catch (err: any) {
+      setReduceMotion(!next);
+      applyReduceMotion(!next);
+      appToast(`Reduce motion failed to save: ${err?.message || 'please try again.'}`);
+    } finally {
+      setSavingReduceMotion(false);
+    }
   };
 
   const sendSummaryNow = async () => {
@@ -1104,6 +1152,28 @@ const SettingsPage: React.FC = () => {
                 </Select>
               </div>
               
+              <div className="p-4 bg-card border border-border rounded-xl">
+                <div className="flex items-center justify-between">
+                  <div className="flex-1 min-w-0 pr-3">
+                    <p className="text-sm text-foreground font-semibold">Reduce motion</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Turns off most animations and transitions across the app. Saved to your account.
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleReduceMotionToggle}
+                    disabled={savingReduceMotion}
+                    role="switch"
+                    aria-checked={reduceMotion}
+                    aria-label="Reduce motion"
+                    data-testid="toggle-reduce-motion"
+                    className={`w-11 h-6 rounded-full transition-all duration-200 relative flex-shrink-0 disabled:opacity-60 ${reduceMotion ? 'bg-primary' : 'bg-muted'}`}
+                  >
+                    <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform duration-200 absolute top-0.5 ${reduceMotion ? 'translate-x-5' : 'translate-x-0.5'}`} />
+                  </button>
+                </div>
+              </div>
+
               <div className="pt-2 flex flex-wrap items-center gap-2">
                 <button
                   onClick={resetDefaults}
@@ -1304,6 +1374,17 @@ const SettingsPage: React.FC = () => {
             </div>
           )}
 
+          {activeSection === 'notifications' && (
+            <div className="mt-4 space-y-2">
+              <h3 className="text-sm font-semibold text-foreground">Referral notifications</h3>
+              <ReferralNotificationSettings isAdmin={!!(user as any)?.isAdmin} />
+            </div>
+          )}
+
+          {activeSection === 'referrals' && <ReferralsSection />}
+
+          {activeSection === 'creator' && <CreatorSection />}
+
           {activeSection === 'energy' && (
             <div className="space-y-4">
               <div className="bg-card border border-border rounded-2xl p-6">
@@ -1365,6 +1446,21 @@ const SettingsPage: React.FC = () => {
                   </p>
                 )}
               </div>
+
+              {isPaid && (
+                <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
+                  <div className="px-6 py-4 border-b border-border">
+                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                      <Battery className="w-4 h-4 text-primary" />
+                      Today's check-in
+                    </h3>
+                    <p className="text-xs text-muted-foreground mt-1">Log now; your history, insights and dashboard update right away.</p>
+                  </div>
+                  <div className="p-5">
+                    <EnergyLog variant="checkin" />
+                  </div>
+                </div>
+              )}
 
               <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
                 <div className="bg-gradient-to-r from-muted/50 to-muted/30 px-6 py-4 border-b border-border">
@@ -1564,7 +1660,7 @@ const SettingsPage: React.FC = () => {
               {addShortcutOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setAddShortcutOpen(false)}>
                   <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
-                  <div className="relative w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl p-5 space-y-4" onClick={e => e.stopPropagation()}>
+                  <div className="relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-card border border-border rounded-2xl shadow-2xl p-5 space-y-4 animate-in fade-in-0 zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
                     <h3 className="text-sm font-bold text-foreground">Add Shortcut</h3>
                     <div>
                       <label className="text-xs font-semibold text-muted-foreground mb-1 block">Title</label>
@@ -1593,7 +1689,7 @@ const SettingsPage: React.FC = () => {
                       </Select>
                     </div>
                     {splitActionSelected && (
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                           <label className="text-xs font-semibold text-muted-foreground mb-1 block">Left page</label>
                           <Select value={newShortcutSplitLeft || undefined} onValueChange={setNewShortcutSplitLeft}>
@@ -1676,6 +1772,18 @@ const SettingsPage: React.FC = () => {
             </div>
           )}
 
+          {activeSection === 'mascot' && (
+            <div className="animate-fade-in space-y-4">
+              <div>
+                <h2 className="text-base font-bold text-foreground">Mascot</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">Name, colour and look of your companion. Levelling up unlocks more.</p>
+              </div>
+              <MascotSection />
+            </div>
+          )}
+          {activeSection === 'notifications' && <div className="mt-4"><MascotNudgeSetting /></div>}
+          {activeSection === 'account' && <XpProfileBadge className="mb-4" />}
+
           {activeSection === 'templates' && (
             <div className="animate-fade-in">
               <TemplatesBrowser embedded />
@@ -1739,7 +1847,7 @@ const SettingsPage: React.FC = () => {
               {deleteDialogOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
                   <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setDeleteDialogOpen(false)} />
-                  <div className="relative bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md p-6 animate-in zoom-in-95">
+                  <div className="relative bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 animate-in fade-in-0 zoom-in-95 duration-200">
                     <h3 className="text-base font-bold text-foreground mb-2">{deleteStep === 1 ? 'Delete your account?' : 'Are you absolutely sure?'}</h3>
                     <p className="text-sm text-muted-foreground mb-4">{deleteStep === 1 ? 'This will permanently delete all your tasks, notes, projects and settings. This cannot be undone.' : 'This is permanent and cannot be recovered. All your data will be erased.'}</p>
                     {deleteError && <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 rounded-lg"><p className="text-sm text-destructive">{deleteError}</p></div>}
@@ -1985,6 +2093,7 @@ const SettingsPage: React.FC = () => {
             </div>
           )}
 
+          {activeSection === 'billing' && <BillingSection />}
           {activeSection === 'organization' && (
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2111,7 +2220,7 @@ const SettingsPage: React.FC = () => {
                             {!org.isOwner && (
                               <button
                                 onClick={async () => {
-                                  if (!confirm(`Are you sure you want to leave ${org.name}? Your plan will automatically adjust to your best remaining source.`)) return;
+                                  if (!(await confirmDialog(`Are you sure you want to leave ${org.name}? Your plan will automatically adjust to your best remaining source.`))) return;
                                   try {
                                     const res = await fetch(`/api/organizations/${org.id}/leave`, {
                                       method: 'POST',
@@ -2124,10 +2233,10 @@ const SettingsPage: React.FC = () => {
                                       showSaved();
                                     } else {
                                       const data = await res.json();
-                                      alert(data.error || 'Failed to leave organization');
+                                      appToast(data.error || 'Failed to leave organization');
                                     }
                                   } catch {
-                                    alert('Failed to leave organization');
+                                    appToast('Failed to leave organization');
                                   }
                                 }}
                                 className="px-3 py-1.5 rounded-lg border border-destructive/30 text-destructive text-xs font-semibold hover:bg-destructive/10 transition-colors"
@@ -2148,7 +2257,7 @@ const SettingsPage: React.FC = () => {
           {/* 2FA Disable Verification Modal */}
           {disable2faModalOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-              <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+              <div className="bg-card border border-border rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl space-y-4 animate-in fade-in-0 zoom-in-95 duration-200">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center flex-shrink-0">
@@ -2200,7 +2309,7 @@ const SettingsPage: React.FC = () => {
                         });
                         const data = await res.json();
                         if (res.ok) {
-                          alert('New code sent to your email.');
+                          appToast('New code sent to your email.');
                         } else {
                           setDisable2faError(data.error || 'Failed to resend code');
                         }
@@ -2260,7 +2369,7 @@ const SettingsPage: React.FC = () => {
           {/* Join Organization Modal */}
           {joinModalOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-              <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+              <div className="bg-card border border-border rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl space-y-4 animate-in fade-in-0 zoom-in-95 duration-200">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">

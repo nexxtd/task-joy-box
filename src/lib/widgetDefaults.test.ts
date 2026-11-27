@@ -41,7 +41,9 @@ describe('Project Home compact widget bounds & gap compaction', () => {
 
     expect(resized.w).toBeGreaterThanOrEqual(COMPACT_MIN_WIDGET_COLUMNS);
     expect(resized.w).toBe(4);
-    expect(resized.h).toBe(COMPACT_MIN_WIDGET_ROWS);
+    // Explicit limits win; the global compact floor (3x1) is lower still.
+    expect(resized.h).toBe(2);
+    expect(resized.h).toBeGreaterThanOrEqual(COMPACT_MIN_WIDGET_ROWS);
   });
 
   it('still enforces standard 6x5 defaults when no custom limits are passed', () => {

@@ -7,6 +7,7 @@ import { generateShareCode, normalizeShareCode } from '../lib/shareCode.js';
 import { SERVER_PLAN_LIMITS } from '../lib/tier.js';
 import { resolveEffectiveUserPlan } from '../lib/orgLifecycle.js';
 import { sanitizeTemplateTags } from '../../shared/defaultTemplates.js';
+import { getSettingBoolean } from '../lib/settings.js';
 
 const router = Router();
 
@@ -36,6 +37,10 @@ async function allocateShareCode(): Promise<string | null> {
 // List all public note templates for the Templates browse gallery
 router.get('/public', requireAuth, async (_req: AuthRequest, res: Response) => {
   try {
+    // Admin > Settings > "Community templates directory"
+    if (!(await getSettingBoolean('enable_public_templates', true))) {
+      return res.json({ templates: [] });
+    }
     const rows = await db
       .select({
         template: noteTemplates,

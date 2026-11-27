@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { confirmDialog } from '@/components/shared/confirmDialog';
 import {
   User, CheckSquare, FolderOpen, NotebookPen, Sparkles,
   LayoutDashboard, Save, Loader2, X, BarChart3, FileText, Crown, Shield, KeyRound, Mail, Ban,
@@ -217,7 +218,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({ details, onBack,
   };
 
   const handleCancelSubscription = async () => {
-    if (!confirm(`Cancel subscription for ${user.email || user.name}? This will downgrade the user to FREE and deactivate billing.`)) return;
+    if (!(await confirmDialog(`Cancel subscription for ${user.email || user.name}? This will downgrade the user to FREE and deactivate billing.`))) return;
     setCancelling(true);
     try {
       const res = await fetch(`/api/admin/users/${user.id}/request-change`, {

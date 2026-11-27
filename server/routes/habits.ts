@@ -123,22 +123,27 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
 router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const habitId = parseInt(req.params.id);
-    const { completedDays, title, category, color, checklists, subtasks, status, projectId, columnId, pinned, dailyTarget, dailyLogs, targetPeriod } = req.body;
+    const { completedDays, title, category, color, checklists, subtasks, status, projectId, columnId, pinned, dailyTarget, dailyLogs, targetPeriod, displayOrder, dailyTime, durationDays } = req.body;
+    // checklists/subtasks/dailyLogs are TEXT (JSON) columns: arrays/objects must be serialized or pg stores garbage.
+    const asJsonText = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v ?? null));
 
     const updates: any = {};
     if (completedDays !== undefined) { updates.completedDays = JSON.stringify(completedDays); updates.streak = calculateStreak(completedDays); }
     if (title !== undefined) updates.title = title;
     if (category !== undefined) updates.category = category;
     if (color !== undefined) updates.color = color;
-    if (checklists !== undefined) updates.checklists = checklists;
-    if (subtasks !== undefined) updates.subtasks = subtasks;
+    if (checklists !== undefined) updates.checklists = asJsonText(checklists);
+    if (subtasks !== undefined) updates.subtasks = asJsonText(subtasks);
     if (status !== undefined) updates.status = status;
     if (projectId !== undefined) updates.projectId = projectId;
     if (columnId !== undefined) updates.columnId = columnId;
     if (pinned !== undefined) updates.pinned = pinned;
     if (dailyTarget !== undefined) updates.dailyTarget = dailyTarget;
-    if (dailyLogs !== undefined) updates.dailyLogs = dailyLogs;
+    if (dailyLogs !== undefined) updates.dailyLogs = asJsonText(dailyLogs);
     if (targetPeriod !== undefined) updates.targetPeriod = targetPeriod;
+    if (displayOrder !== undefined) updates.displayOrder = displayOrder;
+    if (dailyTime !== undefined) updates.dailyTime = dailyTime;
+    if (durationDays !== undefined) updates.durationDays = durationDays;
     updates.updatedAt = new Date().toISOString();
 
     const [updated] = await db.update(habits).set(updates)

@@ -38,10 +38,15 @@ import {
   markLayoutCustomized,
   shouldUpgradeUncustomizedLayout,
 } from '@/lib/widgetDefaults';
-import { WidgetMetricHeader } from '@/components/shared/WidgetMetricHeader';
+import { WidgetMetricHeader, type WidgetMetricHeaderProps } from '@/components/shared/WidgetMetricHeader';
 import { WidgetSizeProvider } from '@/components/shared/WidgetSizeContext';
 import { buildAnalyticsWidgetHeader } from '@/lib/analyticsWidgetHeaders';
 import { comparePeriodCounts } from '@/lib/widgetTrends';
+import { widgetDensity, type WidgetDensity } from '@/lib/widgetGeometry';
+import { useServerLayoutSync } from '@/lib/widgetLayoutSync';
+import { preloadAppPage } from '@/lib/appPages';
+import { DASHBOARD_EXTENSION_WIDGETS, findDashboardExtensionWidget } from '@/lib/dashboardWidgetRegistry';
+import { buildEnergyWidgetHeader, EnergyTodayBody, revalidateEnergyHistory } from '@/components/insights/energySummary';
 
 const SHARED_TAG_PREFIX = 'shared-tag-';
 
@@ -59,7 +64,10 @@ type DashboardWidgetType =
   | 'overdue' | 'deadlines' | 'project-progress' | 'recently-completed' | 'priority-breakdown' | 'tags-overview'
   | 'notes-overview' | 'recent-notes'
   | 'advanced-insights' | 'custom-report' | 'multi-project'
-  | 'ai-score' | 'ai-prioritize' | 'ai-bottlenecks' | 'ai-weekly';
+  | 'ai-score' | 'ai-prioritize' | 'ai-bottlenecks' | 'ai-weekly'
+  | 'energy'
+  // Widgets contributed through src/lib/dashboardWidgetRegistry.ts (XP, mascot, ...).
+  | (string & {});
 
 type DashboardWidgetTier = 'free' | 'premium' | 'pro';
 type ReportMetric = 'completed' | 'created' | 'checklist';
@@ -92,28 +100,37 @@ interface WidgetDef {
   maxH?: number;
 }
 
+const CORE_WIDGET_DEFS: WidgetDef[] = [
+  { type: 'stats', title: 'Stats Overview', desc: 'Tasks, completion and streak', icon: LayoutDashboard, accent: 'label-purple', w: 12, h: 2, tier: 'free', minW: 6, minH: 1, maxW: 12, maxH: 6 },
+  { type: 'tasks', title: 'Tasks', desc: 'Today\'s priority tasks & quick actions', icon: ListChecks, accent: 'label-blue', w: 8, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'projects', title: 'Projects', desc: 'All your active projects at a glance', icon: FolderOpen, accent: 'label-pink', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'project-tasks', title: 'Tasks within a Project', desc: 'Lift one project\'s tasks onto the dashboard', icon: CheckSquare, accent: 'label-red', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'insights', title: 'Insights', desc: 'Completion, active & completed snapshot', icon: BarChart3, accent: 'label-purple', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 10, maxH: 7 },
+  { type: 'weekly', title: 'Weekly Activity', desc: 'Tasks completed across the last 7 days', icon: BarChart3, accent: 'label-blue', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 7 },
+  { type: 'overdue', title: 'Overdue Tasks', desc: 'Tasks past their due date, with days overdue', icon: AlertTriangle, accent: 'label-red', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'deadlines', title: 'Upcoming Deadlines', desc: 'Tasks due in the next 3-7 days, soonest first', icon: Flag, accent: 'label-orange', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'project-progress', title: 'Project Progress', desc: 'Completion % bar per active project', icon: TrendingUp, accent: 'label-green', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'recently-completed', title: 'Recently Completed', desc: 'Latest tasks & checklist items finished', icon: History, accent: 'label-blue', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'priority-breakdown', title: 'Priority Breakdown', desc: 'Active tasks by High / Medium / Low priority', icon: PieChart, accent: 'label-purple', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 10, maxH: 7 },
+  { type: 'tags-overview', title: 'Tags Overview', desc: 'Tasks grouped by tag with count per tag', icon: Tags, accent: 'label-pink', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'notes-overview', title: 'Notes Overview', desc: 'Total notes and recent activity', icon: StickyNote, accent: 'label-yellow', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 10, maxH: 7 },
+  { type: 'recent-notes', title: 'Recent Notes', desc: 'Latest notes you created', icon: FileText, accent: 'label-orange', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'advanced-insights', title: 'Advanced Insights', desc: 'Avg completion time, busiest day, 30-day trend', icon: LineChart, accent: 'label-blue', w: 8, h: 4, tier: 'premium', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'custom-report', title: 'Custom Report Widget', desc: 'Pick a metric and date range to track', icon: SlidersHorizontal, accent: 'label-purple', w: 6, h: 4, tier: 'premium', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'multi-project', title: 'Multi-Project Comparison', desc: 'Side-by-side progress bars across projects', icon: GitCompareArrows, accent: 'label-orange', w: 12, h: 4, tier: 'premium', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'ai-score', title: 'AI Productivity Score', desc: 'AI-generated score and focus areas, live', icon: Gauge, accent: 'label-green', w: 6, h: 3, tier: 'pro', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'ai-prioritize', title: 'AI Task Prioritizer', desc: 'AI-ranked "what to do next" with reasons', icon: ListOrdered, accent: 'label-blue', w: 6, h: 4, tier: 'pro', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'ai-bottlenecks', title: 'AI Bottleneck Detector', desc: 'AI-flagged stalling tasks and why', icon: Siren, accent: 'label-red', w: 6, h: 4, tier: 'pro', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'ai-weekly', title: 'AI Weekly Summary', desc: 'Natural-language recap of your week', icon: MessageSquareText, accent: 'label-purple', w: 12, h: 4, tier: 'pro', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'energy', title: 'Energy Today', desc: 'Today\'s energy check-ins, 7-day average and best focus window', icon: Zap, accent: 'label-yellow', w: 4, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 6 },
+];
+
+// Core widgets + feature widgets registered in src/lib/dashboardWidgetRegistry.ts.
 const WIDGET_DEFS: WidgetDef[] = [
-  { type: 'stats', title: 'Stats Overview', desc: 'Tasks, completion and streak', icon: LayoutDashboard, accent: 'label-purple', w: 12, h: 5, tier: 'free', minW: 8, minH: 5, maxW: 12, maxH: 6 },
-  { type: 'tasks', title: 'Tasks', desc: 'Today\'s priority tasks & quick actions', icon: ListChecks, accent: 'label-blue', w: 8, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 9 },
-  { type: 'projects', title: 'Projects', desc: 'All your active projects at a glance', icon: FolderOpen, accent: 'label-pink', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'project-tasks', title: 'Tasks within a Project', desc: 'Lift one project\'s tasks onto the dashboard', icon: CheckSquare, accent: 'label-red', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'insights', title: 'Insights', desc: 'Completion, active & completed snapshot', icon: BarChart3, accent: 'label-purple', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 10, maxH: 7 },
-  { type: 'weekly', title: 'Weekly Activity', desc: 'Tasks completed across the last 7 days', icon: BarChart3, accent: 'label-blue', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 7 },
-  { type: 'overdue', title: 'Overdue Tasks', desc: 'Tasks past their due date, with days overdue', icon: AlertTriangle, accent: 'label-red', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'deadlines', title: 'Upcoming Deadlines', desc: 'Tasks due in the next 3-7 days, soonest first', icon: Flag, accent: 'label-orange', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'project-progress', title: 'Project Progress', desc: 'Completion % bar per active project', icon: TrendingUp, accent: 'label-green', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'recently-completed', title: 'Recently Completed', desc: 'Latest tasks & checklist items finished', icon: History, accent: 'label-blue', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'priority-breakdown', title: 'Priority Breakdown', desc: 'Active tasks by High / Medium / Low priority', icon: PieChart, accent: 'label-purple', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 10, maxH: 7 },
-  { type: 'tags-overview', title: 'Tags Overview', desc: 'Tasks grouped by tag with count per tag', icon: Tags, accent: 'label-pink', w: 6, h: 6, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'notes-overview', title: 'Notes Overview', desc: 'Total notes and recent activity', icon: StickyNote, accent: 'label-yellow', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 10, maxH: 7 },
-  { type: 'recent-notes', title: 'Recent Notes', desc: 'Latest notes you created', icon: FileText, accent: 'label-orange', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'advanced-insights', title: 'Advanced Insights', desc: 'Avg completion time, busiest day, 30-day trend', icon: LineChart, accent: 'label-blue', w: 8, h: 6, tier: 'premium', minW: 7, minH: 6, maxW: 12, maxH: 9 },
-  { type: 'custom-report', title: 'Custom Report Widget', desc: 'Pick a metric and date range to track', icon: SlidersHorizontal, accent: 'label-purple', w: 6, h: 6, tier: 'premium', minW: 6, minH: 5, maxW: 12, maxH: 9 },
-  { type: 'multi-project', title: 'Multi-Project Comparison', desc: 'Side-by-side progress bars across projects', icon: GitCompareArrows, accent: 'label-orange', w: 12, h: 6, tier: 'premium', minW: 8, minH: 6, maxW: 12, maxH: 9 },
-  { type: 'ai-score', title: 'AI Productivity Score', desc: 'AI-generated score and focus areas, live', icon: Gauge, accent: 'label-green', w: 6, h: 6, tier: 'pro', minW: 6, minH: 6, maxW: 12, maxH: 8 },
-  { type: 'ai-prioritize', title: 'AI Task Prioritizer', desc: 'AI-ranked "what to do next" with reasons', icon: ListOrdered, accent: 'label-blue', w: 6, h: 6, tier: 'pro', minW: 6, minH: 6, maxW: 12, maxH: 9 },
-  { type: 'ai-bottlenecks', title: 'AI Bottleneck Detector', desc: 'AI-flagged stalling tasks and why', icon: Siren, accent: 'label-red', w: 6, h: 6, tier: 'pro', minW: 6, minH: 6, maxW: 12, maxH: 9 },
-  { type: 'ai-weekly', title: 'AI Weekly Summary', desc: 'Natural-language recap of your week', icon: MessageSquareText, accent: 'label-purple', w: 12, h: 6, tier: 'pro', minW: 8, minH: 6, maxW: 12, maxH: 8 },
+  ...CORE_WIDGET_DEFS,
+  ...DASHBOARD_EXTENSION_WIDGETS
+    .filter(ext => !CORE_WIDGET_DEFS.some(core => core.type === ext.type))
+    .map(({ header: _header, Body: _Body, ...def }): WidgetDef => def),
 ];
 
 
@@ -549,6 +566,14 @@ const Dashboard: React.FC = () => {
     };
   }, []);
 
+  // Insights is the usual next stop from the dashboard: fetch its chunk once
+  // the dashboard has painted so opening it is instant.
+  useEffect(() => {
+    if (!firstPaintDone) return;
+    const id = window.setTimeout(() => preloadAppPage('/insights'), 1500);
+    return () => window.clearTimeout(id);
+  }, [firstPaintDone]);
+
   const reportedRef = useRef(false);
   useEffect(() => {
     if (!user || reportedRef.current || layout.length === 0) return;
@@ -579,7 +604,7 @@ const Dashboard: React.FC = () => {
     ];
   };
 
-  const defaultLayout = (): DashboardWidget[] => {
+  const legacyDefaultLayoutV2 = (): DashboardWidget[] => {
     const w = (type: DashboardWidgetType, title: string, col: number, row: number, wd: number, ht: number, projectId?: number | null): DashboardWidget => ({
       id: `${type}-${row}-${col}-${genKey()}`, type, title, col, row, w: wd, h: ht, projectId,
     });
@@ -594,6 +619,41 @@ const Dashboard: React.FC = () => {
     ];
   };
 
+  // Previous compact default — kept so users who never customized get the new mix.
+  const legacyDefaultLayoutV3 = (): DashboardWidget[] => {
+    const w = (type: DashboardWidgetType, title: string, col: number, row: number, wd: number, ht: number, projectId?: number | null): DashboardWidget => ({
+      id: `${type}-${row}-${col}-${genKey()}`, type, title, col, row, w: wd, h: ht, projectId,
+    });
+    return [
+      w('stats', 'Stats Overview', 1, 1, 12, 3),
+      w('tasks', 'Tasks', 1, 4, 6, 4),
+      w('deadlines', 'Upcoming Deadlines', 7, 4, 6, 4),
+      w('projects', 'Projects', 1, 8, 6, 3),
+      w('weekly', 'Weekly Activity', 7, 8, 6, 3),
+      w('notes-overview', 'Notes Overview', 1, 11, 6, 3),
+      w('insights', 'Insights', 7, 11, 6, 3),
+    ];
+  };
+
+  // Default mix of thin KPI strips and thicker list/chart widgets. Only used
+  // for new users and users who never customized (see the load effect).
+  const defaultLayout = (): DashboardWidget[] => {
+    const w = (type: DashboardWidgetType, title: string, col: number, row: number, wd: number, ht: number, projectId?: number | null): DashboardWidget => ({
+      id: `${type}-${row}-${col}-${genKey()}`, type, title, col, row, w: wd, h: ht, projectId,
+    });
+    return [
+      w('stats', 'Stats Overview', 1, 1, 12, 2),
+      w('tasks', 'Tasks', 1, 3, 8, 4),
+      w('overdue', 'Overdue Tasks', 9, 3, 4, 2),
+      w('deadlines', 'Upcoming Deadlines', 9, 5, 4, 2),
+      w('weekly', 'Weekly Activity', 1, 7, 6, 3),
+      w('projects', 'Projects', 7, 7, 6, 3),
+      w('insights', 'Insights', 1, 10, 4, 1),
+      w('notes-overview', 'Notes Overview', 5, 10, 4, 1),
+      w('energy', 'Energy Today', 9, 10, 4, 1),
+    ];
+  };
+
   useEffect(() => {
     try {
       const raw = localStorage.getItem(layoutKey);
@@ -602,13 +662,13 @@ const Dashboard: React.FC = () => {
         if (Array.isArray(parsed)) {
           const known = parsed.filter((w: DashboardWidget) => WIDGET_DEFS.some(d => d.type === w.type));
           if (parsed.length === 0 || known.length > 0) {
-            const legacyRaw = legacyDefaultLayout();
-            const legacySigs = [
+            const legacyLayouts = [legacyDefaultLayout(), legacyDefaultLayoutV2(), legacyDefaultLayoutV3()];
+            const legacySigs = legacyLayouts.flatMap(legacyRaw => [
               legacyRaw.map(w => `${w.type}:${w.col}:${w.row}:${w.w}:${w.h}`).sort().join('|'),
               packLayout(legacyRaw).map(w => `${w.type}:${w.col}:${w.row}:${w.w}:${w.h}`).sort().join('|'),
-            ];
-            const legacyTypeSigs = [legacyRaw.map(w => w.type).sort().join('|')];
-            if (shouldUpgradeUncustomizedLayout(layoutKey, known, legacySigs, legacyTypeSigs)) {
+            ]);
+            // Exact geometry matches only — never wipe a layout the user arranged.
+            if (shouldUpgradeUncustomizedLayout(layoutKey, known, legacySigs)) {
               setLayout(packLayout(defaultLayout()));
               setLoadedLayoutKey(layoutKey);
               return;
@@ -633,6 +693,19 @@ const Dashboard: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, loadedLayoutKey, layoutKey]);
 
+  // Cross-device persistence: hydrate from / save user changes to the server.
+  const { markUserChange } = useServerLayoutSync<DashboardWidget>({
+    serverKey: user ? 'dashboard' : undefined,
+    storageKey: layoutKey,
+    layout,
+    setLayout,
+    loaded: loadedLayoutKey === layoutKey,
+    sanitize: raw => {
+      const known = raw.filter(w => WIDGET_DEFS.some(d => d.type === w.type));
+      return raw.length === 0 || known.length > 0 ? packLayout(known) : null;
+    },
+  });
+
   useEffect(() => {
     let cancelled = false;
     const cached = readCachedDeepFocusToday();
@@ -655,6 +728,8 @@ const Dashboard: React.FC = () => {
   const dateStr = formatFullDate(now);
 
   const energyAnalysis = useEnergyAnalysis();
+  const hasEnergyWidget = layout.some(w => w.type === 'energy');
+  useEffect(() => { if (hasEnergyWidget) void revalidateEnergyHistory(); }, [hasEnergyWidget]);
   const energyEnabled = isEnergyTrackerEnabled();
   const energyPremium = user?.subscriptionTier === 'pro' || user?.subscriptionTier === 'premium';
 
@@ -956,10 +1031,12 @@ const Dashboard: React.FC = () => {
 
   const removeWidget = (id: string) => {
     markLayoutCustomized(layoutKey);
+    markUserChange();
     setLayout(prev => packLayout(prev.filter(w => w.id !== id)));
   };
   const updateWidget = (id: string, patch: Partial<DashboardWidget>) => {
     markLayoutCustomized(layoutKey);
+    markUserChange();
     setLayout(prev => resolveCollisions(prev.map(w => w.id === id ? { ...w, ...patch } : w), id));
   };
 
@@ -1058,6 +1135,7 @@ const Dashboard: React.FC = () => {
     setActiveDragId(null);
     if (g && finalRect) {
       markLayoutCustomized(layoutKey);
+      markUserChange();
       const solved = solveLayout(g, finalRect).widgets;
       if (g.mode === 'panel') {
         const def = g.def;
@@ -1158,13 +1236,49 @@ const Dashboard: React.FC = () => {
     window.addEventListener('pointercancel', onUp);
   };
 
-  const renderWidgetBody = (widget: DashboardWidget) => {
+  const renderWidgetBody = (widget: DashboardWidget, density: WidgetDensity = 'medium') => {
     const def = WIDGET_DEFS.find(d => d.type === widget.type);
     const accent = def?.accent || 'label-blue';
     const isLarge = widget.w >= 8 || widget.h >= 6;
     if (def && !canAccessTier(def.tier)) return <LockedWidget tierLabel={def.tier === 'pro' ? 'Pro' : 'Premium'} onUpgrade={() => navigate('/pricing')} />;
     switch (widget.type) {
       case 'stats': {
+        if (density === 'tiny' || density === 'small') {
+          // Compact strip: the four headline numbers only (plus their trend at 2 rows).
+          const compactTrend: Record<string, { text: string; up: boolean }> = {
+            tasksActive: { text: overdueTasks.length > 0 ? tr('{{count}} overdue', { count: overdueTasks.length }) : tr('All on time'), up: overdueTasks.length === 0 },
+            completion: { text: `${completedTasks.length}/${board.tasks.length}`, up: completionRate >= 50 },
+            deepWork: { text: tr('{{min}}m today', { min: deepFocusMinutes }), up: deepFocusMinutes >= 30 },
+            streak: { text: streakDays > 0 ? tr('Keep it going') : tr('Finish one task today'), up: streakDays > 0 },
+          };
+          return (
+            <div className="grid grid-cols-4 gap-2 min-w-0">
+              {stats.map(stat => {
+                const Icon = stat.icon;
+                const tr2 = compactTrend[stat.key];
+                return (
+                  <button
+                    key={stat.key}
+                    type="button"
+                    onClick={() => navigate('/tasks')}
+                    className="flex items-center gap-2 min-w-0 rounded-lg px-1.5 py-1 text-left hover:bg-muted/50 transition-colors"
+                  >
+                    <span className="w-7 h-7 rounded-md flex items-center justify-center shrink-0" style={{ background: `hsl(var(--${stat.accent}) / 0.12)` }}>
+                      <Icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${stat.accent}))` }} />
+                    </span>
+                    <span className="flex flex-col min-w-0">
+                      <span className="text-lg font-black text-foreground leading-none tabular-nums">{stat.value}</span>
+                      <span className="text-[10px] text-muted-foreground truncate mt-0.5">{tr(stat.label)}</span>
+                      {density === 'small' && tr2 && (
+                        <span className={`text-[10px] font-semibold truncate ${tr2.up ? 'text-emerald-600' : 'text-amber-600'}`}>{tr2.text}</span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        }
         const statsDetails: Record<string, { sub: string; trend: string; trendUp: boolean | null }> = {
           tasksActive: {
             sub: tr('{{overdue}} overdue · {{upcoming}} due in 3–7d', { overdue: overdueTasks.length, upcoming: upcomingDeadlines.length }),
@@ -1206,7 +1320,7 @@ const Dashboard: React.FC = () => {
                 {tr('Open Tasks')} <ArrowRight className="w-3 h-3" />
               </button>
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-1">
+            <div className={`grid grid-cols-2 ${widget.w >= 8 ? 'lg:grid-cols-4' : ''} gap-3 mt-1`}>
               {stats.map((stat) => {
                 const Icon = stat.icon;
                 const det = statsDetails[stat.key] || { sub: '', trend: '', trendUp: null };
@@ -1217,7 +1331,7 @@ const Dashboard: React.FC = () => {
                     </div>
                     <p className="text-2xl font-black text-foreground leading-none">{stat.value}</p>
                     <p className="text-xs text-muted-foreground mt-1.5 font-medium">{tr(stat.label)}</p>
-                    <p className="text-[11px] text-muted-foreground mt-1 leading-snug">{det.sub}</p>
+                    {widget.h > 2 && <p className="text-[11px] text-muted-foreground mt-1 leading-snug">{det.sub}</p>}
                     <div className={`mt-2 flex items-center gap-1 text-[10px] font-bold ${det.trendUp === null ? 'text-muted-foreground' : det.trendUp ? 'text-emerald-600' : 'text-amber-600'}`}>
                       {det.trendUp === true ? <TrendingUp className="w-3 h-3 shrink-0" /> : det.trendUp === false ? <TrendingDown className="w-3 h-3 shrink-0" /> : null}
                       <span>{det.trend}</span>
@@ -1226,6 +1340,7 @@ const Dashboard: React.FC = () => {
                 );
               })}
             </div>
+            {widget.h > 2 && (
             <WidgetInsightBlock
               heading={tr('Key insights')}
               summary={tr('{{completed}} of {{total}} tasks done ({{pct}}%), leaving {{active}} open across {{projects}} projects.', {
@@ -1246,6 +1361,7 @@ const Dashboard: React.FC = () => {
               actionLabel={tr('Next action')}
               tone={overdueTasks.length > 0 ? 'warning' : 'primary'}
             />
+            )}
           </div>
         );
       }
@@ -2343,9 +2459,60 @@ const Dashboard: React.FC = () => {
           </div>
         );
       }
-      default:
-        return null;
+      case 'energy':
+        return (
+          <EnergyTodayBody
+            analysis={energyAnalysis}
+            enabled={energyEnabled}
+            large={density === 'large'}
+            t={tr}
+            onLog={() => navigate('/settings?tab=energy')}
+          />
+        );
+      default: {
+        const ext = findDashboardExtensionWidget(widget.type);
+        if (!ext) return null;
+        const ExtBody = ext.Body;
+        return <ExtBody w={widget.w} h={widget.h} density={density} navigate={navigate} t={tr} />;
+      }
     }
+  };
+
+  // Header strip + body for one widget. Below 'medium' density only the KPI
+  // strip renders (key info only); the body shows from medium size up.
+  const renderWidgetContent = (widget: DashboardWidget, stacked: boolean) => {
+    const def2 = WIDGET_DEFS.find(d => d.type === widget.type);
+    const unlocked = !def2 || canAccessTier(def2.tier);
+    const density: WidgetDensity = stacked ? 'medium' : widgetDensity(widget.w, widget.h);
+    const ext = findDashboardExtensionWidget(widget.type);
+    let header: WidgetMetricHeaderProps | null = null;
+    if (unlocked) {
+      if (ext) {
+        header = ext.header?.({ w: widget.w, h: widget.h, density, navigate, t: tr }) ?? null;
+      } else if (widget.type === 'energy') {
+        header = buildEnergyWidgetHeader(energyAnalysis, tr, navigate, 'insights');
+      } else if (widget.type !== 'stats') {
+        header = buildAnalyticsWidgetHeader({
+          type: widget.type,
+          tasks: board.tasks,
+          columns: board.columns,
+          notes: notesBoard.tasks || [],
+          projectId: widget.projectId,
+          deepFocusMinutes,
+          aiScore: aiState.data?.productivityScore?.score ?? null,
+          bottleneckCount: Array.isArray(aiState.data?.bottlenecks) ? aiState.data.bottlenecks.length : null,
+          navigate,
+          t: tr,
+        });
+      }
+    }
+    const headerOnly = Boolean(header) && (density === 'tiny' || density === 'small');
+    return (
+      <WidgetSizeProvider w={stacked ? 12 : widget.w} h={stacked ? Math.max(widget.h, 4) : widget.h}>
+        {header && <WidgetMetricHeader density={density} compact={density === 'small'} {...header} />}
+        {!headerOnly && renderWidgetBody(widget, density)}
+      </WidgetSizeProvider>
+    );
   };
 
   // Loading and every layout mutation resolve collisions. Render that exact
@@ -2510,7 +2677,8 @@ const Dashboard: React.FC = () => {
                 return (
                   <div
                     key={widget.id}
-                    className={`relative group/widget rounded-2xl flex flex-col ${widget.type === 'project-tasks' ? 'overflow-visible' : 'overflow-hidden'} ${isDisplaced ? 'animate-widget-flash' : ''} ${activeDragId === widget.id ? 'z-10' : ''}`}
+                    data-density={widgetDensity(widget.w, widget.h)}
+                    className={`dashboard-widget relative group/widget rounded-2xl flex flex-col ${widget.type === 'project-tasks' ? 'overflow-visible' : 'overflow-hidden'} ${isDisplaced ? 'animate-widget-flash' : ''} ${activeDragId === widget.id ? 'z-10' : ''}`}
                     style={{
                       position: 'absolute',
                       ...cellStyle(widget),
@@ -2523,10 +2691,10 @@ const Dashboard: React.FC = () => {
                     }}
                   >
                     <div className="flex items-center justify-between px-4 pt-3 pb-1 select-none shrink-0">
-                      <div className={`flex items-center gap-0.5 min-w-0 transition-opacity ${draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
+                      <div className={`dashboard-widget-leading-actions flex items-center gap-0.5 min-w-0 transition-opacity ${draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
                         <button
                           onPointerDown={e => startGesture(e, widget, 'move')}
-                          className="p-1.5 rounded-md hover:bg-black/5 cursor-grab active:cursor-grabbing touch-none"
+                          className="dashboard-widget-move p-1.5 rounded-md hover:bg-black/5 cursor-grab active:cursor-grabbing touch-none"
                           title={tr('Move')}
                           aria-label={tr('Move')}
                         >
@@ -2543,13 +2711,13 @@ const Dashboard: React.FC = () => {
                           </button>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="dashboard-widget-heading flex items-center gap-2 min-w-0">
                         <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
                           {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
                         </div>
-                        <h3 className="text-[11px] font-bold text-foreground truncate uppercase tracking-wide">{tt(widget.title)}</h3>
+                        <h3 className="dashboard-widget-title text-[11px] font-bold text-foreground truncate uppercase tracking-wide">{tt(widget.title)}</h3>
                       </div>
-                      <div className={`flex items-center gap-0.5 transition-opacity ${draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
+                      <div className={`dashboard-widget-actions flex items-center gap-0.5 transition-opacity ${draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
                         <button
                           onClick={() => removeWidget(widget.id)}
                           className="p-1.5 rounded-md text-muted-foreground hover:bg-red-50 hover:text-red-500"
@@ -2573,36 +2741,13 @@ const Dashboard: React.FC = () => {
                           el.scrollBy({ top: e.deltaY, behavior: 'auto' });
                         }
                       }}
-                      className={`px-4 pb-4 min-h-0 flex-1 ${widget.type === 'project-tasks' ? 'overflow-visible pt-1' : 'overflow-y-auto'}`}
+                      className={`dashboard-widget-body px-4 min-h-0 flex-1 ${widget.h <= 1 ? 'pb-2' : 'pb-4'} ${widget.type === 'project-tasks' ? 'overflow-visible pt-1' : 'overflow-y-auto'}`}
                     >
-                      {(() => {
-                        const def2 = WIDGET_DEFS.find(d => d.type === widget.type);
-                        const unlocked = !def2 || canAccessTier(def2.tier);
-                        const header = unlocked && widget.type !== 'stats'
-                          ? buildAnalyticsWidgetHeader({
-                              type: widget.type,
-                              tasks: board.tasks,
-                              columns: board.columns,
-                              notes: notesBoard.tasks || [],
-                              projectId: widget.projectId,
-                              deepFocusMinutes,
-                              aiScore: aiState.data?.productivityScore?.score ?? null,
-                              bottleneckCount: Array.isArray(aiState.data?.bottlenecks) ? aiState.data.bottlenecks.length : null,
-                              navigate,
-                              t: tr,
-                            })
-                          : null;
-                        return (
-                          <WidgetSizeProvider w={widget.w} h={widget.h}>
-                            {header && <WidgetMetricHeader compact={widget.w <= 6 && widget.h <= 5} {...header} />}
-                            {renderWidgetBody(widget)}
-                          </WidgetSizeProvider>
-                        );
-                      })()}
+                      {renderWidgetContent(widget, false)}
                     </div>
                     <div
                       onPointerDown={e => startGesture(e, widget, 'resize')}
-                      className="absolute bottom-1 right-1 w-4 h-4 cursor-se-resize touch-none rounded-br-lg opacity-0 group-hover/widget:opacity-100"
+                      className="dashboard-widget-resize absolute bottom-1 right-1 w-4 h-4 cursor-se-resize touch-none rounded-br-lg opacity-0 group-hover/widget:opacity-100"
                       style={{ background: 'linear-gradient(135deg, transparent 42%, hsl(0 0% 40% / 0.35))' }}
                       title={tr('Resize')}
                     />
@@ -2642,30 +2787,7 @@ const Dashboard: React.FC = () => {
                       </button>
                     </div>
                     <div className="px-4 pb-4 pt-1">
-                      {(() => {
-                        const def2 = WIDGET_DEFS.find(d => d.type === widget.type);
-                        const unlocked = !def2 || canAccessTier(def2.tier);
-                        const header = unlocked && widget.type !== 'stats'
-                          ? buildAnalyticsWidgetHeader({
-                              type: widget.type,
-                              tasks: board.tasks,
-                              columns: board.columns,
-                              notes: notesBoard.tasks || [],
-                              projectId: widget.projectId,
-                              deepFocusMinutes,
-                              aiScore: aiState.data?.productivityScore?.score ?? null,
-                              bottleneckCount: Array.isArray(aiState.data?.bottlenecks) ? aiState.data.bottlenecks.length : null,
-                              navigate,
-                              t: tr,
-                            })
-                          : null;
-                        return (
-                          <WidgetSizeProvider w={widget.w} h={widget.h}>
-                            {header && <WidgetMetricHeader compact={widget.w <= 6 && widget.h <= 5} {...header} />}
-                            {renderWidgetBody(widget)}
-                          </WidgetSizeProvider>
-                        );
-                      })()}
+                      {renderWidgetContent(widget, true)}
                     </div>
                   </section>
                 );
@@ -2690,6 +2812,7 @@ const Dashboard: React.FC = () => {
           onAdd={definition => {
             if (!canAccessTier(definition.tier)) return;
             markLayoutCustomized(layoutKey);
+            markUserChange();
             setLayout(previous => {
               if (previous.some(widget => widget.type === definition.type)) return previous;
               const row = previous.reduce((bottom, widget) => Math.max(bottom, widget.row + widget.h), 1);
@@ -2701,7 +2824,7 @@ const Dashboard: React.FC = () => {
           }}
           onClose={() => setShowCustomize(false)}
           onUpgrade={() => navigate('/pricing')}
-          onReset={() => { clearLayoutCustomization(layoutKey); setLayout(packLayout(defaultLayout())); setShowCustomize(false); }}
+          onReset={() => { clearLayoutCustomization(layoutKey); markUserChange(); setLayout(packLayout(defaultLayout())); setShowCustomize(false); }}
         />
       )}
 

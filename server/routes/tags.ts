@@ -49,11 +49,24 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ error: `Tag limit reached (${maxTags} max for your plan). Upgrade to add more.` });
     }
 
-    const [tag] = await db
-      .insert(tags)
-      .values({ userId: req.userId!, name: normalized, color: color || '#3b82f6' })
-      .returning();
-    res.json(tag);
+    try {
+      const [tag] = await db
+        .insert(tags)
+        .values({ userId: req.userId!, name: normalized, color: color || '#3b82f6' })
+        .returning();
+      res.json(tag);
+    } catch (insertError: any) {
+      // Two near-simultaneous creates of the same name hit the unique
+      // (user_id, lower(name)) index — return the row that won instead of 500.
+      if (insertError?.code === '23505' || insertError?.cause?.code === '23505') {
+        const [winner] = await db
+          .select()
+          .from(tags)
+          .where(and(eq(tags.userId, req.userId!), sql`lower(${tags.name}) = lower(${normalized})`));
+        if (winner) { res.json(winner); return; }
+      }
+      throw insertError;
+    }
   } catch (error) {
     console.error('Create tag error:', error);
     res.status(500).json({ error: 'Failed to create tag' });

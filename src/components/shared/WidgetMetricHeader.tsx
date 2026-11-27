@@ -19,6 +19,8 @@ export interface WidgetMetricHeaderProps {
   linkLabel?: string;
   onLinkClick?: () => void;
   compact?: boolean;
+  /** 'tiny' renders a single KPI row (1-row widgets); 'small' caps the breakdown. */
+  density?: 'tiny' | 'small' | 'medium' | 'large';
 }
 
 const ITEM_TONE: Record<NonNullable<WidgetBreakdownItem['tone']>, string> = {
@@ -42,6 +44,7 @@ export const WidgetMetricHeader: React.FC<WidgetMetricHeaderProps> = ({
   linkLabel,
   onLinkClick,
   compact = false,
+  density,
 }) => {
   const dir = trend?.direction ?? 'flat';
   const goodUp = trend?.positiveIsGood ?? true;
@@ -54,11 +57,40 @@ export const WidgetMetricHeader: React.FC<WidgetMetricHeaderProps> = ({
 
   const TrendIcon = dir === 'up' ? TrendingUp : dir === 'down' ? TrendingDown : Minus;
 
+  if (density === 'tiny') {
+    return (
+      <div className="flex items-center gap-2 min-w-0 h-full">
+        <span className="text-2xl font-black tracking-tight text-foreground tabular-nums leading-none shrink-0">{headline}</span>
+        <div className="flex flex-col min-w-0 flex-1 gap-0.5">
+          {headlineLabel && <span className="text-[11px] font-medium text-muted-foreground truncate leading-tight">{headlineLabel}</span>}
+          {trend && (
+            <span className={`inline-flex items-center gap-1 self-start max-w-full rounded-full px-1.5 py-px text-[10px] font-semibold ${trendCls}`}>
+              <TrendIcon className="w-3 h-3 shrink-0" />
+              <span className="truncate">{trend.label}</span>
+            </span>
+          )}
+        </div>
+        {linkLabel && onLinkClick && (
+          <button
+            type="button"
+            onClick={onLinkClick}
+            title={linkLabel}
+            aria-label={linkLabel}
+            className="shrink-0 p-1.5 rounded-md text-primary hover:bg-primary/10"
+          >
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+    );
+  }
+  const maxPills = density === 'small' ? 3 : compact ? 2 : density === 'large' ? 6 : 4;
+
   return (
-    <div className={compact ? 'space-y-1.5 mb-2' : 'space-y-2 mb-3'}>
+    <div className="space-y-2 mb-3">
       <div className="flex items-baseline justify-between gap-2 flex-wrap">
         <div className="flex items-baseline gap-1.5 min-w-0">
-          <span className={`${compact ? 'text-xl' : 'text-2xl'} font-black tracking-tight text-foreground tabular-nums`}>
+          <span className="text-2xl font-black tracking-tight text-foreground tabular-nums">
             {headline}
           </span>
           {headlineLabel && (
@@ -84,7 +116,7 @@ export const WidgetMetricHeader: React.FC<WidgetMetricHeaderProps> = ({
             <span>{trend.label}</span>
           </span>
         )}
-        {breakdown.slice(0, compact ? 2 : 4).map((item, idx) => (
+        {breakdown.slice(0, maxPills).map((item, idx) => (
           <span
             key={`${item.label}-${idx}`}
             className="inline-flex items-center gap-1 rounded-md bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground"

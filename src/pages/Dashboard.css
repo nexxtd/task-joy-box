@@ -49,6 +49,22 @@
   }
 }
 
+/* KPI-sized widgets keep a compact height when the grid stacks. */
+@media (min-width: 768px) {
+  @container app-page (max-width: 1024px) {
+    .dashboard-grid-desktop > .dashboard-widget[data-density="tiny"],
+    .dashboard-grid-desktop > .dashboard-widget[data-density="small"] {
+      min-height: 0;
+    }
+  }
+}
+
+/* Grid moves/resizes animate briefly; never when motion is reduced. */
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-widget { transition: none !important; }
+}
+.reduce-motion .dashboard-widget { transition: none !important; }
+
 /* Four stats only fit when the Stats Overview card itself is wide enough.
    Viewport breakpoints (lg:) lie inside a split pane, so measure the pane. */
 .dashboard-stats-grid {

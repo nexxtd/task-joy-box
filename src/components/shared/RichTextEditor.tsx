@@ -15,6 +15,7 @@ import {
   Highlighter,
 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
+import { CustomColorPicker } from '@/components/shared/CustomColorPicker';
 
 interface RichTextEditorProps {
   value: string;
@@ -36,6 +37,34 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const editorRef = useRef<HTMLDivElement>(null);
   const [textColor, setTextColor] = useState('#000000');
   const [bgColor, setBgColor] = useState('#ffff00');
+  // The colour picker popover steals focus, which collapses the editor selection.
+  // Remember the last selection inside the editor and restore it before applying a colour.
+  const savedRangeRef = useRef<Range | null>(null);
+
+  useEffect(() => {
+    const onSelectionChange = () => {
+      const sel = document.getSelection();
+      const editor = editorRef.current;
+      if (!sel || sel.rangeCount === 0 || !editor) return;
+      const range = sel.getRangeAt(0);
+      if (editor.contains(range.commonAncestorContainer)) savedRangeRef.current = range.cloneRange();
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => document.removeEventListener('selectionchange', onSelectionChange);
+  }, []);
+
+  const applyColor = (command: 'foreColor' | 'hiliteColor', hex: string) => {
+    if (readOnly) return;
+    const editor = editorRef.current;
+    const range = savedRangeRef.current;
+    if (editor && range) {
+      editor.focus();
+      const sel = document.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+    exec(command, hex);
+  };
 
   useEffect(() => {
     if (editorRef.current && editorRef.current.innerHTML !== (value || '')) {
@@ -119,30 +148,44 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
 
           {/* Color pickers */}
           <div className="flex items-center gap-1">
-            <label className="p-1 rounded-lg hover:bg-muted cursor-pointer flex items-center gap-1" title={t('Text Color')}>
-              <Palette className="w-3.5 h-3.5 text-muted-foreground" />
-              <input
-                type="color"
-                value={textColor}
-                onChange={e => {
-                  setTextColor(e.target.value);
-                  exec('foreColor', e.target.value);
-                }}
-                className="w-4 h-4 border-0 p-0 cursor-pointer bg-transparent"
-              />
-            </label>
-            <label className="p-1 rounded-lg hover:bg-muted cursor-pointer flex items-center gap-1" title={t('Highlight Color')}>
-              <Highlighter className="w-3.5 h-3.5 text-muted-foreground" />
-              <input
-                type="color"
-                value={bgColor}
-                onChange={e => {
-                  setBgColor(e.target.value);
-                  exec('hiliteColor', e.target.value);
-                }}
-                className="w-4 h-4 border-0 p-0 cursor-pointer bg-transparent"
-              />
-            </label>
+            <CustomColorPicker
+              value={textColor}
+              onChange={setTextColor}
+              onChangeComplete={hex => {
+                setTextColor(hex);
+                applyColor('foreColor', hex);
+              }}
+            >
+              <button
+                type="button"
+                onMouseDown={e => e.preventDefault()}
+                className="p-1 rounded-lg hover:bg-muted cursor-pointer flex items-center gap-1 transition-all"
+                title={t('Text Color')}
+                aria-label={t('Text Color')}
+              >
+                <Palette className="w-3.5 h-3.5 text-muted-foreground" />
+                <span className="w-4 h-4 rounded border border-border/60" style={{ backgroundColor: textColor }} />
+              </button>
+            </CustomColorPicker>
+            <CustomColorPicker
+              value={bgColor}
+              onChange={setBgColor}
+              onChangeComplete={hex => {
+                setBgColor(hex);
+                applyColor('hiliteColor', hex);
+              }}
+            >
+              <button
+                type="button"
+                onMouseDown={e => e.preventDefault()}
+                className="p-1 rounded-lg hover:bg-muted cursor-pointer flex items-center gap-1 transition-all"
+                title={t('Highlight Color')}
+                aria-label={t('Highlight Color')}
+              >
+                <Highlighter className="w-3.5 h-3.5 text-muted-foreground" />
+                <span className="w-4 h-4 rounded border border-border/60" style={{ backgroundColor: bgColor }} />
+              </button>
+            </CustomColorPicker>
           </div>
 
           <div className="h-4 w-px bg-border mx-1" />

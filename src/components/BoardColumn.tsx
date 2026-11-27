@@ -22,6 +22,10 @@ import { NoteDropdownExpanded } from '@/components/notes/NoteDropdownExpanded';
 import { CompletedTaskRow } from '@/components/shared/CompletedTasks';
 import CenteredDragClone from '@/components/CenteredDragClone';
 import AutoGrowTextarea from '@/components/shared/AutoGrowTextarea';
+import { CustomDatePicker, CustomSelect, CustomTimePicker } from '@/components/shared/CustomPickers';
+import { CustomColorPicker } from '@/components/shared/CustomColorPicker';
+import { confirmDialog } from '@/components/shared/confirmDialog';
+import { QuickEditDateTime, QuickEditDuration } from '@/components/shared/QuickEditControls';
 
 const formatDuration = (minutes: number) => {
   if (!minutes || minutes <= 0) return null;
@@ -89,7 +93,7 @@ interface BoardColumnProps {
 }
 
 const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], index, onTaskClick, onNoteClick, canCreateTasks = true, onAddClick, canEdit = true, boardZoom = 1, isDragging = false, isTaskDragging = false }) => {
-  const { board, addTask, updateColumn, updateTask, moveTask, deleteTask, toggleChecklistItem, addChecklistItem, deleteChecklistItem } = useBoardContext();
+  const { board, addTask, updateColumn, deleteColumn, updateTask, moveTask, deleteTask, toggleChecklistItem, addChecklistItem, deleteChecklistItem } = useBoardContext();
   const notesCtx = useNotesContext();
   const [isAdding, setIsAdding] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -115,6 +119,52 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
   const [columnEditColor, setColumnEditColor] = useState(column.color);
   const [columnEditIcon, setColumnEditIcon] = useState(column.icon || '');
   const [columnIcon, setColumnIcon] = useState(column.icon || '');
+  // Column delete flow: when the column still holds tasks/notes the user picks
+  // a destination column, everything is moved there, then the column is removed.
+  const [columnDeleteOpen, setColumnDeleteOpen] = useState(false);
+  const [columnDeleteTarget, setColumnDeleteTarget] = useState('');
+  const siblingColumns = useMemo(
+    () => board.columns
+      .filter(c => c.id !== column.id && (c.projectId ?? null) === (column.projectId ?? null))
+      .sort((a, b) => a.order - b.order),
+    [board.columns, column.id, column.projectId],
+  );
+  const canDeleteColumn = canEdit && siblingColumns.length > 0;
+  const columnTaskItems = board.tasks.filter(t => t.columnId === column.id);
+  const columnNoteItems = notesCtx.board.tasks.filter(n => (n as any).columnId === column.id);
+  const columnItemCount = columnTaskItems.length + columnNoteItems.length;
+  const finishDeleteColumn = (targetId: string | null) => {
+    if (!canDeleteColumn) return;
+    if (targetId) {
+      const target = board.columns.find(c => c.id === targetId);
+      if (!target) return;
+      const baseOrder = Math.max(
+        -1,
+        ...board.tasks.filter(t => t.columnId === targetId).map(t => t.order || 0),
+        ...notesCtx.board.tasks.filter(n => (n as any).columnId === targetId).map(n => n.order || 0),
+      ) + 1;
+      columnTaskItems.forEach((t, i) => updateTask(t.id, { columnId: targetId, order: baseOrder + i }));
+      columnNoteItems.forEach((n, i) => notesCtx.updateTask(n.id, { columnId: targetId, order: baseOrder + columnTaskItems.length + i } as Partial<Task>));
+    }
+    deleteColumn(column.id);
+    setColumnDeleteOpen(false);
+    setColumnEditOpen(false);
+    closeColumnEdit();
+  };
+  const requestDeleteColumn = async () => {
+    if (!canDeleteColumn) return;
+    if (columnItemCount === 0) {
+      const ok = await confirmDialog({
+        title: `Delete "${column.title || 'Untitled column'}"?`,
+        description: 'This column is empty. It will be removed from the board.',
+        confirmLabel: 'Delete column',
+      });
+      if (ok) finishDeleteColumn(null);
+      return;
+    }
+    setColumnDeleteTarget(siblingColumns[0]?.id || '');
+    setColumnDeleteOpen(true);
+  };
 
   const { open: openColumnEdit, close: closeColumnEdit, pos: columnEditPos } = useAnchoredPopup();
 
@@ -473,60 +523,31 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
           </div>
         </div>
         {quickEditTaskId === task.id && quickEditField === 'duration' && !isDraggingRow && (
-          <div onClick={e => e.stopPropagation()} className="border-t border-border px-4 py-3 bg-muted/20 rounded-b-xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-2">
-                <input type="number" min={0} value={quickEditDuration} onChange={e => setQuickEditDuration(Math.max(0, Number(e.target.value) || 0))} onBlur={() => applyQuickEdit(task)} className="w-24 rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-                <span className="text-xs text-muted-foreground">minutes</span>
-              </div>
-              <button onClick={() => applyQuickEdit(task)} className="ml-auto rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Save</button>
-              <button onClick={closeQuickEdit} className="rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">Cancel</button>
-            </div>
-          </div>
+          <QuickEditDuration
+            value={quickEditDuration}
+            onChange={setQuickEditDuration}
+            onApply={(overrideMin) => {
+              const finalMin = overrideMin !== undefined ? overrideMin : quickEditDuration;
+              updateTask(task.id, { duration: Math.max(0, finalMin) });
+              closeQuickEdit();
+            }}
+            onCancel={closeQuickEdit}
+          />
         )}
         {dateEditTaskId === task.id && dateEditField && !isDraggingRow && (
-          <div onClick={e => e.stopPropagation()} className="border-t border-border px-3 sm:px-4 py-3 bg-muted/20 rounded-b-xl">
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
-              <div className="relative flex-1 min-w-0 sm:min-w-[200px]">
-                <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                <input
-                  type="date"
-                  value={dateEditField === 'start' ? (task.startDate || '') : (task.dueDate || '')}
-                  onChange={e => {
-                    const val = e.target.value || undefined;
-                    updateTask(task.id, dateEditField === 'start' ? { startDate: val } : { dueDate: val });
-                  }}
-                  className="w-full bg-background border border-border rounded-lg pl-8 pr-3 py-2 text-sm [color-scheme:var(--color-scheme)]"
-                />
-              </div>
-              <div className="relative w-full sm:w-[140px]">
-                <Clock3 className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                <input
-                  type="time"
-                  value={dateEditField === 'start' ? (task.startTime || '') : (task.dueTime || '')}
-                  onChange={e => {
-                    const val = e.target.value || undefined;
-                    updateTask(task.id, dateEditField === 'start' ? { startTime: val } : { dueTime: val });
-                  }}
-                  className="w-full bg-background border border-border rounded-lg pl-8 pr-3 py-2 text-sm [color-scheme:var(--color-scheme)]"
-                />
-              </div>
-              {((dateEditField === 'start' && task.startDate) || (dateEditField === 'due' && task.dueDate)) && (
-                <button
-                  onClick={() => {
-                    updateTask(task.id, dateEditField === 'start' ? { startDate: undefined, startTime: undefined } : { dueDate: undefined, dueTime: undefined });
-                    setDateEditTaskId(null);
-                    setDateEditField(null);
-                  }}
-                  className="text-xs text-destructive hover:bg-destructive/10 px-3 py-2 rounded-lg"
-                >
-                  Clear
-                </button>
-              )}
-              <button onClick={() => { setDateEditTaskId(null); setDateEditField(null); }} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Save</button>
-              <button onClick={() => { setDateEditTaskId(null); setDateEditField(null); }} className="rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">Cancel</button>
-            </div>
-          </div>
+          <QuickEditDateTime
+            label={dateEditField === 'start' ? 'Start Date & Time' : 'Due Date & Time'}
+            dateValue={dateEditField === 'start' ? (task.startDate || '') : (task.dueDate || '')}
+            timeValue={dateEditField === 'start' ? (task.startTime || '') : (task.dueTime || '')}
+            onDateChange={val => updateTask(task.id, dateEditField === 'start' ? { startDate: val } : { dueDate: val })}
+            onTimeChange={val => updateTask(task.id, dateEditField === 'start' ? { startTime: val } : { dueTime: val })}
+            onClear={() => {
+              updateTask(task.id, dateEditField === 'start' ? { startDate: undefined, startTime: undefined } : { dueDate: undefined, dueTime: undefined });
+              setDateEditTaskId(null);
+              setDateEditField(null);
+            }}
+            onDone={() => { setDateEditTaskId(null); setDateEditField(null); }}
+          />
         )}
         {isExpanded && !isDraggingRow && !isDragging && (
           <div onClick={e => e.stopPropagation()} className="border-t border-border px-4 py-3 space-y-4 bg-muted/10 rounded-b-xl">
@@ -819,7 +840,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
     <Draggable draggableId={column.id} index={index} isDragDisabled={!canEdit}>
       {(provided) => (
         <div ref={provided.innerRef} {...provided.draggableProps} className="flex-shrink-0 w-[85vw] sm:w-[960px] max-w-[calc(100vw-2rem)] select-none">
-          <div {...provided.dragHandleProps} data-no-pan="true" className="column-header-row flex items-center gap-1.5 px-2 py-1.5 mb-1.5 group">
+          <div {...provided.dragHandleProps} data-no-pan="true" className={`column-header-row flex items-center gap-1.5 px-2 py-1.5 ${tasksCollapsed && !isTaskDragging ? 'mb-0' : 'mb-1.5'} group`}>
             <button
               onClick={() => setTasksCollapsed(!tasksCollapsed)}
               className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-muted/30 transition-all"
@@ -845,15 +866,21 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
             type="task"
             renderClone={renderTaskClone}
           >
-            {(dropProvided, snapshot) => (
+            {(dropProvided, snapshot) => {
+              const droppableSizeClass = tasksCollapsed
+                ? (isTaskDragging ? 'min-h-[48px] p-2' : 'min-h-0 h-0 p-0 overflow-hidden')
+                : combinedItems.length === 0
+                  ? (isTaskDragging
+                      ? 'min-h-[48px] p-2'
+                      // Empty column (with or without completed items): no blank box
+                      // left behind — the Add button directly follows the header.
+                      : 'min-h-0 h-0 p-0 overflow-hidden')
+                  : 'min-h-[84px] p-2';
+              return (
               <div
                 ref={dropProvided.innerRef}
                 {...dropProvided.droppableProps}
-                className={`${tasksCollapsed
-                  ? (isTaskDragging ? 'min-h-[48px] p-2' : 'min-h-0 p-0 overflow-hidden')
-                  : combinedItems.length === 0
-                    ? 'min-h-[56px] p-2'
-                    : 'min-h-[100px] p-2'} space-y-3 rounded-xl transition-colors duration-150 ${snapshot.isDraggingOver ? 'bg-primary/5 ring-2 ring-primary/20 ring-inset' : ''}`}
+                className={`${droppableSizeClass} space-y-3 rounded-xl transition-colors duration-150 ${snapshot.isDraggingOver ? 'bg-primary/5 ring-2 ring-primary/20 ring-inset' : ''}`}
               >
                 {/* Uncompleted tasks + notes share one ordering — only Draggables + placeholder may live inside a Droppable */}
                 {!tasksCollapsed && combinedItems.map((entry, taskIndex) => (
@@ -880,7 +907,8 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
 
                 {dropProvided.placeholder}
               </div>
-            )}
+              );
+            }}
           </Droppable>
 
           {/* Completed tasks — its own task-type Droppable (like the Tasks page) so a
@@ -888,7 +916,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
               active-task Droppable so plain rows can't corrupt drag measurements.
               It mounts (with the hint) in onBeforeCapture — i.e. before the lift
               is measured — so drops always register. */}
-          {(completedTasks.length > 0 || completedNotes.length > 0 || isTaskDragging) && !tasksCollapsed && (
+          {(!tasksCollapsed && (completedTasks.length > 0 || completedNotes.length > 0 || isTaskDragging)) || (tasksCollapsed && isTaskDragging) ? (
             <Droppable
               droppableId={'completed-' + column.id}
               type="task"
@@ -898,7 +926,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
                 <div
                   ref={completedProvided.innerRef}
                   {...completedProvided.droppableProps}
-                  className="pt-2 px-2"
+                  className={`${combinedItems.length === 0 && !isTaskDragging ? 'pt-0.5' : 'pt-2'} px-2`}
                   data-no-pan="true"
                 >
                   {(completedTasks.length > 0 || completedNotes.length > 0) && (
@@ -955,7 +983,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
                 </div>
               )}
             </Droppable>
-          )}
+          ) : null}
 
           {isAdding ? (
             <div data-no-pan="true" className={`${tasksCollapsed ? 'mt-0' : 'mt-3'} p-4 bg-card border-2 border-primary/20 rounded-2xl shadow-xl animate-in slide-in-from-top-2 duration-300 overflow-hidden`}>
@@ -983,37 +1011,39 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-muted-foreground uppercase ml-1">Priority</label>
-                  <Select value={priority} onValueChange={(v) => setPriority(v as any)}>
-                    <SelectTrigger className="w-full bg-muted/30 border border-border text-xs">
-                      <SelectValue placeholder="Priority" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">None</SelectItem>
-                      <SelectItem value="low">Low</SelectItem>
-                      <SelectItem value="medium">Medium</SelectItem>
-                      <SelectItem value="high">High</SelectItem>
-                      <SelectItem value="urgent">Urgent</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <CustomSelect
+                    ariaLabel="Priority"
+                    size="sm"
+                    className="w-full"
+                    value={priority}
+                    onChange={(v) => setPriority(v as any)}
+                    options={[
+                      { value: 'none', label: 'None' },
+                      { value: 'low', label: 'Low' },
+                      { value: 'medium', label: 'Medium' },
+                      { value: 'high', label: 'High' },
+                      { value: 'urgent', label: 'Urgent' },
+                    ]}
+                  />
                 </div>
                 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-muted-foreground uppercase ml-1">Due Date</label>
-                  <input
-                    type="date"
+                  <CustomDatePicker
                     value={dueDate}
-                    onChange={e => setDueDate(e.target.value)}
-                    className="w-full bg-muted/30 border border-border rounded-lg p-2 text-xs text-foreground focus:ring-2 focus:ring-primary/20 outline-none transition-all cursor-pointer"
+                    onChange={setDueDate}
+                    compact
+                    className="w-full"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-muted-foreground uppercase ml-1">Due Time</label>
-                  <input
-                    type="time"
+                  <CustomTimePicker
                     value={dueTime}
-                    onChange={e => setDueTime(e.target.value)}
-                    className="w-full bg-muted/30 border border-border rounded-lg p-2 text-xs text-foreground focus:ring-2 focus:ring-primary/20 outline-none transition-all cursor-pointer"
+                    onChange={setDueTime}
+                    compact
+                    className="w-full"
                   />
                 </div>
 
@@ -1044,11 +1074,12 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-muted-foreground uppercase ml-1">Color & Icon</label>
                   <div className="flex gap-1">
-                    <input
-                      type="color"
+                    <CustomColorPicker
+                      variant="swatch"
+                      label="Task colour"
+                      className="w-8 h-8 rounded-lg"
                       value={color}
-                      onChange={e => setColor(e.target.value)}
-                      className="w-8 h-8 rounded bg-muted/30 border border-border p-0.5 cursor-pointer"
+                      onChange={setColor}
                     />
                     <input
                       type="text"
@@ -1159,7 +1190,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
               </div>
             </div>
           ) : null}
-          {canEdit && (
+          {canEdit && !tasksCollapsed && (
             <button
               data-no-pan="true"
               onClick={() => {
@@ -1168,7 +1199,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
                 setIsAdding(true);
               }}
               disabled={!onAddClick && !canCreateTasks}
-              className={`${tasksCollapsed ? 'mt-0' : 'mt-3'} w-full flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-muted-foreground hover:text-primary hover:bg-primary/5 border-2 border-dashed border-border hover:border-primary/20 rounded-2xl transition-all duration-300 hover:scale-[1.02] active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed`}
+              className={`${combinedItems.length === 0 && completedTasks.length === 0 && completedNotes.length === 0 ? 'mt-0' : 'mt-3'} w-full flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-muted-foreground hover:text-primary hover:bg-primary/5 border-2 border-dashed border-border hover:border-primary/20 rounded-2xl transition-all duration-300 hover:scale-[1.02] active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed`}
             >
               <Plus className="w-4 h-4" />
               Add
@@ -1266,9 +1297,16 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
                     onClick={() => setColumnEditColor(c)}
                     className={`w-7 h-7 rounded-full border-2 transition-all hover:scale-110 ${columnEditColor === c ? 'border-foreground ring-2 ring-primary/30' : 'border-transparent'}`}
                     style={{ backgroundColor: c }}
+                    aria-label={`Use colour ${c}`}
                   />
                 ))}
               </div>
+              <CustomColorPicker
+                className="mt-3"
+                value={columnEditColor && columnEditColor.startsWith('#') ? columnEditColor : ''}
+                onChange={hex => setColumnEditColor(hex)}
+                presets={COLUMN_COLORS}
+              />
             </div>
             <div>
               <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">Icon</label>
@@ -1287,6 +1325,85 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
                 </button>
               </div>
             </div>
+            {canEdit && (
+              <div className="pt-1">
+                <div className="relative group/coldel">
+                  <button
+                    type="button"
+                    onClick={requestDeleteColumn}
+                    disabled={!canDeleteColumn}
+                    aria-disabled={!canDeleteColumn}
+                    className="w-full flex items-center justify-center gap-2 rounded-xl border border-destructive/30 px-4 py-2.5 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+                  >
+                    <Trash2 className="w-4 h-4 flex-shrink-0" />
+                    <span className="truncate">Delete column</span>
+                  </button>
+                  {!canDeleteColumn && (
+                    <div
+                      role="tooltip"
+                      className="pointer-events-none absolute left-1/2 bottom-full mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-md opacity-0 transition-opacity duration-150 group-hover/coldel:opacity-100"
+                    >
+                      {column.projectId != null ? 'A project needs at least one column' : 'A board needs at least one column'}
+                    </div>
+                  )}
+                </div>
+                {!canDeleteColumn && canEdit && (
+                  <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+                    {column.projectId != null ? 'A project needs at least one column, so the last one can’t be deleted.' : 'A board needs at least one column, so the last one can’t be deleted.'}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>,
+      document.body
+    )}
+    {columnDeleteOpen && createPortal(
+      <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" onClick={() => setColumnDeleteOpen(false)}>
+        <div className="absolute inset-0 bg-background/80 backdrop-blur-sm animate-in fade-in-0 duration-150" />
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={`col-del-title-${column.id}`}
+          className="relative w-full max-w-sm rounded-2xl border border-border bg-card p-6 shadow-2xl animate-in fade-in-0 zoom-in-95 duration-200"
+          onClick={e => e.stopPropagation()}
+        >
+          <div className="flex items-start gap-3 mb-4">
+            <div className="w-10 h-10 rounded-xl bg-destructive/10 flex items-center justify-center flex-shrink-0">
+              <Trash2 className="w-5 h-5 text-destructive" />
+            </div>
+            <div className="min-w-0">
+              <h3 id={`col-del-title-${column.id}`} className="text-sm font-bold text-foreground truncate">Delete "{column.title}"?</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                This column has {columnItemCount} {columnItemCount === 1 ? 'item' : 'items'}. Choose where to move {columnItemCount === 1 ? 'it' : 'them'} before the column is deleted.
+              </p>
+            </div>
+          </div>
+          <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">Move items to</label>
+          <CustomSelect
+            ariaLabel="Destination column"
+            value={columnDeleteTarget}
+            onChange={setColumnDeleteTarget}
+            options={siblingColumns.map(c => ({ value: c.id, label: c.title || 'Untitled column', dotColor: c.color }))}
+            size="sm"
+          />
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setColumnDeleteOpen(false)}
+              className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-all"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!columnDeleteTarget}
+              onClick={() => finishDeleteColumn(columnDeleteTarget)}
+              className="px-4 py-2 text-sm font-bold bg-destructive text-destructive-foreground rounded-lg hover:bg-destructive/90 transition-all disabled:opacity-50"
+            >
+              Move & delete
+            </button>
           </div>
         </div>
       </div>,

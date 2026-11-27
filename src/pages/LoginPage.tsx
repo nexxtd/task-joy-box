@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '@/context/AuthContext';
 import { Eye, EyeOff, Sparkles, ArrowLeft, CheckCircle } from 'lucide-react';
+import { getDeviceId, getPendingReferralCode, captureReferralCode, setPendingReferralCode } from '@/lib/deviceId';
 
 type Mode = 'login' | 'signup' | 'forgot' | 'reset';
 
@@ -20,7 +21,26 @@ const LoginPage: React.FC<Props> = ({ initialToken }) => {
   const initialResetToken =
     initialToken ||
     (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('token') || '' : '');
-  const [mode, setMode] = useState<Mode>(initialResetToken ? 'reset' : 'login');
+  // Referral code from ?ref= / ?code= (or a /r/CODE link captured earlier).
+  const urlReferral = typeof window !== 'undefined'
+    ? (new URLSearchParams(window.location.search).get('ref') || new URLSearchParams(window.location.search).get('code') || '')
+    : '';
+  const [mode, setMode] = useState<Mode>(initialResetToken ? 'reset' : (urlReferral ? 'signup' : 'login'));
+  const [referralCode, setReferralCode] = useState(() => (urlReferral || getPendingReferralCode()).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16));
+  const [referralNote, setReferralNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { if (urlReferral) captureReferralCode(urlReferral); }, [urlReferral]);
+  const checkReferral = async (code: string) => {
+    const c = code.trim();
+    if (!c) { setReferralNote(null); return; }
+    try {
+      const res = await fetch(`/api/referrals/public/check?code=${encodeURIComponent(c)}&deviceId=${encodeURIComponent(getDeviceId())}`);
+      const data = await res.json().catch(() => ({}));
+      setReferralNote(data.valid
+        ? { ok: true, text: `Code applied: ${data.discountPct}% off your first paid month.` }
+        : { ok: false, text: data.error || "That code can't be used." });
+    } catch { setReferralNote(null); }
+  };
+  const referralExtra = () => ({ referralCode: referralCode.trim() || undefined, deviceId: getDeviceId() });
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -119,7 +139,8 @@ const LoginPage: React.FC<Props> = ({ initialToken }) => {
         }
       } else if (mode === 'signup') {
         if (password !== confirmPassword) throw new Error('Passwords do not match');
-        const res: any = await signup(name, email, password);
+        const res: any = await signup(name, email, password, referralExtra());
+        if (res?.requiresVerification) setPendingReferralCode('');
         if (res?.requiresVerification) {
           setVerificationSent(true);
           setSuccess(res.message || 'Verification email sent. No account has been created yet — check your email.');
@@ -175,7 +196,8 @@ const LoginPage: React.FC<Props> = ({ initialToken }) => {
     setError('');
     setLoading(true);
     try {
-      const res: any = await loginWithGoogle(credentialResponse.credential);
+      const res: any = await loginWithGoogle(credentialResponse.credential, mode === 'signup' ? referralExtra() : { deviceId: getDeviceId() });
+      setPendingReferralCode('');
       if (res?.requires2FA) {
         setTwoFARequired(true);
         setTwoFAEmail(res.email || '');
@@ -215,8 +237,8 @@ const LoginPage: React.FC<Props> = ({ initialToken }) => {
 
   return (
     <GoogleOAuthProvider clientId={googleClientId || BUILD_TIME_GOOGLE_CLIENT_ID || 'missing-client-id'}>
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
-        <div className="w-full max-w-md">
+      <div className="min-h-dvh bg-background flex items-center justify-center p-4">
+        <div className="w-full max-w-md animate-page-in">
           {/* Logo */}
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary mb-4">
@@ -231,7 +253,7 @@ const LoginPage: React.FC<Props> = ({ initialToken }) => {
             </p>
           </div>
 
-          <div className="bg-card border border-border rounded-2xl p-8 shadow-sm">
+          <div className="bg-card border border-border rounded-2xl p-5 sm:p-8 shadow-sm">
             {/* Back button for forgot/reset */}
             {(mode === 'forgot' || mode === 'reset') && (
               <button
@@ -344,6 +366,30 @@ const LoginPage: React.FC<Props> = ({ initialToken }) => {
                     className="w-full px-3 py-2.5 rounded-lg border border-border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
                     data-testid="input-email"
                   />
+                </div>
+              )}
+
+              {/* Referral code (signup only) */}
+              {mode === 'signup' && (
+                <div>
+                  <label htmlFor="signup-referral-code" className="flex items-center justify-between text-xs font-medium text-foreground mb-1.5">
+                    <span>Referral code <span className="text-muted-foreground font-normal">(optional)</span></span>
+                    <a href="/referral-terms" target="_blank" rel="noreferrer" className="text-[11px] font-normal text-primary hover:underline">Referral terms</a>
+                  </label>
+                  <input
+                    id="signup-referral-code"
+                    type="text"
+                    value={referralCode}
+                    onChange={e => { setReferralCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16)); setReferralNote(null); }}
+                    onBlur={() => checkReferral(referralCode)}
+                    placeholder="e.g. ANNA2024"
+                    autoComplete="off"
+                    className="w-full px-3 py-2.5 rounded-lg border border-border bg-background text-foreground text-sm uppercase tracking-wide focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+                    data-testid="input-referral-code"
+                  />
+                  {referralNote && (
+                    <p className={`mt-1 text-[11px] ${referralNote.ok ? 'text-green-600 dark:text-green-400' : 'text-destructive'}`} role="status">{referralNote.text}</p>
+                  )}
                 </div>
               )}
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { X, Play, Pause, Brain, Plus, Volume2, VolumeX, CheckCircle2, Trash2, GripVertical, Paperclip, Image, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, Play, Pause, Brain, Plus, Volume2, VolumeX, CheckCircle2, Trash2, GripVertical, Paperclip, Image, Loader2, ChevronDown, ChevronUp, PanelRightClose, PanelRightOpen, Flame, Timer, Target, ListChecks, CalendarCheck, Sparkles } from 'lucide-react';
 import { useBoardContext } from '@/context/BoardContext';
 import { Subtask, Task } from '@/types/board';
 import { CircleToggle, SquareToggle } from '@/components/ToggleComponents';
@@ -23,7 +23,36 @@ import { useDelayedUploading } from '@/hooks/useDelayedUploading';
 interface TodayStats {
   sessions: number;
   minutes: number;
+  sessionsCompleted?: number;
+  streakDays?: number;
+  last7?: Array<{ date: string; minutes: number }>;
 }
+
+/** Shape of GET /api/xp/summary (owned by the XP feature); every field optional. */
+interface XpSummary {
+  todayXp?: number;
+  streak?: number;
+  level?: number;
+  [key: string]: unknown;
+}
+
+// Optional mascot slot: if the XP feature adds a Mascot component at one of
+// these paths it renders in the progress panel; otherwise nothing shows.
+const mascotLoaders = import.meta.glob<{ default: React.ComponentType<Record<string, unknown>> }>([
+  '/src/components/Mascot.tsx',
+  '/src/components/mascot/Mascot.tsx',
+  '/src/components/mascot/index.tsx',
+]);
+const mascotLoader = Object.values(mascotLoaders)[0];
+const Mascot = mascotLoader ? React.lazy(mascotLoader) : null;
+
+/** Daily focus target shown as the ring in the side panel. */
+const DAILY_FOCUS_GOAL_MIN = 120;
+const sameLocalDay = (iso: string | undefined, ref: Date) => {
+  if (!iso) return false;
+  const d = new Date(iso);
+  return !Number.isNaN(d.getTime()) && d.getFullYear() === ref.getFullYear() && d.getMonth() === ref.getMonth() && d.getDate() === ref.getDate();
+};
 
 type Pill = '20' | '30' | '40' | '60' | 'custom';
 type SoundType = 'lofi' | 'rain' | 'whitenoise' | 'cafe' | 'nature';
@@ -206,6 +235,16 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
   const [showCompletionDialog, setShowCompletionDialog] = useState(false);
   const [showDetailDialog, setShowDetailDialog] = useState(false);
   const [todayStats, setTodayStats] = useState<TodayStats>({ sessions: 0, minutes: 0 });
+  const [xpSummary, setXpSummary] = useState<XpSummary | null>(null);
+  // XP lives in another feature's endpoint; a missing route (404) or error just hides the XP tile.
+  const fetchXpSummary = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/xp/summary?tz=${new Date().getTimezoneOffset()}`, { credentials: 'include' });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (data && typeof data === 'object') setXpSummary(data as XpSummary);
+    } catch { /* optional */ }
+  }, []);
 
   const [newChecklistText, setNewChecklistText] = useState('');
   const [newChecklistTitle, setNewChecklistTitle] = useState('');
@@ -275,7 +314,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
   useEffect(() => {
     const fetchTodayStats = async () => {
       try {
-        const res = await fetch('/api/deep-focus/sessions/today', { credentials: 'include' });
+        const res = await fetch(`/api/deep-focus/sessions/today?tz=${new Date().getTimezoneOffset()}`, { credentials: 'include' });
         if (res.ok) {
           const data = await res.json();
           setTodayStats(data);
@@ -285,7 +324,8 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
       }
     };
     fetchTodayStats();
-  }, []);
+    void fetchXpSummary();
+  }, [fetchXpSummary]);
 
   const getAudioCtx = () => {
     if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
@@ -372,25 +412,31 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
   }, [soundEnabled, startSound, totalSecs, timeLeft]);
 
   const saveSession = useCallback(async (completed: boolean) => {
-    const minutes = Math.round(totalSecs / 60);
+    // Ending early keeps the minutes actually focused (per-minute XP, no bonus).
+    const fullSession = timeLeft <= 0;
+    const minutes = Math.round((fullSession ? totalSecs : Math.max(0, totalSecs - timeLeft)) / 60);
     const taskName = selectedTask?.title || 'Focus Session';
     const taskId = selectedTask?.id?.toString() || null;
     try {
-      await fetch('/api/deep-focus/sessions', {
+      const saveRes = await fetch('/api/deep-focus/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ taskId, taskName, durationMinutes: minutes, completed }),
+        body: JSON.stringify({ taskId, taskName, durationMinutes: minutes, completed, fullSession }),
       });
-      const res = await fetch('/api/deep-focus/sessions/today', { credentials: 'include' });
+      // XP: let the mascot say "Nice. +N XP." (sessions under the minimum earn nothing).
+      const saved = await saveRes.json().catch(() => null);
+      window.dispatchEvent(new CustomEvent('xp:awarded', { detail: { amount: Number(saved?.xpAwarded) || 0, source: 'focus' } }));
+      const res = await fetch(`/api/deep-focus/sessions/today?tz=${new Date().getTimezoneOffset()}`, { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         setTodayStats(data);
       }
+      void fetchXpSummary();
     } catch {
       // ignore
     }
-  }, [selectedTask, totalSecs]);
+  }, [selectedTask, totalSecs, timeLeft, fetchXpSummary]);
 
   const handleTimerComplete = useCallback(() => {
     setIsRunning(false);
@@ -716,10 +762,21 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
     document.dispatchEvent(new CustomEvent('closeDeepFocus'));
   }, [stopSound]);
 
+  // ---- Today's progress (side panel) ----
+  const todayRef = new Date();
+  const doneColumnIds = board.columns.filter(c => /done|completed|finish/i.test(c.title)).map(c => c.id);
+  const isDone = (t: Task) => Boolean(t.completed || t.status === 'completed' || doneColumnIds.includes(t.columnId));
+  const tasksDoneToday = board.tasks.filter(t => isDone(t) && sameLocalDay(t.completedAt, todayRef));
+  const todayKeyLocal = `${todayRef.getFullYear()}-${String(todayRef.getMonth() + 1).padStart(2, '0')}-${String(todayRef.getDate()).padStart(2, '0')}`;
+  const dueTodayOpen = board.tasks.filter(t => !isDone(t) && typeof t.dueDate === 'string' && t.dueDate.slice(0, 10) <= todayKeyLocal && t.dueDate !== '');
+  const liveSessionMinutes = totalSecs > 0 && timeLeft > 0 && timeLeft < totalSecs ? Math.floor((totalSecs - timeLeft) / 60) : 0;
+  const focusMinutesToday = (Number(todayStats.minutes) || 0) + liveSessionMinutes;
+  const goalPct = Math.min(100, Math.round((focusMinutesToday / DAILY_FOCUS_GOAL_MIN) * 100));
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
       <div
-        className={`absolute inset-0 transition-colors duration-500 ${isRunning ? 'bg-black/70' : 'bg-black/30'} backdrop-blur-sm`}
+        className={`absolute inset-0 transition-colors duration-700 ${isRunning ? 'bg-slate-950/60' : 'bg-slate-950/35'} backdrop-blur-md`}
         onClick={() => { if (!isRunning) close(); }}
       />
 
@@ -1046,62 +1103,91 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
       )}
 
       <div
-        className="relative z-10 w-[95vw] sm:w-full sm:max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl shadow-2xl bg-card border border-border"
+        className="relative z-10 w-[96vw] sm:w-full sm:max-w-6xl h-[92vh] flex overflow-hidden rounded-3xl shadow-2xl bg-card/95 supports-[backdrop-filter]:bg-card/90 backdrop-blur-xl border border-border/60 animate-in fade-in-0 zoom-in-95 duration-300"
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-border">
+        <div className="flex-1 min-w-0 flex flex-col">
+        <div className="relative flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-border/60">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center flex-shrink-0">
-              <Brain className="w-[18px] h-[18px] text-primary" />
+            <div className={`relative w-10 h-10 rounded-2xl bg-gradient-to-br from-primary/25 to-primary/5 flex items-center justify-center flex-shrink-0 ring-1 ring-primary/20 ${isRunning ? 'shadow-[0_0_24px_-4px_hsl(var(--primary)/0.6)]' : ''} transition-shadow duration-500`}>
+              <Brain className="w-5 h-5 text-primary" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-bold text-foreground truncate">Deep Focus Mode</h2>
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="text-sm font-bold text-foreground truncate">Deep Focus</h2>
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide flex-shrink-0 ${isRunning ? 'bg-primary/15 text-primary' : timeLeft < totalSecs && timeLeft > 0 ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'bg-muted text-muted-foreground'}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isRunning ? 'bg-primary animate-pulse' : timeLeft < totalSecs && timeLeft > 0 ? 'bg-amber-500' : 'bg-muted-foreground/60'}`} />
+                  {isRunning ? 'In session' : timeLeft < totalSecs && timeLeft > 0 ? 'Paused' : 'Ready'}
+                </span>
+              </div>
               <p className="text-xs text-muted-foreground truncate">
-                {selectedTask ? `Focusing on: ${selectedTask.title}` : 'Select a task to focus on'}
+                {selectedTask ? selectedTask.title : 'Select a task to focus on'}
               </p>
             </div>
           </div>
-          <button
-            onClick={close}
-            className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-full transition-all"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setProgressCollapsed(prev => !prev)}
+              title={progressCollapsed ? "Show today's progress" : "Hide today's progress"}
+              aria-label={progressCollapsed ? "Show today's progress" : "Hide today's progress"}
+              aria-expanded={!progressCollapsed}
+              className="inline-flex p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-full transition-all"
+            >
+              {progressCollapsed ? <PanelRightOpen className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
+            </button>
+            <button
+              onClick={close}
+              aria-label="Close Deep Focus"
+              className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-full transition-all"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="p-4 sm:p-8 space-y-8 pb-24">
+        <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="p-4 sm:p-8 space-y-8 pb-24 max-w-3xl mx-auto w-full">
           <div className="flex flex-col items-center">
-              <div className="relative w-36 sm:w-44 h-36 sm:h-44 mb-4">
-              <svg className="w-full h-full -rotate-90" viewBox="0 0 190 190">
+              <div className={`relative w-60 h-60 sm:w-72 sm:h-72 lg:w-80 lg:h-80 max-w-[78vw] max-h-[78vw] mb-8 rounded-full transition-shadow duration-1000 ${isRunning ? 'shadow-[0_0_90px_-30px_hsl(var(--primary)/0.4)]' : ''}`}>
+              <div className="absolute inset-3 rounded-full bg-gradient-to-b from-muted/40 to-transparent" aria-hidden="true" />
+              <svg className="relative w-full h-full -rotate-90" viewBox="0 0 190 190">
+                <defs>
+                  <linearGradient id="deep-focus-ring" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="hsl(var(--primary))" />
+                    <stop offset="100%" stopColor="hsl(var(--primary) / 0.45)" />
+                  </linearGradient>
+                </defs>
                 <circle
                   cx="95"
                   cy="95"
                   r={r}
                   stroke="currentColor"
-                  strokeWidth="7"
+                  strokeWidth="4"
                   fill="none"
-                  className="text-muted/20"
+                  className="text-muted/40"
                 />
                 <circle
                   cx="95"
                   cy="95"
                   r={r}
-                  stroke="currentColor"
-                  strokeWidth="7"
+                  stroke="url(#deep-focus-ring)"
+                  strokeWidth="5"
                   fill="none"
                   strokeDasharray={circ}
                   strokeDashoffset={circ * (1 - progress / 100)}
                   strokeLinecap="round"
-                  className="text-primary transition-all duration-1000 ease-linear"
+                  className="transition-all duration-1000 ease-linear"
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <div className="text-3xl font-bold tabular-nums text-foreground">{Math.floor(timeLeft / 60).toString().padStart(2, '0')}:{(timeLeft % 60).toString().padStart(2, '0')}</div>
-                <div className="text-xs mt-0.5 text-muted-foreground">{pillLabel}</div>
+                <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground mb-1">{isRunning ? 'Focusing' : timeLeft < totalSecs && timeLeft > 0 ? 'Paused' : 'Ready'}</div>
+                <div className="text-6xl sm:text-7xl font-light tracking-tight tabular-nums text-foreground">{Math.floor(timeLeft / 60).toString().padStart(2, '0')}:{(timeLeft % 60).toString().padStart(2, '0')}</div>
+                <div className="text-xs mt-1 text-muted-foreground">{pillLabel}</div>
               </div>
             </div>
 
-            <div className="relative flex gap-1.5 flex-wrap justify-center mb-3">
+            <div className="relative inline-flex gap-1 flex-wrap justify-center mb-3 p-1 rounded-full bg-muted/50 border border-border/60">
               {(['20', '30', '40', '60'] as const).map(p => (
                 <button
                   key={p}
@@ -1109,8 +1195,8 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                   disabled={isRunning}
                   className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all disabled:opacity-50 ${
                     activePill === p
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-background/70'
                   }`}
                 >
                   {p} min
@@ -1123,7 +1209,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                   className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all disabled:opacity-50 ${
                     activePill === 'custom'
                       ? 'bg-primary text-primary-foreground'
-                      : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-background/70'
                   }`}
                 >
                   {activePill === 'custom' && customMinutes > 0 ? `${customMinutes} min` : 'Custom'}
@@ -1640,32 +1726,204 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
             </div>
           )}
 
-          <div className="rounded-2xl border border-border bg-muted/20">
-            <button
-              onClick={() => setProgressCollapsed(prev => !prev)}
-              className="w-full flex items-center justify-between px-4 py-3"
-            >
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-foreground">Today's Progress</h3>
+          {/* Phone: compact summary (the side panel is desktop-only). */}
+          <div className={`md:hidden grid-cols-3 gap-2 ${progressCollapsed ? 'hidden' : 'grid'}`}>
+            {[
+              { label: 'Focus min', value: focusMinutesToday },
+              { label: 'Sessions', value: todayStats.sessionsCompleted ?? todayStats.sessions },
+              typeof xpSummary?.todayXp === 'number'
+                ? { label: 'XP today', value: xpSummary.todayXp }
+                : { label: 'Done today', value: tasksDoneToday.length },
+            ].map(stat => (
+              <div key={stat.label} className="rounded-xl border border-border/70 bg-muted/20 px-3 py-2 min-w-0">
+                <div className="text-lg font-bold text-foreground tabular-nums truncate">{stat.value}</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground truncate">{stat.label}</div>
               </div>
-              {progressCollapsed ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronUp className="w-4 h-4 text-muted-foreground" />}
-            </button>
-            {!progressCollapsed && (
-              <div className="border-t border-border/60 px-4 py-3">
-                <div className="grid grid-cols-2 gap-4 text-center">
-                  <div>
-                    <div className="text-2xl font-bold text-primary">{todayStats.sessions}</div>
-                    <div className="text-xs text-muted-foreground">Sessions</div>
-                  </div>
-                  <div>
-                    <div className="text-2xl font-bold text-primary">{todayStats.minutes}</div>
-                    <div className="text-xs text-muted-foreground">Minutes</div>
-                  </div>
-                </div>
-              </div>
-            )}
+            ))}
           </div>
         </div>
+        </div>
+        </div>
+
+        {/* Side view: today's progress. Collapsible; state persists with the other Deep Focus sections. */}
+        <aside
+          aria-label="Today's progress"
+          className={`hidden md:flex flex-col flex-shrink-0 border-l border-border/70 bg-muted/20 overflow-hidden transition-[width] duration-300 ease-out ${progressCollapsed ? 'w-0 border-l-0' : 'w-80'}`}
+        >
+          <div className="w-80 h-full flex flex-col min-h-0">
+            <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border/70">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-foreground truncate">Today's Progress</h3>
+                <p className="text-[11px] text-muted-foreground truncate">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProgressCollapsed(true)}
+                aria-label="Hide today's progress"
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
+              >
+                <PanelRightClose className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5">
+              {/* Mascot slot (renders only if the XP feature ships a Mascot component) */}
+              {Mascot && (
+                <React.Suspense fallback={null}>
+                  <div className="flex justify-center" data-testid="deep-focus-mascot-slot">
+                    <Mascot context="deep-focus" running={isRunning} level={xpSummary?.level} timeLeft={timeLeft} totalSecs={totalSecs} />
+                  </div>
+                </React.Suspense>
+              )}
+              {typeof xpSummary?.level === 'number' && (
+                <div className="text-[11px] text-muted-foreground text-center">Level <span className="font-semibold text-foreground tabular-nums">{xpSummary.level}</span></div>
+              )}
+              {/* Daily goal ring */}
+              <div className="flex items-center gap-4 rounded-2xl border border-border/70 bg-card p-4">
+                <div className="relative w-16 h-16 flex-shrink-0">
+                  <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64">
+                    <circle cx="32" cy="32" r="27" stroke="currentColor" strokeWidth="6" fill="none" className="text-muted/40" />
+                    <circle
+                      cx="32" cy="32" r="27" stroke="currentColor" strokeWidth="6" fill="none" strokeLinecap="round"
+                      strokeDasharray={2 * Math.PI * 27}
+                      strokeDashoffset={2 * Math.PI * 27 * (1 - goalPct / 100)}
+                      className="text-primary transition-all duration-700"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex items-center justify-center text-xs font-bold text-foreground tabular-nums">{goalPct}%</div>
+                </div>
+                <div className="min-w-0">
+                  <div className="text-2xl font-black tracking-tight text-foreground tabular-nums truncate">{focusMinutesToday}<span className="text-xs font-medium text-muted-foreground ml-1">min</span></div>
+                  <div className="text-[11px] text-muted-foreground truncate">of {DAILY_FOCUS_GOAL_MIN} min daily focus goal</div>
+                  {liveSessionMinutes > 0 && (
+                    <div className="text-[10px] text-primary font-medium truncate">incl. {liveSessionMinutes} min this session</div>
+                  )}
+                </div>
+              </div>
+
+              {/* Stat tiles */}
+              <div className="grid grid-cols-2 gap-2.5">
+                {[
+                  { icon: Timer, label: 'Sessions done', value: todayStats.sessionsCompleted ?? todayStats.sessions },
+                  { icon: Flame, label: 'Day streak', value: typeof xpSummary?.streak === 'number' ? xpSummary.streak : (todayStats.streakDays ?? 0) },
+                  { icon: CalendarCheck, label: 'Tasks done', value: tasksDoneToday.length },
+                  ...(typeof xpSummary?.todayXp === 'number'
+                    ? [{ icon: Sparkles, label: 'XP today', value: xpSummary.todayXp }]
+                    : [{ icon: Target, label: 'Due today', value: dueTodayOpen.length }]),
+                ].map(stat => (
+                  <div key={stat.label} className="rounded-xl border border-border/70 bg-card px-3 py-2.5 min-w-0">
+                    <div className="flex items-center gap-1.5 text-muted-foreground min-w-0">
+                      <stat.icon className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span className="text-[10px] font-semibold uppercase tracking-wide truncate">{stat.label}</span>
+                    </div>
+                    <div className="text-xl font-bold text-foreground tabular-nums mt-0.5 truncate">{stat.value}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Last 7 days */}
+              {Array.isArray(todayStats.last7) && todayStats.last7.length > 0 && (
+                <div className="rounded-xl border border-border/70 bg-card p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-2 truncate">Focus minutes · last 7 days</div>
+                  <div className="flex items-end gap-1.5 h-16">
+                    {todayStats.last7.map((d, i) => {
+                      const max = Math.max(1, ...todayStats.last7!.map(x => x.minutes));
+                      const isToday = i === todayStats.last7!.length - 1;
+                      return (
+                        <div key={d.date} className="flex-1 flex flex-col items-center gap-1 min-w-0" title={`${d.date}: ${d.minutes} min`}>
+                          <div className="w-full flex-1 flex items-end">
+                            <div
+                              className={`w-full rounded-md transition-all duration-500 ${isToday ? 'bg-primary' : 'bg-primary/35'}`}
+                              style={{ height: `${Math.max(6, (d.minutes / max) * 100)}%` }}
+                            />
+                          </div>
+                          <span className="text-[9px] text-muted-foreground">{new Date(`${d.date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' })}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Current task */}
+              {selectedTask && (
+                <div className="rounded-xl border border-border/70 bg-card p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 text-muted-foreground min-w-0">
+                      <ListChecks className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span className="text-[10px] font-semibold uppercase tracking-wide truncate">Current task</span>
+                    </div>
+                    {effectiveSubtasks.length > 0 && (
+                      <span className="text-[10px] font-semibold text-muted-foreground tabular-nums flex-shrink-0">{subtaskDoneCount}/{effectiveSubtasks.length}</span>
+                    )}
+                  </div>
+                  <p className="text-sm font-medium text-foreground truncate" title={selectedTask.title}>{selectedTask.title}</p>
+                  {effectiveSubtasks.length > 0 ? (
+                    <>
+                      <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden">
+                        <div className="h-full bg-primary rounded-full transition-all duration-300" style={{ width: `${subtaskPct}%` }} />
+                      </div>
+                      <div className="space-y-1">
+                        {effectiveSubtasks.map(subtask => (
+                          <div key={subtask.id} className="flex items-center gap-2 min-w-0 rounded-md px-1 py-0.5 hover:bg-muted/40 transition-colors">
+                            <CircleToggle
+                              completed={subtask.completed}
+                              onClick={() => updateSubtask(subtask.id, { completed: !subtask.completed })}
+                              size="sm"
+                            />
+                            <span className={`text-xs truncate min-w-0 ${subtask.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`} title={subtask.text}>{subtask.text}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">No sub-tasks on this task.</p>
+                  )}
+                  {focusChecklistItems.length > 0 && (
+                    <div className="text-[11px] text-muted-foreground truncate">
+                      Checklist: <span className="font-semibold text-foreground tabular-nums">{focusChecklistItems.filter(i => i.completed).length}/{focusChecklistItems.length}</span> done
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Completed today */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground truncate">Completed today</div>
+                {tasksDoneToday.length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground">Nothing finished yet — this session can be the first.</p>
+                ) : (
+                  tasksDoneToday.slice(0, 8).map(t => (
+                    <div key={t.id} className="flex items-center gap-2 min-w-0">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                      <span className="text-xs text-muted-foreground line-through truncate min-w-0" title={t.title}>{t.title}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Up next */}
+              {dueTodayOpen.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground truncate">Still due today</div>
+                  {dueTodayOpen.slice(0, 6).map(t => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      disabled={isRunning}
+                      onClick={() => setSelectedTask(t)}
+                      title={isRunning ? 'Pause to switch tasks' : `Focus on ${t.title}`}
+                      className={`w-full flex items-center gap-2 min-w-0 rounded-lg px-2 py-1.5 text-left transition-colors disabled:opacity-60 ${selectedTask?.id === t.id ? 'bg-primary/10 text-primary' : 'hover:bg-muted/60 text-foreground'}`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-primary/60 flex-shrink-0" />
+                      <span className="text-xs truncate min-w-0">{t.title}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </aside>
       </div>
     </div>
   );

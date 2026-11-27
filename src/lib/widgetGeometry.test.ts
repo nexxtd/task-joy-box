@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   compactWidgets, getWidgetGrab, moveWidgetFromGrab, normalizeWidget,
-  resizeWidget, widgetColumnPitch, widgetsIntersect, WIDGET_ROW_PITCH,
+  resizeWidget, widgetColumnPitch, widgetsIntersect, widgetDensity, WIDGET_ROW_PITCH,
 } from './widgetGeometry';
 
 const widget = (id: string, col: number, row: number, w = 6, h = 5) => ({ id, col, row, w, h });
@@ -133,5 +133,48 @@ describe('widget resize limits', () => {
     expect(override.w).toBe(6);
     expect(override.h).toBe(5);
     expect(widgetsIntersect(stats, override)).toBe(false);
+  });
+});
+
+describe('grid rules: no gaps, fitting widgets move up, non-fitting stay', () => {
+  const small = { minW: 3, minH: 1 };
+  const limits = { a: small, b: small, c: small, d: small };
+  const kpi = (id: string, col: number, row: number, w: number, h: number) => ({ id, type: id, col, row, w, h });
+
+  it('pulls a widget up into freed space when it fits', () => {
+    // 'a' was removed from rows 1-2; 'b' below it moves up.
+    const out = compactWidgets([kpi('b', 1, 3, 6, 2), kpi('c', 7, 1, 6, 4)], undefined, limits);
+    expect(out.find(w => w.id === 'b')?.row).toBe(1);
+    expect(out.find(w => w.id === 'c')?.row).toBe(1);
+  });
+
+  it('leaves a widget below when the freed space is too narrow for it', () => {
+    const out = compactWidgets([
+      kpi('a', 1, 1, 6, 2),
+      kpi('c', 10, 1, 3, 2),
+      kpi('b', 1, 3, 12, 2), // 12 wide: cannot slide next to a/c
+    ], undefined, limits);
+    expect(out.find(w => w.id === 'b')?.row).toBe(3);
+  });
+
+  it('never leaves a vertical hole under a column after compaction', () => {
+    const out = compactWidgets([
+      kpi('a', 1, 4, 4, 1), kpi('b', 5, 9, 4, 2), kpi('c', 9, 20, 4, 3), kpi('d', 1, 30, 12, 1),
+    ], undefined, limits);
+    expect(out.map(w => w.row).slice(0, 3)).toEqual([1, 1, 1]);
+    expect(out.find(w => w.id === 'd')?.row).toBe(4);
+    for (const x of out) for (const y of out) if (x.id !== y.id) expect(widgetsIntersect(x, y)).toBe(false);
+  });
+
+  it('allows 3x1 KPI tiles when a widget opts into compact limits', () => {
+    expect(resizeWidget(widget('kpi', 1, 1, 6, 4), -10000, -10000, 1200, small)).toEqual({ col: 1, row: 1, w: 3, h: 1 });
+  });
+
+  it('maps box size to a content density without touching type size', () => {
+    expect(widgetDensity(6, 1)).toBe('tiny');
+    expect(widgetDensity(12, 2)).toBe('small');
+    expect(widgetDensity(3, 5)).toBe('small');
+    expect(widgetDensity(6, 4)).toBe('medium');
+    expect(widgetDensity(8, 3)).toBe('large');
   });
 });

@@ -5,6 +5,17 @@ export interface SharedTag {
 }
 
 let cached: { at: number; tags: SharedTag[] } | null = null;
+
+// Surface the server's reason (e.g. "Tag limit reached ...") instead of a
+// generic message so the UI can tell the user why a tag wasn't saved.
+async function errorFrom(res: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await res.json();
+    const msg = body?.error || body?.message;
+    if (typeof msg === 'string' && msg.trim()) return new Error(msg);
+  } catch { /* non-JSON body */ }
+  return new Error(fallback);
+}
 let inflight: Promise<SharedTag[]> | null = null;
 
 function invalidateTagCache() {
@@ -45,7 +56,7 @@ export async function createTag(data: { name: string; color?: string }): Promise
     credentials: 'include',
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error('Failed to create tag');
+  if (!res.ok) throw await errorFrom(res, 'Failed to create tag');
   invalidateTagCache();
   return res.json();
 }
@@ -57,7 +68,7 @@ export async function updateTag(id: number, data: { name?: string; color?: strin
     credentials: 'include',
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error('Failed to update tag');
+  if (!res.ok) throw await errorFrom(res, 'Failed to update tag');
   invalidateTagCache();
   return res.json();
 }
@@ -67,6 +78,6 @@ export async function deleteTag(id: number): Promise<void> {
     method: 'DELETE',
     credentials: 'include',
   });
-  if (!res.ok) throw new Error('Failed to delete tag');
+  if (!res.ok) throw await errorFrom(res, 'Failed to delete tag');
   invalidateTagCache();
 }

@@ -134,7 +134,7 @@ const PRICING_TIERS = {
   },
   pro: {
     name: 'Pro',
-    price: 9.99,
+    price: 7.99,
     features: [
       'Up to 20 projects & 25 tags',
       'Unlimited active tasks, notes & templates',

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { notifyToast as appToast } from '@/components/shared/confirmDialog';
 import { useNavigate } from 'react-router-dom';
 import { useBoardContext } from '@/context/BoardContext';
 import { useAuth } from '@/context/AuthContext';
@@ -21,6 +22,7 @@ import { useDeepFocus } from '@/hooks/useDeepFocus';
 import { Plus, Sparkles, Star, Trash2, X, Tag, Image, Paperclip, GripVertical, ChevronDown, ChevronUp, Save, FolderKanban, Brain, Lock, Globe, KeyRound, CheckCircle2, ShieldCheck, Loader2, Compass } from 'lucide-react';
 import { DEFAULT_TEMPLATE_TAGS } from '../../shared/defaultTemplates';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { CustomDatePicker, CustomTimePicker } from '@/components/shared/CustomPickers';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { createTag, deleteTag, updateTag, fetchTags, type SharedTag } from '@/services/tagService';
 import { fetchTemplates as fetchTaskTemplates, fetchTemplateByCode as fetchTaskTemplateByCode, createTemplate as createTaskTemplate, updateTemplate as updateTaskTemplate, deleteTemplate as deleteTaskTemplateApi } from '@/services/taskTemplateService';
@@ -111,6 +113,7 @@ type ProjectMeta = {
   name: string;
   color: string;
   description: string;
+  archived?: boolean;
 };
 
 type AIGeneratedTask = {
@@ -429,6 +432,26 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     setNewTaskLabels(prev => prev.filter(label => label.id !== tagId));
   };
 
+  // Every project the user owns or is a member of (GET /api/projects returns
+  // both). Archived ones are hidden unless already selected; the selected
+  // project is always listed so the trigger never renders blank.
+  const selectableProjects = useMemo<ProjectMeta[]>(() => {
+    const list = projects.filter(p => !p.archived || p.id === newTaskProjectId);
+    if (newTaskProjectId !== '' && !list.some(p => p.id === newTaskProjectId)) {
+      list.unshift({ id: Number(newTaskProjectId), name: 'Current project', color: '', description: '' });
+    }
+    return list;
+  }, [projects, newTaskProjectId]);
+
+  // Keep the column valid for the chosen project: pick its first column when
+  // none (or a column from another board) is selected.
+  useEffect(() => {
+    if (!open || newTaskProjectId === '') return;
+    if (currentProjectColumns.some(c => c.id === newTaskColumnId)) return;
+    const first = currentProjectColumns[0]?.id;
+    if (first) setNewTaskColumnId(first);
+  }, [open, newTaskProjectId, newTaskColumnId, currentProjectColumns]);
+
   const newSubtaskTotal = newTaskSubtasks.reduce((s, st) => s + st.durationMinutes, 0);
   const newSubtaskRemaining = newTaskDuration - newSubtaskTotal;
 
@@ -671,7 +694,7 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
 
   const createSharedTaskLabel = async (name: string, color: LabelColor): Promise<Label> => {
     const tag = await createTag({ name, color });
-    setSharedTags(prev => [...prev, tag]);
+    setSharedTags(prev => prev.some(t => t.id === tag.id) ? prev : [...prev, tag]);
     return sharedTagToLabel(tag);
   };
 
@@ -777,20 +800,30 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     // columns, otherwise project boards (which filter by both projectId and
     // column.projectId) will never show it.
     let targetColumnId = newTaskColumnId;
-    if (!targetColumnId && newTaskProjectId !== '') {
-      targetColumnId = availableColumns
-        .filter(col => col.projectId === Number(newTaskProjectId))
-        .sort((a, b) => a.order - b.order)[0]?.id
-        ?? '';
+    if (newTaskProjectId !== '') {
+      const pid = Number(newTaskProjectId);
+      // A project the user has never opened has no columns yet; the picker
+      // offers default ones (col-proj-<id>-*), so create them now. Before,
+      // the guard below rejected those ids and the Create button silently
+      // did nothing for such projects (and for every project in the Notes
+      // variant, whose columns come from the tasks board).
+      if (!availableColumns.some(c => c.projectId === pid) && ensureProjectColumns) {
+        const created = ensureProjectColumns(pid);
+        if (!created.some(c => c.id === targetColumnId)) targetColumnId = created[0]?.id ?? '';
+      }
+      // Stale/foreign column (e.g. a personal column id): fall back to the
+      // project's first column instead of dropping the item.
+      if (!currentProjectColumns.some(c => c.id === targetColumnId)) {
+        targetColumnId = currentProjectColumns[0]?.id ?? targetColumnId;
+      }
+    } else {
+      const personalCols = availableColumns
+        .filter(c => c.projectId == null)
+        .sort((a, b) => a.order - b.order);
+      if (!personalCols.some(c => c.id === targetColumnId)) targetColumnId = personalCols[0]?.id ?? '';
     }
     if (!targetColumnId) targetColumnId = availableColumns[0]?.id;
     if (!targetColumnId) return;
-    // Guard against mismatched column/project (e.g. stale defaultColumnId):
-    // if a project is set, the column must belong to that project.
-    if (newTaskProjectId !== '') {
-      const col = availableColumns.find(c => c.id === targetColumnId);
-      if (!col || col.projectId !== Number(newTaskProjectId)) return;
-    }
 
     if ((templateMode && onCreateTemplate) || (editTemplateMode && onUpdateTemplate)) {
       const payload = {
@@ -1072,20 +1105,21 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                     setNewTaskProjectId('');
                     setNewTaskColumnId('');
                   } else {
-                    const pid = Number(v);
-                    setNewTaskProjectId(pid);
-                    const cols = ensureProjectColumns ? ensureProjectColumns(pid) : [];
-                    const firstId = cols[0]?.id || `col-proj-${pid}-to-do`;
-                    setNewTaskColumnId(firstId);
+                    // Column is picked by the effect below once the project's
+                    // columns are known (no board mutation on mere selection).
+                    setNewTaskProjectId(Number(v));
+                    setNewTaskColumnId('');
                   }
                 }}>
-                  <SelectTrigger className="mt-1 w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm h-10">
+                  <SelectTrigger className="mt-1 w-full min-w-0 bg-muted/40 border border-border rounded-lg px-2.5 py-1.5 text-sm h-9 [&>span]:truncate">
                     <SelectValue placeholder="Select project" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent className="max-h-72">
                     <SelectItem value={personalBoardValue}>{personalBoardLabel}</SelectItem>
-                    {projects.map(project => (
-                      <SelectItem key={project.id} value={String(project.id)}>{project.name}</SelectItem>
+                    {selectableProjects.map(project => (
+                      <SelectItem key={project.id} value={String(project.id)}>
+                        <span className="block max-w-[16rem] truncate">{project.name}</span>
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -1094,7 +1128,7 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground mb-1 block">Column</label>
                   <Select value={newTaskColumnId} onValueChange={v => setNewTaskColumnId(v)}>
-                    <SelectTrigger className="mt-1 w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm h-10">
+                    <SelectTrigger className="mt-1 w-full min-w-0 bg-muted/40 border border-border rounded-lg px-2.5 py-1.5 text-sm h-9 [&>span]:truncate">
                       <SelectValue placeholder="Select column" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1115,20 +1149,20 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
             <div className="grid md:grid-cols-2 gap-4">
               <div>
                 <label className="text-xs font-semibold text-muted-foreground mb-1 block">Start Date</label>
-                <input
-                  type="date"
+                <CustomDatePicker
                   value={newTaskStartDate}
-                  onChange={e => setNewTaskStartDate(e.target.value)}
-                  className="mt-1 w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm"
+                  onChange={setNewTaskStartDate}
+                  placeholder="Start date…"
+                  className="mt-1 w-full"
                 />
               </div>
               <div>
                 <label className="text-xs font-semibold text-muted-foreground mb-1 block">Start Time</label>
-                <input
-                  type="time"
+                <CustomTimePicker
                   value={newTaskStartTime}
-                  onChange={e => setNewTaskStartTime(e.target.value)}
-                  className="mt-1 w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm"
+                  onChange={setNewTaskStartTime}
+                  placeholder="Start time…"
+                  className="mt-1 w-full"
                 />
               </div>
             </div>
@@ -1138,20 +1172,20 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
             <div className="grid md:grid-cols-2 gap-4">
               <div>
                 <label className="text-xs font-semibold text-muted-foreground mb-1 block">Due Date</label>
-                <input
-                  type="date"
+                <CustomDatePicker
                   value={newTaskDueDate}
-                  onChange={e => setNewTaskDueDate(e.target.value)}
-                  className="mt-1 w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm"
+                  onChange={setNewTaskDueDate}
+                  placeholder="Due date…"
+                  className="mt-1 w-full"
                 />
               </div>
               <div>
                 <label className="text-xs font-semibold text-muted-foreground mb-1 block">Due Time</label>
-                <input
-                  type="time"
+                <CustomTimePicker
                   value={newTaskDueTime}
-                  onChange={e => setNewTaskDueTime(e.target.value)}
-                  className="mt-1 w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm"
+                  onChange={setNewTaskDueTime}
+                  placeholder="Due time…"
+                  className="mt-1 w-full"
                 />
               </div>
             </div>
@@ -1208,10 +1242,17 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           setNewTaskLabels(prev => [...prev, tempLabel]);
           try {
             const newLabel = await createSharedTaskLabel(name, color);
-            setNewTaskLabels(prev => prev.map(label => label.id === tempLabel.id ? newLabel : label));
+            // Server returns the existing tag for a duplicate name — avoid a double chip.
+            setNewTaskLabels(prev => {
+              const replaced = prev.map(label => label.id === tempLabel.id ? newLabel : label);
+              return replaced.filter((label, idx) => replaced.findIndex(l => l.id === label.id) === idx);
+            });
           } catch (error) {
             setNewTaskLabels(prev => prev.filter(label => label.id !== tempLabel.id));
             console.error('Failed to create task tag:', error);
+            // Re-throw so TagsModal shows the reason (e.g. plan tag limit)
+            // instead of the tag silently vanishing.
+            throw error;
           }
         }}
         onDelete={tagId => deleteTagEverywhere(tagId)}
@@ -1681,7 +1722,7 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                           const picked = Array.from(e.dataTransfer.files || []);
                           const valid = picked.filter(f => {
                             if (f.size > maxFileSizeBytes) {
-                              alert(`"${f.name}" exceeds max file size of ${isPro ? '25MB' : '10MB'}.`);
+                              appToast(`"${f.name}" exceeds max file size of ${isPro ? '25MB' : '10MB'}.`);
                               return false;
                             }
                             return true;
@@ -1689,7 +1730,7 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                           if (valid.length > 0) {
                             setNewFiles(prev => {
                               const slots = Math.max(0, maxFileCount - prev.length);
-                              if (slots < valid.length) alert(`Limit of ${maxFileCount} files reached.`);
+                              if (slots < valid.length) appToast(`Limit of ${maxFileCount} files reached.`);
                               return [...prev, ...valid.slice(0, slots)];
                             });
                           }
@@ -1723,7 +1764,7 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                               await Promise.resolve();
                               const valid = incoming.filter(f => {
                                 if (f.size > maxFileSizeBytes) {
-                                  alert(`"${f.name}" exceeds max file size of ${isPro ? '25MB' : '10MB'}.`);
+                                  appToast(`"${f.name}" exceeds max file size of ${isPro ? '25MB' : '10MB'}.`);
                                   return false;
                                 }
                                 return true;
@@ -1731,7 +1772,7 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                               setNewFiles(prev => {
                                 const slots = Math.max(0, maxFileCount - prev.length);
                                 if (slots < valid.length) {
-                                  alert(`Limit of ${maxFileCount} files reached.`);
+                                  appToast(`Limit of ${maxFileCount} files reached.`);
                                 }
                                 return [...prev, ...valid.slice(0, slots)];
                               });
@@ -1792,12 +1833,12 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                           const picked = Array.from(e.dataTransfer.files || []).filter(f => f.type.startsWith('image/') || /\.(heic|heif|png|jpe?g|gif|webp)$/i.test(f.name));
                           if (picked.length === 0) return;
                           const slots = Math.max(0, maxImageCount - newTaskImages.length);
-                          if (picked.length > slots) alert(`Limit of ${maxImageCount} images reached.`);
+                          if (picked.length > slots) appToast(`Limit of ${maxImageCount} images reached.`);
                           setUploadingImages(true);
                           try {
                             const newImgs = await convertDraftImagesBatch(picked.slice(0, slots), {
                               maxFileSizeBytes,
-                              onOversize: (file) => alert(`"${file.name}" exceeds max image size of ${isPro ? '25MB' : '10MB'}.`),
+                              onOversize: (file) => appToast(`"${file.name}" exceeds max image size of ${isPro ? '25MB' : '10MB'}.`),
                             });
                             if (newImgs.length > 0) setNewTaskImages(prev => [...prev, ...newImgs]);
                           } finally {
@@ -1830,17 +1871,17 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                             e.currentTarget.value = '';
                             const slots = Math.max(0, maxImageCount - newTaskImages.length);
                             if (slots <= 0) {
-                              alert(`Limit of ${maxImageCount} images reached.`);
+                              appToast(`Limit of ${maxImageCount} images reached.`);
                               return;
                             }
                             if (picked.length > slots) {
-                              alert(`Limit of ${maxImageCount} images reached.`);
+                              appToast(`Limit of ${maxImageCount} images reached.`);
                             }
                             setUploadingImages(true);
                             try {
                               const newImgs = await convertDraftImagesBatch(picked.slice(0, slots), {
                                 maxFileSizeBytes,
-                                onOversize: (file) => alert(`"${file.name}" exceeds max image size of ${isPro ? '25MB' : '10MB'}.`),
+                                onOversize: (file) => appToast(`"${file.name}" exceeds max image size of ${isPro ? '25MB' : '10MB'}.`),
                               });
                               if (newImgs.length > 0) {
                                 setNewTaskImages(prev => [...prev, ...newImgs]);

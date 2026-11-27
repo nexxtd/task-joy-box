@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { confirmDialog } from '@/components/shared/confirmDialog';
 import {
   X,
   Crown,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import { OrgAdminSettings, OrgGroupItem, OrgMemberItem } from './orgTypes';
+import { CustomSelect } from '@/components/shared/CustomPickers';
 
 interface MemberNoteItem {
   id: number;
@@ -281,7 +283,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   };
 
   const handleKick = async () => {
-    if (!confirm(`Kick ${member.name} from this organization? Their organization plan access will end immediately.`)) {
+    if (!(await confirmDialog(`Kick ${member.name} from this organization? Their organization plan access will end immediately.`))) {
       return;
     }
     setActionBusy(true);
@@ -502,32 +504,33 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
               {canMoveMembers && manageableGroups.length > 0 && (
                 <div className="pt-2 border-t border-border/60 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center">
-                  <select
-                    value={moveGroupId}
-                    onChange={e => {
-                      const val = e.target.value ? parseInt(e.target.value, 10) : '';
-                      setMoveGroupId(val);
+                  <CustomSelect
+                    ariaLabel="Move or assign to group"
+                    size="sm"
+                    value={moveGroupId === '' ? '' : String(moveGroupId)}
+                    onChange={val => {
+                      setMoveGroupId(val ? parseInt(val, 10) : '');
                       setMoveSubGroupId('');
                     }}
-                    className="px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground outline-none cursor-pointer"
-                  >
-                    <option value="">Move / assign to group…</option>
-                    {manageableGroups.map(g => (
-                      <option key={g.id} value={g.id}>{g.name}</option>
-                    ))}
-                  </select>
+                    placeholder="Move / assign to group…"
+                    options={[
+                      { value: '', label: 'Move / assign to group…' },
+                      ...manageableGroups.map(g => ({ value: String(g.id), label: g.name })),
+                    ]}
+                  />
 
-                  <select
-                    value={moveSubGroupId}
+                  <CustomSelect
+                    ariaLabel="Sub-group"
+                    size="sm"
                     disabled={!moveGroupId}
-                    onChange={e => setMoveSubGroupId(e.target.value ? parseInt(e.target.value, 10) : '')}
-                    className="px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground outline-none cursor-pointer disabled:opacity-50"
-                  >
-                    <option value="">Direct in group (no sub-group)</option>
-                    {availableSubGroupsForMove.map(sg => (
-                      <option key={sg.id} value={sg.id}>{sg.name}</option>
-                    ))}
-                  </select>
+                    value={moveSubGroupId === '' ? '' : String(moveSubGroupId)}
+                    onChange={val => setMoveSubGroupId(val ? parseInt(val, 10) : '')}
+                    placeholder="Direct in group (no sub-group)"
+                    options={[
+                      { value: '', label: 'Direct in group (no sub-group)' },
+                      ...availableSubGroupsForMove.map(sg => ({ value: String(sg.id), label: sg.name })),
+                    ]}
+                  />
 
                   <button
                     type="button"

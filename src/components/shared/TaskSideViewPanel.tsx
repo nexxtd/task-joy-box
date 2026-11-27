@@ -23,6 +23,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { CustomSelect } from '@/components/shared/CustomPickers';
 import { dateLocale } from '@/i18n/format';
 import { Priority, Task, TaskActivity, TaskComment, TaskTemplate } from '@/types/board';
 import { toast } from '@/hooks/use-toast';
@@ -40,6 +41,7 @@ import {
 import CopyShareCode from '@/components/CopyShareCode';
 import { getTaskAssignees } from '@/components/shared/AssignedBadge';
 import { fetchProjectMembersCached, readCachedProjects } from '@/lib/projectsCache';
+import { readSideViewSections, writeSideViewSections, type SideViewSectionState } from '@/lib/taskSectionState';
 
 export interface ProjectMemberCandidate {
   id: number;
@@ -74,7 +76,9 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [templatesCollapsed, setTemplatesCollapsed] = useState(false);
+  // Section open/closed state is remembered per user + surface: a section the
+  // user closed stays closed (across tasks, reloads) until they reopen it.
+  const [templatesCollapsed, setTemplatesCollapsedRaw] = useState(() => readSideViewSections(user?.id, kind).templates ?? false);
   const [templateTab, setTemplateTab] = useState<'apply' | 'save'>('apply');
   const [myTemplates, setMyTemplates] = useState<TaskTemplate[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
@@ -89,14 +93,39 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
   const [savedShareCode, setSavedShareCode] = useState<string | null>(null);
 
   // Comments & Activity state
-  const [activityCollapsed, setActivityCollapsed] = useState(false);
-  const [commentsCollapsed, setCommentsCollapsed] = useState(false);
+  const [activityCollapsed, setActivityCollapsedRaw] = useState(() => readSideViewSections(user?.id, kind).activity ?? false);
+  const [commentsCollapsed, setCommentsCollapsedRaw] = useState(() => readSideViewSections(user?.id, kind).comments ?? false);
   const [newCommentText, setNewCommentText] = useState('');
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentText, setEditingCommentText] = useState('');
 
   // Project Member Assignment state (strictly visible when inside a project)
-  const [assignCollapsed, setAssignCollapsed] = useState(false);
+  const [assignCollapsed, setAssignCollapsedRaw] = useState(() => readSideViewSections(user?.id, kind).assign ?? false);
+
+  // Re-sync from storage when the signed-in user (or surface) changes. This
+  // only ever applies what the user stored; it never force-opens a section.
+  useEffect(() => {
+    const stored = readSideViewSections(user?.id, kind);
+    setTemplatesCollapsedRaw(stored.templates ?? false);
+    setActivityCollapsedRaw(stored.activity ?? false);
+    setCommentsCollapsedRaw(stored.comments ?? false);
+    setAssignCollapsedRaw(stored.assign ?? false);
+  }, [user?.id, kind]);
+
+  const persistSection = (
+    key: keyof SideViewSectionState,
+    setter: React.Dispatch<React.SetStateAction<boolean>>,
+  ) => (next: boolean | ((prev: boolean) => boolean)) => {
+    setter(prev => {
+      const value = typeof next === 'function' ? next(prev) : next;
+      writeSideViewSections(user?.id, kind, { [key]: value });
+      return value;
+    });
+  };
+  const setTemplatesCollapsed = persistSection('templates', setTemplatesCollapsedRaw);
+  const setActivityCollapsed = persistSection('activity', setActivityCollapsedRaw);
+  const setCommentsCollapsed = persistSection('comments', setCommentsCollapsedRaw);
+  const setAssignCollapsed = persistSection('assign', setAssignCollapsedRaw);
   const [projectMembers, setProjectMembers] = useState<ProjectMemberCandidate[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
 
@@ -164,6 +193,8 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
   const assignedIdSet = useMemo(() => new Set(assignedMembers.map(a => a.id)), [assignedMembers]);
 
   if (!open) return null;
+
+  const isDone = Boolean(task.completed || task.status === 'completed');
 
   const isCommentOwner = (comment: TaskComment): boolean => {
     if (user?.id == null) return false;
@@ -410,30 +441,38 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => onUpdateTask(task.id, { completed: !task.completed })}
+              onClick={() => {
+                // Keep completed / status / completedAt consistent: pages treat
+                // status === 'completed' as done, so toggling only `completed`
+                // could never un-complete such an item.
+                if (isDone) onUpdateTask(task.id, { completed: false, completedAt: undefined, status: 'to_do' });
+                else onUpdateTask(task.id, { completed: true, completedAt: new Date().toISOString(), status: 'completed' });
+              }}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${
-                task.completed
+                isDone
                   ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                   : 'border-border bg-card text-muted-foreground hover:text-foreground'
               }`}
             >
               <CheckCircle2 className="w-3 h-3" />
-              {task.completed ? 'Completed' : 'Mark Complete'}
+              {isDone ? 'Completed' : 'Mark Complete'}
             </button>
           </div>
           <div className="flex items-center justify-between gap-2 pt-1">
             <span className="text-xs font-medium text-muted-foreground">Priority</span>
-            <select
+            <CustomSelect
+              ariaLabel="Priority"
+              size="sm"
               value={task.priority}
-              onChange={e => onUpdateTask(task.id, { priority: e.target.value as Priority })}
-              className="text-xs font-semibold bg-background border border-border rounded-lg px-2.5 py-1 text-foreground outline-none focus:border-primary"
-            >
-              <option value="none">None</option>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="urgent">Urgent</option>
-            </select>
+              onChange={v => onUpdateTask(task.id, { priority: v as Priority })}
+              options={[
+                { value: 'none', label: 'None' },
+                { value: 'low', label: 'Low' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'high', label: 'High' },
+                { value: 'urgent', label: 'Urgent' },
+              ]}
+            />
           </div>
         </div>
 

@@ -10,7 +10,7 @@ import { useAnchoredPopup } from '@/hooks/useAnchoredPopup';
 import { useAuth } from '@/context/AuthContext';
 import { TaskDropdownExpanded } from '@/pages/Tasks';
 import { AssignedBadge } from '@/components/shared/AssignedBadge';
-import { startPlannerItemDrag, endPlannerItemDrag } from '@/lib/plannerDrag';
+import { startPlannerItemDrag, endPlannerItemDrag, beginPointerPlannerDrag, finishPointerPlannerDrag } from '@/lib/plannerDrag';
 import { NoteDropdownExpanded } from '@/components/notes/NoteDropdownExpanded';
 import { createTag, deleteTag, fetchTags, updateTag, type SharedTag } from '@/services/tagService';
 import TagsModal from '@/components/shared/TagsModal';
@@ -18,6 +18,8 @@ import { CompletedTaskRow } from '@/components/shared/CompletedTasks';
 import CenteredDragClone from '@/components/CenteredDragClone';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { useNotesContext } from '@/context/NotesContext';
+import { QuickEditDateTime, QuickEditDuration, QuickEditPriorityBadge } from '@/components/shared/QuickEditControls';
+import { PlannerQuickFilterBar, matchesPlannerQuickFilter, type TableQuickFilter } from '@/components/shared/PlannerTableView';
 
 interface ListViewProps {
   onTaskClick: (task: Task) => void;
@@ -98,58 +100,8 @@ const sharedTagToLabel = (tag: SharedTag): Label => ({
     || 'blue',
 });
 
-const PriorityBadge: React.FC<{
-  task: Task;
-  onUpdate: (priority: Priority) => void;
-  isOpen: boolean;
-  onToggle: () => void;
-}> = ({ task, onUpdate, isOpen, onToggle }) => {
-  const ref = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const handler = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onToggle(); };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [isOpen, onToggle]);
-  const pc = PRIORITY_COLORS[task.priority];
-  return (
-    <div className="relative flex-shrink-0 flex items-center" ref={ref}>
-      {task.priority !== 'none' ? (
-        <button
-          onClick={e => { e.stopPropagation(); onToggle(); }}
-          style={{ backgroundColor: pc?.bg }}
-          className="text-[10px] px-2 py-0.5 rounded-full font-medium flex-shrink-0 text-white inline-flex items-center"
-        >
-          {pc?.label}
-        </button>
-      ) : isOpen ? (
-        <button
-          onClick={e => { e.stopPropagation(); onToggle(); }}
-          className="text-[10px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 border border-border text-muted-foreground"
-        >
-          Priority
-        </button>
-      ) : null}
-      {isOpen && (
-        <div className="absolute top-full left-0 mt-1 z-50 w-36 bg-card border border-border rounded-xl shadow-xl p-1.5 space-y-0.5">
-          {(['urgent', 'high', 'medium', 'low', 'none'] as const).map(p => {
-            const c = PRIORITY_COLORS[p];
-            return (
-              <button
-                key={p}
-                onClick={e => { e.stopPropagation(); onUpdate(p); }}
-                className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-xs rounded-lg transition-all ${task.priority === p ? 'bg-primary/10 font-bold' : 'hover:bg-muted'}`}
-              >
-                <span className="inline-block w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: c.bg }} />
-                {c.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-};
+// Shared quick-edit priority pill + menu: identical on every row/card/table.
+const PriorityBadge = QuickEditPriorityBadge;
 
 const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId, notes = [], onAddTask, canEdit = true }) => {
   const { board, updateTask, moveTask, updateColumn, deleteTask, toggleChecklistItem, addChecklistItem, deleteChecklistItem } = useBoardContext();
@@ -189,6 +141,9 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
   ];
 
   const [isDragging, setIsDragging] = useState(false);
+  // Same quick filter bar as the Tasks/Notes pages (no column/field picker in list view).
+  const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
+  const passesQuickFilter = (t: Task) => matchesPlannerQuickFilter(t, quickFilter, isTaskCompleted(t));
   const [preDragExpanded, setPreDragExpanded] = useState<string[] | null>(null);
   const preDragExpandedRef = useRef<string[] | null>(null);
 
@@ -379,8 +334,33 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
     }
     setIsDragging(true);
   };
-  const handleDragStart = () => {
+  const handleDragStart = (start?: any) => {
     collapseForDrag();
+    if (start?.draggableId) {
+      const taskItem = board.tasks.find(t => t.id === start.draggableId);
+      if (taskItem) {
+        beginPointerPlannerDrag({
+          type: 'task',
+          id: taskItem.id,
+          title: taskItem.title,
+          column: board.columns.find(c => c.id === taskItem.columnId)?.title,
+          projectId: taskItem.projectId ?? projectId ?? null,
+          projectName: taskItem.projectName,
+        });
+      } else {
+        const noteItem = notesCtx.board.tasks.find(n => n.id === start.draggableId) ?? (notes || []).find(n => n.id === start.draggableId);
+        if (noteItem) {
+          beginPointerPlannerDrag({
+            type: 'note',
+            id: noteItem.id,
+            title: noteItem.title || 'Untitled note',
+            column: board.columns.find(c => c.id === (noteItem as any).columnId)?.title,
+            projectId: noteItem.projectId ?? projectId ?? null,
+            projectName: noteItem.projectName,
+          });
+        }
+      }
+    }
   };
   const handleBeforeCapture = () => {
     flushSync(() => collapseForDrag());
@@ -393,6 +373,7 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
     }
     preDragExpandedRef.current = null;
     setPreDragExpanded(null);
+    if (finishPointerPlannerDrag()) return;
     if (!result.destination) return;
     const draggedId = result.draggableId;
     const srcId = result.source.droppableId;
@@ -700,61 +681,32 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
             </button>
           </div>
         </div>
-        {quickEditTaskId === task.id && (
-          <div onClick={e => e.stopPropagation()} className="border-t border-border px-4 py-3 bg-muted/20 rounded-b-xl">
-            <div className="flex flex-wrap items-center gap-2">
-              {quickEditField === 'duration' && (
-                <div className="flex items-center gap-2">
-                  <input type="number" min={0} value={quickEditDuration} onChange={e => setQuickEditDuration(Math.max(0, Number(e.target.value) || 0))} onBlur={() => applyQuickEdit(task)} className="w-24 rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-                  <span className="text-xs text-muted-foreground">minutes</span>
-                </div>
-              )}
-              <button onClick={() => applyQuickEdit(task)} className="ml-auto rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Save</button>
-              <button onClick={closeQuickEdit} className="rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">Cancel</button>
-            </div>
-          </div>
+        {quickEditTaskId === task.id && quickEditField === 'duration' && (
+          <QuickEditDuration
+            value={quickEditDuration}
+            onChange={setQuickEditDuration}
+            onApply={(overrideMin) => {
+              const finalMin = overrideMin !== undefined ? overrideMin : quickEditDuration;
+              updateTask(task.id, { duration: Math.max(0, finalMin) });
+              closeQuickEdit();
+            }}
+            onCancel={closeQuickEdit}
+          />
         )}
         {dateEditTaskId === task.id && dateEditField && (
-          <div onClick={e => e.stopPropagation()} className="border-t border-border px-4 py-3 bg-muted/20 rounded-b-xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[200px]">
-                <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                <input
-                  type="date"
-                  value={dateEditField === 'start' ? (task.startDate || '') : (task.dueDate || '')}
-                  onChange={e => {
-                    const val = e.target.value || undefined;
-                    updateTask(task.id, dateEditField === 'start' ? { startDate: val } : { dueDate: val });
-                  }}
-                  className="w-full bg-background border border-border rounded-lg pl-8 pr-3 py-2 text-sm [color-scheme:var(--color-scheme)]"
-                />
-              </div>
-              <div className="relative w-[140px]">
-                <Clock3 className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                <input
-                  type="time"
-                  value={dateEditField === 'start' ? (task.startTime || '') : (task.dueTime || '')}
-                  onChange={e => {
-                    const val = e.target.value || undefined;
-                    updateTask(task.id, dateEditField === 'start' ? { startTime: val } : { dueTime: val });
-                  }}
-                  className="w-full bg-background border border-border rounded-lg pl-8 pr-3 py-2 text-sm [color-scheme:var(--color-scheme)]"
-                />
-              </div>
-              {((dateEditField === 'start' && task.startDate) || (dateEditField === 'due' && task.dueDate)) && (
-                <button
-                  onClick={() => {
-                    updateTask(task.id, dateEditField === 'start' ? { startDate: undefined, startTime: undefined } : { dueDate: undefined, dueTime: undefined });
-                    setDateEditTaskId(null);
-                    setDateEditField(null);
-                  }}
-                  className="text-xs text-destructive hover:bg-destructive/10 px-3 py-2 rounded-lg"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
+          <QuickEditDateTime
+            label={dateEditField === 'start' ? 'Start Date & Time' : 'Due Date & Time'}
+            dateValue={dateEditField === 'start' ? (task.startDate || '') : (task.dueDate || '')}
+            timeValue={dateEditField === 'start' ? (task.startTime || '') : (task.dueTime || '')}
+            onDateChange={val => updateTask(task.id, dateEditField === 'start' ? { startDate: val } : { dueDate: val })}
+            onTimeChange={val => updateTask(task.id, dateEditField === 'start' ? { startTime: val } : { dueTime: val })}
+            onClear={() => {
+              updateTask(task.id, dateEditField === 'start' ? { startDate: undefined, startTime: undefined } : { dueDate: undefined, dueTime: undefined });
+              setDateEditTaskId(null);
+              setDateEditField(null);
+            }}
+            onDone={() => { setDateEditTaskId(null); setDateEditField(null); }}
+          />
         )}
         {isExpanded && !isDragging && (
           <div onClick={e => e.stopPropagation()} className="border-t border-border px-4 py-3 space-y-4 bg-muted/10 rounded-b-xl">
@@ -917,23 +869,26 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
     <>
     <div className="flex-1 overflow-y-auto p-6 relative">
       <div className="max-w-4xl mx-auto space-y-2 pb-24">
+        <div className="flex items-center gap-2 pb-2 min-w-0">
+          <PlannerQuickFilterBar value={quickFilter} onChange={setQuickFilter} />
+        </div>
         <DragDropContext onBeforeCapture={handleBeforeCapture} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
           {sortedColumns.map(column => {
             const isColumnCollapsed = collapsedColumns.includes(column.id);
             const tasks = board.tasks
-              .filter(t => t.columnId === column.id && (projectId === undefined ? true : t.projectId === projectId))
+              .filter(t => t.columnId === column.id && (projectId === undefined ? true : t.projectId === projectId) && passesQuickFilter(t))
               .sort((a, b) => a.order - b.order);
             const columnActive = tasks.filter(t => !t.completed);
             const columnCompleted = tasks.filter(t => t.completed);
             const colNotes = (projectId === undefined
               ? notesCtx.board.tasks
               : notesCtx.board.tasks.filter(t => t.projectId === projectId)
-            ).filter(t => (t as any).columnId === column.id && !isTaskCompleted(t as Task))
+            ).filter(t => (t as any).columnId === column.id && !isTaskCompleted(t as Task) && passesQuickFilter(t as Task))
               .sort((a, b) => (a.order || 0) - (b.order || 0));
             const colNotesCompleted = (projectId === undefined
               ? notesCtx.board.tasks
               : notesCtx.board.tasks.filter(t => t.projectId === projectId)
-            ).filter(t => (t as any).columnId === column.id && isTaskCompleted(t as Task))
+            ).filter(t => (t as any).columnId === column.id && isTaskCompleted(t as Task) && passesQuickFilter(t as Task))
               .sort((a, b) => (a.order || 0) - (b.order || 0));
             const combinedActive: Array<{ kind: 'task' | 'note'; item: Task }> = [
               ...columnActive.map(t => ({ kind: 'task' as const, item: t })),
@@ -942,8 +897,8 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
             const isCompletedCollapsed = collapsedCompletedCols.includes(column.id);
 
             return (
-              <div key={column.id} className="mb-3 pl-4">
-                <div className="column-header-row flex items-center gap-1 w-full px-1 py-1.5 mb-1 group">
+              <div key={column.id} className={`${isColumnCollapsed && !isDragging ? 'mb-1' : 'mb-3'} pl-4`}>
+                <div className={`column-header-row flex items-center gap-1 w-full px-1 py-1.5 ${isColumnCollapsed && !isDragging ? 'mb-0' : 'mb-1'} group min-w-0`}>
                   <button
                     onClick={() => toggleColumnCollapse(column.id)}
                     className="flex items-center gap-1.5 px-1.5 py-1 rounded-lg hover:bg-muted/30 transition-all"
@@ -1007,14 +962,16 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
                             isColumnCollapsed
                               ? (isDragging ? 'min-h-[40px]' : 'min-h-0')
                               : combinedActive.length === 0
-                                ? 'min-h-[48px] py-1'
+                                // Completed-only column: drop the empty active gap so
+                                // the Completed section moves straight up (idle only).
+                                ? (!isDragging && (columnCompleted.length > 0 || colNotesCompleted.length > 0) ? 'min-h-0' : 'min-h-[48px] py-1')
                                 : 'min-h-[48px]'
                           } ${snapshot.isDraggingOver ? 'bg-primary/5 ring-1 ring-primary/25' : ''}`}
                         >
                           {hasActiveVisible && (
                             <div className="space-y-1.5">
                               {combinedActive.map((entry, taskIndex) => (
-                                <Draggable key={entry.item.id} draggableId={entry.item.id} index={taskIndex}>
+                                <Draggable key={entry.item.id} draggableId={entry.item.id} index={taskIndex} isDragDisabled={quickFilter !== 'all'}>
                                   {(taskProvided, taskSnapshot) => (
                                     <div ref={taskProvided.innerRef} {...taskProvided.draggableProps}>
                                       {entry.kind === 'task'
@@ -1027,8 +984,13 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
                             </div>
                           )}
                           {isColumnCollapsed && isDragging && (
-                            <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-center text-[11px] font-semibold text-primary/70">
+                            <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-center text-[11px] font-semibold text-primary/70 truncate">
                               Drop here to move into {column.title}
+                            </div>
+                          )}
+                          {!isColumnCollapsed && combinedActive.length === 0 && isDragging && (
+                            <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-center text-[11px] font-semibold text-primary/70 truncate">
+                              Drop here to keep uncompleted
                             </div>
                           )}
                           {dropProvided.placeholder}
@@ -1059,7 +1021,7 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
                               {!isCompletedCollapsed && (
                                 <div className="border-t border-border/60 px-2 py-2 space-y-1.5">
                                   {columnCompleted.map((task, compIndex) => (
-                                    <Draggable key={task.id} draggableId={task.id} index={compIndex}>
+                                    <Draggable key={task.id} draggableId={task.id} index={compIndex} isDragDisabled={quickFilter !== 'all'}>
                                       {(compProvided) => (
                                         <div
                                           ref={compProvided.innerRef}

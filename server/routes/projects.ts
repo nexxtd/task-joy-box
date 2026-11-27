@@ -50,6 +50,28 @@ function sanitizeChatFilename(name: string): string {
   return String(name || 'file').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
 }
 
+const handleChatUpload = (req: any, res: Response, next: any) => {
+  const contentType = String(req.headers['content-type'] || '');
+  if (!contentType.includes('multipart/form-data')) return next();
+  uploadChatFile.single('file')(req, res, (err: any) => {
+    if (err) {
+      return res.status(400).json({ error: err.message || 'Invalid file upload' });
+    }
+    next();
+  });
+};
+
+async function hasProjectChatAccess(projectId: number, userId: number): Promise<boolean> {
+  if (!Number.isFinite(projectId) || projectId <= 0) return false;
+  const membership = await db
+    .select()
+    .from(projectMembers)
+    .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)));
+  if (membership.length > 0) return true;
+  const [project] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+  return Boolean(project && project.ownerId === userId);
+}
+
 const INLINE_MIME_PREFIXES = ['image/', 'application/pdf', 'text/'];
 
 const PLAN_LIMITS: Record<'free' | 'premium' | 'pro', number> = {
@@ -369,7 +391,69 @@ router.delete('/:projectId', requireAuth, async (req: AuthRequest, res: Response
       return res.status(403).json({ error: 'Only the owner can delete this project' });
     }
 
-    await db.delete(projects).where(eq(projects.id, projectId));
+    // Several tables reference projects.id WITHOUT ON DELETE CASCADE (members,
+    // member notes, milestones, notes/goals/habits.project_id …), and the live
+    // DB's constraints depend on which migration/init path created it, so a bare
+    // DELETE failed with an FK violation. Discover every FK pointing at
+    // projects(id) and clear it inside one transaction: optional links are
+    // nulled (the user's notes/goals/habits survive), required ones deleted.
+    // ?items=delete also removes the project's notes; the default ("move")
+    // keeps them as personal notes (project_id nulled below). Tasks live in
+    // each user's board snapshot and are moved/deleted by the client.
+    const deleteItems = String(req.query.items || '') === 'delete';
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // pg_catalog, not information_schema: constraint_column_usage only lists
+      // tables owned by the current role, which made the FK list come back
+      // empty (and the DELETE fail) on hosted databases.
+      const fkResult = await client.query(
+        `SELECT n.nspname AS table_schema, c.relname AS table_name, a.attname AS column_name,
+                CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END AS is_nullable
+           FROM pg_constraint con
+           JOIN pg_class c ON c.oid = con.conrelid
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = ANY(con.conkey)
+          WHERE con.contype = 'f'
+            AND con.confrelid = 'projects'::regclass
+            AND con.conrelid <> 'projects'::regclass`,
+      );
+      if (deleteItems) {
+        const notesTable = await client.query(`SELECT to_regclass('notes') AS t`);
+        if (notesTable.rows[0]?.t) {
+          // Savepoint: if another table still references these notes, keep
+          // them (unlinked below) rather than failing the whole delete.
+          await client.query('SAVEPOINT del_notes');
+          try {
+            await client.query('DELETE FROM notes WHERE project_id = $1', [projectId]);
+            await client.query('RELEASE SAVEPOINT del_notes');
+          } catch (notesErr) {
+            console.warn('Delete project: could not delete notes, unlinking instead:', notesErr);
+            await client.query('ROLLBACK TO SAVEPOINT del_notes');
+          }
+        }
+      }
+      const qi = (s: string) => '"' + String(s).replace(/"/g, '""') + '"';
+      const seen = new Set<string>();
+      for (const row of fkResult.rows as Array<{ table_schema: string; table_name: string; column_name: string; is_nullable: string }>) {
+        const key = `${row.table_schema}.${row.table_name}.${row.column_name}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const target = `${qi(row.table_schema)}.${qi(row.table_name)}`;
+        if (row.is_nullable === 'YES') {
+          await client.query(`UPDATE ${target} SET ${qi(row.column_name)} = NULL WHERE ${qi(row.column_name)} = $1`, [projectId]);
+        } else {
+          await client.query(`DELETE FROM ${target} WHERE ${qi(row.column_name)} = $1`, [projectId]);
+        }
+      }
+      await client.query('DELETE FROM projects WHERE id = $1', [projectId]);
+      await client.query('COMMIT');
+    } catch (txError) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw txError;
+    } finally {
+      client.release();
+    }
     res.json({ ok: true });
   } catch (error) {
     console.error('Delete project error:', error);
@@ -1042,11 +1126,9 @@ router.delete('/:projectId/members/:memberId/notes/:noteId', requireAuth, async 
 router.get('/:projectId/chat', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const projectId = parseInt(req.params.projectId, 10);
-    const membership = await db
-      .select()
-      .from(projectMembers)
-      .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, req.userId!)));
-    if (membership.length === 0) return res.status(403).json({ error: 'Access denied' });
+    if (!(await hasProjectChatAccess(projectId, req.userId!))) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
 
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
     const tier = project?.ownerId ? (await resolveEffectiveUserPlan(project.ownerId)).tier : 'free';
@@ -1089,11 +1171,9 @@ router.get('/:projectId/chat/message/:messageId/attachment', requireAuth, async 
   try {
     const projectId = parseInt(req.params.projectId, 10);
     const messageId = parseInt(req.params.messageId, 10);
-    const membership = await db
-      .select()
-      .from(projectMembers)
-      .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, req.userId!)));
-    if (membership.length === 0) return res.status(403).json({ error: 'Access denied' });
+    if (!(await hasProjectChatAccess(projectId, req.userId!))) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
 
     const result = await pool.query(
       `SELECT attachment_name, attachment_type, attachment_data
@@ -1118,14 +1198,12 @@ router.get('/:projectId/chat/message/:messageId/attachment', requireAuth, async 
 });
 
 // Project chat - send a message (multipart so a file/image can ride along)
-router.post('/:projectId/chat', requireAuth, uploadChatFile.single('file'), async (req: any, res: Response) => {
+router.post('/:projectId/chat', requireAuth, handleChatUpload, async (req: any, res: Response) => {
   try {
     const projectId = parseInt(req.params.projectId, 10);
-    const membership = await db
-      .select()
-      .from(projectMembers)
-      .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, req.userId!)));
-    if (membership.length === 0) return res.status(403).json({ error: 'Access denied' });
+    if (!(await hasProjectChatAccess(projectId, req.userId!))) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
 
     const text = String(req.body?.message ?? '').trim();
     const file = req.file as Express.Multer.File | undefined;

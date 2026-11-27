@@ -512,6 +512,7 @@ export const userSettings = pgTable('user_settings', {
   energyAfternoon: text('energy_afternoon').default('high'),
   energyEvening: text('energy_evening').default('low'),
   energyTrackerEnabled: boolean('energy_tracker_enabled').default(true),
+  reduceMotion: boolean('reduce_motion').default(false),
   createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
 });
@@ -596,6 +597,9 @@ export const coupons = pgTable('coupons', {
   active: boolean('active').default(true).notNull(),
   sortOrder: integer('sort_order').default(0).notNull(),
   groupId: integer('group_id').references(() => couponGroups.id),
+  duration: text('duration').default('once'),
+  durationMonths: integer('duration_months'),
+  allowedPlans: text('allowed_plans'),
   createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
 });
 
@@ -603,6 +607,7 @@ export const couponRedemptions = pgTable('coupon_redemptions', {
   id: serial('id').primaryKey(),
   couponId: integer('coupon_id').references(() => coupons.id).notNull(),
   userId: integer('user_id').references(() => users.id).notNull(),
+  deviceId: text('device_id'),
   createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
 });
 
@@ -638,6 +643,8 @@ export const pendingPayments = pgTable('pending_payments', {
   orgId: integer('org_id'),
   couponId: integer('coupon_id'),
   amountCents: integer('amount_cents').notNull(),
+  currency: text('currency'),
+  meta: text('meta'),
   status: text('status').default('pending').notNull(),
   createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
 });
@@ -697,6 +704,16 @@ export const dashboardWidgetUsage = pgTable('dashboard_widget_usage', {
   userId: integer('user_id').references(() => users.id).notNull(),
   widgetType: text('widget_type').notNull(),
   count: integer('count').default(0).notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+/** Saved widget grid layouts (Dashboard, Insights, ...) so they follow the user across devices. */
+export const userWidgetLayouts = pgTable('user_widget_layouts', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  layoutKey: text('layout_key').notNull(),
+  layoutJson: text('layout_json').notNull(),
+  customized: boolean('customized').default(false).notNull(),
   updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
 });
 
@@ -910,4 +927,225 @@ export const emailBroadcasts = pgTable('email_broadcasts', {
   failedCount: integer('failed_count').default(0).notNull(),
   createdBy: integer('created_by').references(() => users.id),
   createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+
+// ── Pricing / billing (personal plans) ────────────────────────────────────────
+// One row per user: the personal plan they're on, its billing period, the price
+// they pay (in the currency they paid in) and any code discount that carries on.
+export const billingSubscriptions = pgTable('billing_subscriptions', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull().unique(),
+  tier: text('tier').default('free').notNull(),
+  period: text('period').default('monthly').notNull(),
+  currency: text('currency').default('USD').notNull(),
+  priceMinor: integer('price_minor').default(0).notNull(),
+  status: text('status').default('active').notNull(),
+  currentPeriodStart: text('current_period_start'),
+  currentPeriodEnd: text('current_period_end'),
+  cancelAtPeriodEnd: boolean('cancel_at_period_end').default(false).notNull(),
+  pendingTier: text('pending_tier'),
+  pendingPeriod: text('pending_period'),
+  discountKind: text('discount_kind'),
+  discountLabel: text('discount_label'),
+  discountPct: integer('discount_pct'),
+  discountAmountUsd: text('discount_amount_usd'),
+  discountCouponId: integer('discount_coupon_id'),
+  discountMonthsLeft: integer('discount_months_left'),
+  discountForever: boolean('discount_forever').default(false).notNull(),
+  firstPurchaseAt: text('first_purchase_at'),
+  updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+// Receipts / payment history shown in Settings > Billing.
+export const billingReceipts = pgTable('billing_receipts', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  number: text('number').notNull().unique(),
+  description: text('description').notNull(),
+  tier: text('tier').notNull(),
+  period: text('period').notNull(),
+  currency: text('currency').default('USD').notNull(),
+  subtotalMinor: integer('subtotal_minor').default(0).notNull(),
+  discountMinor: integer('discount_minor').default(0).notNull(),
+  creditMinor: integer('credit_minor').default(0).notNull(),
+  amountMinor: integer('amount_minor').default(0).notNull(),
+  codeLabel: text('code_label'),
+  provider: text('provider').default('paypal').notNull(),
+  providerTransactionId: text('provider_transaction_id'),
+  status: text('status').default('paid').notNull(),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+// Exchange rates (units per 1 USD), refreshed monthly or by an admin.
+// overrides: JSON {"premium:monthly": 4.99, ...} — manual converted prices.
+export const fxRates = pgTable('fx_rates', {
+  currency: text('currency').primaryKey(),
+  rate: text('rate').notNull(),
+  enabled: boolean('enabled').default(true).notNull(),
+  overrides: text('overrides'),
+  source: text('source'),
+  updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+
+// --- REFERRALS + CREATOR PROGRAM (tables created in server/init-db.ts) ---
+import { numeric as pgNumeric } from 'drizzle-orm/pg-core';
+
+export const referralCodes = pgTable('referral_codes', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  code: text('code').notNull().unique(),
+  kind: text('kind').default('user').notNull(),
+  status: text('status').default('active').notNull(),
+  reserved: boolean('reserved').default(false).notNull(),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+  retiredAt: timestamp('retired_at', { mode: 'string' }),
+});
+
+export const referralProfiles = pgTable('referral_profiles', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  credits: integer('credits').default(0).notNull(),
+  showName: boolean('show_name').default(false).notNull(),
+  leaderboardHidden: boolean('leaderboard_hidden').default(false).notNull(),
+  notifPrefs: text('notif_prefs').default('{}').notNull(),
+  deviceId: text('device_id'),
+  creatorStatus: text('creator_status'),
+  creatorMonths: integer('creator_months'),
+  creatorCutPct: pgNumeric('creator_cut_pct'),
+  rewardEndsAt: text('reward_ends_at'),
+  rewardTier: text('reward_tier'),
+  rewardBankDays: integer('reward_bank_days').default(0).notNull(),
+  rewardWarned7d: boolean('reward_warned_7d').default(false).notNull(),
+  rewardWarned1d: boolean('reward_warned_1d').default(false).notNull(),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const referrals = pgTable('referrals', {
+  id: serial('id').primaryKey(),
+  referrerUserId: integer('referrer_user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  referredUserId: integer('referred_user_id').references(() => users.id, { onDelete: 'cascade' }).notNull().unique(),
+  code: text('code').notNull(),
+  codeKind: text('code_kind').default('user').notNull(),
+  status: text('status').default('joined').notNull(),
+  blockReason: text('block_reason'),
+  discountPct: integer('discount_pct').default(0).notNull(),
+  discountUsed: boolean('discount_used').default(false).notNull(),
+  deviceId: text('device_id'),
+  firstPaymentAt: timestamp('first_payment_at', { mode: 'string' }),
+  firstPaymentId: text('first_payment_id'),
+  creditsAwarded: integer('credits_awarded').default(0).notNull(),
+  creatorMonths: integer('creator_months'),
+  creatorCutPct: pgNumeric('creator_cut_pct'),
+  adminOverride: boolean('admin_override').default(false).notNull(),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const referralCreditLedger = pgTable('referral_credit_ledger', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  delta: integer('delta').notNull(),
+  kind: text('kind').notNull(),
+  description: text('description').notNull(),
+  referralId: integer('referral_id'),
+  rewardId: integer('reward_id'),
+  paymentId: text('payment_id'),
+  actorUserId: integer('actor_user_id'),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const referralRewards = pgTable('referral_rewards', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  tier: text('tier').notNull(),
+  days: integer('days').notNull(),
+  cost: integer('cost').notNull(),
+  active: boolean('active').default(true).notNull(),
+  sortOrder: integer('sort_order').default(0).notNull(),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const creatorApplications = pgTable('creator_applications', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  name: text('name').notNull(),
+  platforms: text('platforms').notNull(),
+  contentLink: text('content_link').notNull(),
+  agreedTerms: boolean('agreed_terms').default(false).notNull(),
+  status: text('status').default('pending').notNull(),
+  adminNote: text('admin_note'),
+  decidedBy: integer('decided_by'),
+  decidedAt: timestamp('decided_at', { mode: 'string' }),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const creatorEarnings = pgTable('creator_earnings', {
+  id: serial('id').primaryKey(),
+  creatorUserId: integer('creator_user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  referralId: integer('referral_id'),
+  referredUserId: integer('referred_user_id'),
+  paymentId: text('payment_id').notNull(),
+  kind: text('kind').default('earning').notNull(),
+  amountPaidUsd: pgNumeric('amount_paid_usd').default('0').notNull(),
+  earningUsd: pgNumeric('earning_usd').default('0').notNull(),
+  status: text('status').default('held').notNull(),
+  availableAt: timestamp('available_at', { mode: 'string' }).notNull(),
+  readyNotified: boolean('ready_notified').default(false).notNull(),
+  payoutId: integer('payout_id'),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const creatorPayouts = pgTable('creator_payouts', {
+  id: serial('id').primaryKey(),
+  creatorUserId: integer('creator_user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  amountUsd: pgNumeric('amount_usd').notNull(),
+  note: text('note'),
+  createdBy: integer('created_by'),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const referralClicks = pgTable('referral_clicks', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull(),
+  ownerUserId: integer('owner_user_id'),
+  deviceId: text('device_id'),
+  ipHash: text('ip_hash'),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const referralDevices = pgTable('referral_devices', {
+  deviceId: text('device_id').primaryKey(),
+  accountUserId: integer('account_user_id'),
+  referredUserId: integer('referred_user_id'),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const referralSignupIntents = pgTable('referral_signup_intents', {
+  email: text('email').primaryKey(),
+  code: text('code'),
+  deviceId: text('device_id'),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const referralAuditLog = pgTable('referral_audit_log', {
+  id: serial('id').primaryKey(),
+  actorUserId: integer('actor_user_id'),
+  action: text('action').notNull(),
+  targetUserId: integer('target_user_id'),
+  amount: text('amount'),
+  details: text('details'),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const creatorKitFiles = pgTable('creator_kit_files', {
+  id: serial('id').primaryKey(),
+  category: text('category').notNull(),
+  name: text('name').notNull(),
+  fileName: text('file_name').notNull(),
+  fileType: text('file_type').notNull(),
+  fileSize: integer('file_size').notNull(),
+  fileData: text('file_data').notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
 });

@@ -121,9 +121,9 @@ const Tutorial: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-card w-full max-w-2xl rounded-2xl shadow-2xl border border-border overflow-hidden animate-in zoom-in-95 duration-200">
+      <div className="bg-card w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-2xl shadow-2xl border border-border animate-in fade-in-0 zoom-in-95 duration-200">
         {/* Header */}
-        <div className="relative bg-gradient-to-r from-primary/10 to-primary/5 p-8 border-b border-border">
+        <div className="relative bg-gradient-to-r from-primary/10 to-primary/5 p-5 pr-14 sm:p-8 sm:pr-14 border-b border-border">
           <button
             onClick={skipTutorial}
             aria-label="Close tutorial"
@@ -133,12 +133,12 @@ const Tutorial: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
           
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-primary/20 flex items-center justify-center">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 sm:w-16 sm:h-16 flex-shrink-0 rounded-2xl bg-primary/20 flex items-center justify-center">
               <Icon className="w-8 h-8 text-primary" />
             </div>
-            <div>
-              <h1 className="text-2xl font-bold text-foreground mb-2">{step.title}</h1>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-xl sm:text-2xl font-bold text-foreground mb-2 truncate">{step.title}</h1>
               <div className="flex items-center gap-2">
                 <div className="flex-1 h-1 bg-border rounded-full overflow-hidden">
                   <div 
@@ -146,7 +146,7 @@ const Tutorial: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
                     style={{ width: `${((currentStep + 1) / steps.length) * 100}%` }}
                   />
                 </div>
-                <span className="text-xs text-muted-foreground font-medium">
+                <span className="text-xs text-muted-foreground font-medium whitespace-nowrap">
                   {currentStep + 1} of {steps.length}
                 </span>
               </div>
@@ -155,8 +155,8 @@ const Tutorial: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
         </div>
 
         {/* Content */}
-        <div className="p-8">
-          <p className="text-lg text-muted-foreground leading-relaxed mb-8">
+        <div key={currentStep} className="p-5 sm:p-8 animate-in fade-in-0 slide-in-from-right-2 duration-200">
+          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed mb-6 sm:mb-8">
             {step.description}
           </p>
 

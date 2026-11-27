@@ -5,6 +5,7 @@ import { eq, sql, desc, and, inArray, count, gte } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
 import { requireAdmin } from '../middleware/admin.js';
 import { invalidateSettingCache, getSettingNumber } from '../lib/settings.js';
+import { SETTINGS_KEYS } from '../../shared/settingsKeys.js';
 import { normalizeLanguageCode } from '../lib/language.js';
 import { sendEmail } from '../lib/email.js';
 import bcrypt from 'bcryptjs';
@@ -368,10 +369,34 @@ router.get('/settings', async (req: AuthRequest, res: Response) => {
 
 router.patch('/settings', async (req: AuthRequest, res: Response) => {
   try {
-    const { key, value } = req.body;
+    const { key } = req.body;
+    let value: string = req.body?.value == null ? '' : String(req.body.value);
 
     if (!key || typeof key !== 'string') {
       return res.status(400).json({ error: 'Setting key is required' });
+    }
+
+    // Typed keys from shared/settingsKeys.ts (referral / XP / streak / plan limits)
+    // must be non-negative numbers, and the level table a JSON array of increasing numbers.
+    const isTypedKey = (Object.values(SETTINGS_KEYS) as string[]).includes(key) || /^limits\.(free|premium|pro)\./.test(key);
+    if (isTypedKey && value.trim() !== '') {
+      value = value.trim();
+      if (key === SETTINGS_KEYS.xpLevelThresholds) {
+        let arr: unknown;
+        try { arr = JSON.parse(value.startsWith('[') ? value : `[${value}]`); } catch { arr = null; }
+        if (!Array.isArray(arr) || arr.length < 2 || !arr.every((n, i) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && (i === 0 || n > (arr as number[])[i - 1]))) {
+          return res.status(400).json({ error: 'Level thresholds must be a list of increasing numbers, e.g. 0, 50, 150, 300' });
+        }
+        value = JSON.stringify(arr);
+      } else {
+        const n = Number(value);
+        if (!Number.isFinite(n) || n < 0) {
+          return res.status(400).json({ error: `"${key}" must be a number of 0 or more` });
+        }
+        if (/Pct$/.test(key) && n > 100) {
+          return res.status(400).json({ error: 'Percentages must be between 0 and 100' });
+        }
+      }
     }
 
     // Check if setting exists

@@ -79,8 +79,14 @@ const Collaboration: React.FC = () => {
       setChatMessages([]);
       return;
     }
-    loadChatMessages(joinedWorkspaceId);
-  }, [joinedWorkspaceId]);
+    loadChatMessages(joinedWorkspaceId, selectedTeam);
+    // Poll so messages from other members show up without a refresh.
+    const interval = window.setInterval(() => {
+      if (!document.hidden) loadChatMessages(joinedWorkspaceId, selectedTeam);
+    }, 5000);
+    return () => window.clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinedWorkspaceId, selectedTeam]);
 
   const loadUserWorkspace = async () => {
     setIsLoading(true);
@@ -116,9 +122,9 @@ const Collaboration: React.FC = () => {
     }
   };
 
-  const loadChatMessages = async (workspaceId: string) => {
+  const loadChatMessages = async (workspaceId: string, teamId: string | null = selectedTeam) => {
     try {
-      const queryParams = selectedTeam ? `?groupId=${selectedTeam}` : '';
+      const queryParams = teamId ? `?groupId=${teamId}` : '';
       const response = await fetch(`/api/collaboration/workspace/${workspaceId}/chat${queryParams}`, {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' },
@@ -127,23 +133,12 @@ const Collaboration: React.FC = () => {
       
       if (response.ok) {
         const data = await response.json();
-        setChatMessages(data.messages || []);
-      } else {
-        // Fallback to mock data if API fails
-        setChatMessages([
-          { id: 1, user: 'John Doe', message: 'Hi team, how are we doing with the project?', time: '10:30 AM' },
-          { id: 2, user: 'Jane Smith', message: 'Making good progress on my tasks!', time: '10:32 AM' },
-          { id: 3, user: 'Orel', message: 'I\'ve completed the design review', time: '10:35 AM' },
-        ]);
+        const serverMessages = data.messages || [];
+        // Keep optimistic messages that are still in flight.
+        setChatMessages(prev => [...serverMessages, ...prev.filter((m: any) => m?.pending)]);
       }
     } catch (error) {
       console.error('Error loading chat messages:', error);
-      // Fallback to mock data
-      setChatMessages([
-        { id: 1, user: 'John Doe', message: 'Hi team, how are we doing with the project?', time: '10:30 AM' },
-        { id: 2, user: 'Jane Smith', message: 'Making good progress on my tasks!', time: '10:32 AM' },
-        { id: 3, user: 'Orel', message: 'I\'ve completed the design review', time: '10:35 AM' },
-      ]);
     }
   };
 
@@ -166,7 +161,27 @@ const Collaboration: React.FC = () => {
 
   const handleSendMessage = async () => {
     if (!newMessage.trim() || !joinedWorkspaceId) return;
-    
+    const draft = newMessage;
+    const tempId = `temp-${Date.now()}`;
+    setChatMessages(prev => [...prev, {
+      id: tempId,
+      pending: true,
+      userId: user?.id,
+      userName: user?.name || 'You',
+      message: draft.trim(),
+      createdAt: new Date().toISOString(),
+    }]);
+    setNewMessage('');
+    const rollback = () => {
+      setChatMessages(prev => prev.filter((m: any) => m.id !== tempId));
+      setNewMessage(current => current || draft);
+      toast({
+        title: 'Message not sent',
+        description: 'Could not send message. Please try again.',
+        variant: 'destructive',
+      });
+    };
+
     try {
       const response = await fetch(`/api/collaboration/workspace/${joinedWorkspaceId}/chat`, {
         method: 'POST',
@@ -175,36 +190,24 @@ const Collaboration: React.FC = () => {
         },
         credentials: 'include',
         body: JSON.stringify({
-          message: newMessage,
+          message: draft,
           messageType: 'text',
           groupId: selectedTeam || undefined
         })
       });
       
       if (response.ok) {
-        await response.json();
-        const newMsg = {
-          id: Date.now(),
-          user: user?.name || 'Current User',
-          message: newMessage,
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-        setChatMessages((prev) => [...prev, newMsg]);
-        setNewMessage('');
+        const data = await response.json().catch(() => null);
+        const saved = data?.message;
+        setChatMessages(prev => prev.map((m: any) => m.id === tempId
+          ? { ...m, ...(saved || {}), userName: user?.name || m.userName, pending: false }
+          : m));
       } else {
-        toast({
-          title: 'Error',
-          description: 'Could not send message. Please try again.',
-          variant: 'destructive',
-        });
+        rollback();
       }
     } catch (error) {
       console.error('Error sending message:', error);
-      toast({
-        title: 'Error',
-        description: 'Could not send message. Please try again.',
-        variant: 'destructive',
-      });
+      rollback();
     }
   };
 
@@ -659,7 +662,7 @@ const Collaboration: React.FC = () => {
             {/* Teams Section */}
             {workspace && (
               <div className="bg-card border border-border rounded-xl p-5">
-                <div className="flex items-center justify-between mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                   <h2 className="text-sm font-semibold text-foreground">Teams</h2>
                   {String(user?.id) === String(workspace.ownerId) && (
                     <div className="flex gap-2">
@@ -764,7 +767,7 @@ const Collaboration: React.FC = () => {
         )}
 
         {activeTab === 'chat' && (
-          <div className="bg-card border border-border rounded-xl overflow-hidden flex flex-col h-[min(600px,70vh)] min-h-[400px]">
+          <div className="bg-card border border-border rounded-xl overflow-hidden flex flex-col h-[min(600px,70dvh)] min-h-[320px]">
             <div className="p-4 border-b border-border bg-muted/30">
               <div className="flex items-center gap-2">
                 <MessageCircle className="w-5 h-5 text-primary" />
@@ -782,7 +785,6 @@ const Collaboration: React.FC = () => {
                     }`}
                     onClick={() => {
                       setSelectedTeam(null);
-                      loadChatMessages(joinedWorkspaceId!);
                     }}
                   >
                     All Members
@@ -797,7 +799,6 @@ const Collaboration: React.FC = () => {
                       }`}
                       onClick={() => {
                         setSelectedTeam(team.id);
-                        loadChatMessages(joinedWorkspaceId!);
                       }}
                     >
                       {team.name}
@@ -821,7 +822,10 @@ const Collaboration: React.FC = () => {
                       <span className="font-medium text-sm text-foreground">
                         {msg.userName || msg.user || 'Unknown User'}
                       </span>
-                      <span className="text-xs text-muted-foreground">{msg.time}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {msg.time || (msg.createdAt ? new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')}
+                        {msg.pending ? ' · Sending…' : ''}
+                      </span>
                     </div>
                     <p className="text-sm text-foreground mt-1">{msg.message}</p>
                   </div>

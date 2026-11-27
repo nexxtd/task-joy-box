@@ -622,11 +622,11 @@ function AIActionCard({
       <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary/15 to-primary/5 flex items-center justify-center flex-shrink-0 group-hover:scale-110 group-hover:from-primary/25 group-hover:to-primary/10 transition-all duration-200 ring-1 ring-primary/10">
         <Icon className="w-[18px] h-[18px] text-primary" />
       </div>
-      <div className="flex-1">
-        <p className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">{title}</p>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-bold text-foreground group-hover:text-primary transition-colors truncate">{title}</p>
         <p className="text-[11px] text-muted-foreground/70 mt-0.5 leading-snug">{desc}</p>
       </div>
-      <div className="w-6 h-6 rounded-full bg-muted/50 flex items-center justify-center group-hover:bg-primary/10 group-hover:translate-x-0.5 transition-all">
+      <div className="w-6 h-6 flex-shrink-0 rounded-full bg-muted/50 flex items-center justify-center group-hover:bg-primary/10 group-hover:translate-x-0.5 transition-all">
         <ChevronRight className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary" />
       </div>
     </button>

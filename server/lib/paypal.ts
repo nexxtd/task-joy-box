@@ -78,6 +78,8 @@ export async function createPayPalOrder(options: {
   returnUrl: string;
   cancelUrl: string;
   description: string;
+  /** ISO currency code to charge in (default USD). Zero-decimal currencies need whole amounts. */
+  currency?: string;
 }): Promise<{ approvalUrl: string; paymentId: string }> {
   const token = await getPayPalAccessToken();
   const res = await fetch(`${getPayPalApiBase()}/v2/checkout/orders`, {
@@ -91,7 +93,7 @@ export async function createPayPalOrder(options: {
       intent: 'CAPTURE',
       purchase_units: [{
         description: options.description.slice(0, 127),
-        amount: { currency_code: 'USD', value: options.amount },
+        amount: { currency_code: (options.currency || 'USD').toUpperCase(), value: options.amount },
       }],
       application_context: {
         brand_name: 'Task Joy Box',
@@ -113,7 +115,7 @@ export async function createPayPalOrder(options: {
   return { approvalUrl, paymentId: data.id };
 }
 
-export async function capturePayPalOrder(orderId: string): Promise<void> {
+export async function capturePayPalOrder(orderId: string): Promise<{ captureId?: string; status?: string } | void> {
   const token = await getPayPalAccessToken();
   const res = await fetch(`${getPayPalApiBase()}/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {
     method: 'POST',
@@ -126,5 +128,12 @@ export async function capturePayPalOrder(orderId: string): Promise<void> {
   if (!res.ok) {
     const body = await res.text().catch(() => '');
     throw new Error(`PayPal capture failed (${res.status}): ${body.slice(0, 300)}`);
+  }
+  try {
+    const data = (await res.json()) as any;
+    const capture = data?.purchase_units?.[0]?.payments?.captures?.[0];
+    return { captureId: capture?.id, status: capture?.status || data?.status };
+  } catch {
+    return {};
   }
 }

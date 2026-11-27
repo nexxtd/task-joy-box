@@ -232,5 +232,35 @@ describe('projects member departure assignment cleanup and chat link-card postin
     expect(res.json.projects[0].members.map((m: any) => m.id)).toEqual([1, 2]);
     expect(res.json.projects[0].members[0].role).toBe('owner');
   });
+
+  it('allows project owner to post and read project chat even when omitted from projectMembers', async () => {
+    selectQueue.push(
+      [], // no row in projectMembers
+      [{ ownerId: 1 }], // owner lookup on projects succeeds
+    );
+
+    const postRes = await invokeRouter(projectsRouter, {
+      method: 'POST',
+      url: '/42/chat',
+      userId: 1,
+      body: { message: 'Owner message without project_members row' },
+    });
+
+    expect(postRes.status).toBe(200);
+    expect(postRes.json.message.message).toBe('Owner message without project_members row');
+
+    selectQueue.push(
+      [], // no row in projectMembers
+      [], // not owner either
+    );
+
+    const deniedRes = await invokeRouter(projectsRouter, {
+      method: 'POST',
+      url: '/42/chat',
+      userId: 99,
+      body: { message: 'Outsider attempt' },
+    });
+    expect(deniedRes.status).toBe(403);
+  });
 });
 

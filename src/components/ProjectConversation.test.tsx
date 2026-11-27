@@ -129,4 +129,96 @@ describe('project chat window controls', () => {
     });
     expect(rect()).toEqual({ x: 12, y: 12, w: 351, h: 276 });
   });
+
+  it('supports tearing docked chat back out to floating mode from top-left drag handle', async () => {
+    function DockedWithFloatCallback() {
+      const [mode, setMode] = useState<ConversationMode>('docked');
+      return (
+        <ProjectConversation
+          {...props}
+          mode={mode}
+          onModeChange={setMode}
+        />
+      );
+    }
+    await act(async () => root.render(<DockedWithFloatCallback />));
+    const dragOutBtn = button('Drag docked chat out');
+    act(() => {
+      pointer(dragOutBtn, 'pointerdown', 900, 120);
+      pointer(window, 'pointermove', 650, 220);
+      pointer(window, 'pointerup', 650, 220);
+    });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it('supports inline chat top-left Move drag handle into side/dock or float', async () => {
+    const onPopOutToSide = vi.fn();
+    await act(async () =>
+      root.render(
+        <div className="flex">
+          <ProjectConversation {...props} mode="inline" onPopOutToSide={onPopOutToSide} />
+          <div data-chat-dock-dropzone="true" style={{ width: 300, height: 600 }} />
+        </div>,
+      ),
+    );
+    const moveBtn = button('Move chat to side panel');
+    const dockZone = document.querySelector('[data-chat-dock-dropzone="true"]') as HTMLElement;
+    dockZone.getBoundingClientRect = () => ({
+      left: 900,
+      right: 1200,
+      top: 0,
+      bottom: 600,
+      width: 300,
+      height: 600,
+      x: 900,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Dropping on dock zone snaps chat into side dock
+    act(() => {
+      pointer(moveBtn, 'pointerdown', 100, 100);
+      pointer(window, 'pointermove', 950, 250);
+      pointer(window, 'pointerup', 950, 250);
+    });
+    expect(onPopOutToSide).toHaveBeenCalledWith('docked');
+
+    // Dragging & releasing away from dock pops chat into floating mode
+    onPopOutToSide.mockClear();
+    act(() => {
+      pointer(moveBtn, 'pointerdown', 100, 100);
+      pointer(window, 'pointermove', 400, 200);
+      pointer(window, 'pointerup', 400, 200);
+    });
+    expect(onPopOutToSide).toHaveBeenCalledWith('floating', expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }));
+  });
+  it('posts a link card when a pangea drag ends over the chat even if the release event was missed', async () => {
+    const { beginPointerPlannerDrag, finishPointerPlannerDrag } = await import('@/lib/plannerDrag');
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => ({
+      ok: true,
+      json: async () => (init?.method === 'POST'
+        ? { message: { id: 9, message: '', userId: 1, authorName: 'Me', createdAt: new Date().toISOString(), linkedType: 'task', linkedId: 't1', linkedTitle: 'Ship it' } }
+        : { messages: [] }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    await act(async () => root.render(
+      <ProjectConversation {...props} tasks={[{ id: 't1', title: 'Ship it' }]} mode="floating" />,
+    ));
+    const chat = document.querySelector<HTMLElement>('[data-planner-chat-dropzone]')!;
+    const original = document.elementsFromPoint;
+    document.elementsFromPoint = (() => [chat]) as typeof document.elementsFromPoint;
+    try {
+      act(() => beginPointerPlannerDrag({ type: 'task', id: 't1', title: 'Ship it', projectId: null }));
+      expect(document.body.textContent).toContain('Drop here to share');
+      act(() => pointer(window, 'pointermove', 600, 300));
+      let handled = false;
+      await act(async () => { handled = finishPointerPlannerDrag(); });
+      expect(handled).toBe(true);
+      expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(true);
+      expect(document.body.textContent).toContain('Ship it');
+      expect(document.body.textContent).not.toContain('Drop here to share');
+    } finally {
+      document.elementsFromPoint = original;
+    }
+  });
 });

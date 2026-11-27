@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { Battery, Brain, RefreshCw, Sparkles, Clock, Target, ShieldAlert } from 'lucide-react';
 import { CollapsibleRow, CollapseAllToggle, EmptyState, useExpanded } from './InsightWidgets';
-import { ENERGY_UPDATED_EVENT } from '@/utils/energyStats';
+import { ENERGY_UPDATED_EVENT, flushPendingEnergy, mergeEnergyWithRemote } from '@/utils/energyStats';
 import { useLanguage } from '@/context/LanguageContext';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchEnergyRemoteCached, readCachedEnergyRemote, readEnergyAiCache, writeEnergyAiCache } from '@/lib/insightsCache';
@@ -45,23 +45,10 @@ const STORAGE_KEY = 'energy_history';
 const SLOT_LABELS: Record<Slot, string> = { morning: 'Morning', midday: 'Midday', afternoon: 'Afternoon' };
 const SLOT_WINDOWS: Record<Slot, string> = { morning: '8am–12pm', midday: '12pm–4pm', afternoon: '4pm onward' };
 
+// Server wins except for slots logged locally that are still uploading, so a
+// GET racing a fresh check-in can no longer overwrite it with the old value.
 function mergeEnergyEntries(local: EnergyEntry[], remote: EnergyEntry[]): EnergyEntry[] {
-  const byDate = new Map<string, EnergyEntry>();
-  for (const item of local) {
-    if (item?.date) byDate.set(item.date, { ...item });
-  }
-  for (const item of remote) {
-    if (!item?.date) continue;
-    const prev = byDate.get(item.date);
-    byDate.set(item.date, {
-      date: item.date,
-      morning: item.morning ?? prev?.morning,
-      midday: item.midday ?? prev?.midday,
-      afternoon: item.afternoon ?? prev?.afternoon,
-      evening: item.evening ?? prev?.evening,
-    });
-  }
-  return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+  return mergeEnergyWithRemote(local, remote);
 }
 
 const numeric = (level?: Level): number => (level === 'high' ? 3 : level === 'medium' ? 2 : level === 'low' ? 1 : 0);
@@ -359,7 +346,7 @@ export function EnergyInsightsBody() {
   }, [readLocalEntries]);
 
   useEffect(() => {
-    void syncRemoteEntries(false);
+    void flushPendingEnergy().finally(() => { void syncRemoteEntries(false); });
     const refresh = () => {
       setEntries(readLocalEntries());
       void syncRemoteEntries(true);

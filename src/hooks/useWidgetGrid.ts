@@ -6,6 +6,7 @@ import {
   shouldUpgradeUncustomizedLayout,
   type LayoutGeometryLike,
 } from '@/lib/widgetDefaults';
+import { useServerLayoutSync } from '@/lib/widgetLayoutSync';
 
 export type WidgetTier = 'free' | 'premium' | 'pro';
 
@@ -76,6 +77,8 @@ export interface UseWidgetGridOptions<T extends string> {
   defaultLayout: () => GridWidget<T>[];
   legacyDefaults?: Array<() => GridWidget<T>[]>;
   tier: WidgetTier;
+  /** Opt-in: persist the layout to /api/dashboard/layouts/:serverKey (cross-device). */
+  serverKey?: string;
 }
 
 export interface UseWidgetGridApi<T extends string> {
@@ -109,6 +112,7 @@ export function useWidgetGrid<T extends string>({
   defaultLayout,
   legacyDefaults = [],
   tier,
+  serverKey,
 }: UseWidgetGridOptions<T>): UseWidgetGridApi<T> {
   const [layout, setLayout] = useState<GridWidget<T>[]>([]);
   const limitsMap = useMemo<Record<string, WidgetSizeLimits>>(() => Object.fromEntries(
@@ -149,8 +153,9 @@ export function useWidgetGrid<T extends string>({
               const packedSig = pack(items).map(w => `${w.type}:${w.col}:${w.row}:${w.w}:${w.h}`).sort().join('|');
               return [rawSig, packedSig];
             });
-            const legacyTypeSigs = legacyRaw.map(items => items.map(w => w.type).sort().join('|'));
-            if (shouldUpgradeUncustomizedLayout(storageKey, known as LayoutGeometryLike[], legacySigs, legacyTypeSigs)) {
+            // Exact geometry matches only: a type-only match could be a layout the
+            // user rearranged before the customization flag existed — never wipe it.
+            if (shouldUpgradeUncustomizedLayout(storageKey, known as LayoutGeometryLike[], legacySigs)) {
               setLayout(pack(defaultLayout()));
               setLoadedStorageKey(storageKey);
               return;
@@ -175,6 +180,18 @@ export function useWidgetGrid<T extends string>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, loadedStorageKey, storageKey]);
 
+  const { markUserChange } = useServerLayoutSync<GridWidget<T>>({
+    serverKey,
+    storageKey,
+    layout,
+    setLayout,
+    loaded: loadedStorageKey === storageKey,
+    sanitize: raw => {
+      const known = raw.filter(w => defs.some(d => d.type === w.type));
+      return raw.length === 0 || known.length > 0 ? pack(known) : null;
+    },
+  });
+
   const TIER_RANK: Record<WidgetTier, number> = { free: 0, premium: 1, pro: 2 };
   const canAccessTier = useCallback((widgetTier: WidgetTier) => TIER_RANK[tier] >= TIER_RANK[widgetTier], [tier]);
 
@@ -183,6 +200,7 @@ export function useWidgetGrid<T extends string>({
   const addWidget = useCallback((definition: GridWidgetDef<T>) => {
     if (!canAccessTier(definition.tier)) return;
     markLayoutCustomized(storageKey);
+    markUserChange();
     setLayout(previous => {
       if (previous.some(widget => widget.type === definition.type)) return previous;
       const row = previous.reduce((bottom, widget) => Math.max(bottom, widget.row + widget.h), 1);
@@ -191,17 +209,19 @@ export function useWidgetGrid<T extends string>({
         col: 1, row, w: definition.w, h: definition.h,
       }]);
     });
-  }, [canAccessTier, pack, storageKey]);
+  }, [canAccessTier, pack, storageKey, markUserChange]);
 
   const removeWidget = useCallback((id: string) => {
     markLayoutCustomized(storageKey);
+    markUserChange();
     setLayout(prev => pack(prev.filter(w => w.id !== id)));
-  }, [pack, storageKey]);
+  }, [pack, storageKey, markUserChange]);
 
   const updateWidget = useCallback((id: string, patch: Partial<GridWidget<T>> & Record<string, unknown>) => {
     markLayoutCustomized(storageKey);
+    markUserChange();
     setLayout(prev => pack(prev.map(w => w.id === id ? { ...w, ...patch } : w)));
-  }, [pack, storageKey]);
+  }, [pack, storageKey, markUserChange]);
 
   const solveLayout = useCallback((g: NonNullable<Gesture<T>>, rect: GridRect) => {
     const others = layoutRef.current.filter(o => g.mode === 'panel' || o.id !== g.w.id);
@@ -335,6 +355,7 @@ export function useWidgetGrid<T extends string>({
     setActiveDragId(null);
     if (g && finalRect) {
       markLayoutCustomized(storageKey);
+      markUserChange();
       if (g.mode === 'panel') {
         const def = g.def;
         const widget: GridWidget<T> = { ...finalRect, id: genKey(), type: def.type, title: def.title };
@@ -441,6 +462,7 @@ export function useWidgetGrid<T extends string>({
 
   const resetToDefault = useCallback(() => {
     clearLayoutCustomization(storageKey);
+    markUserChange();
     setLayout(pack(defaultLayout()));
     setShowCustomize(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps

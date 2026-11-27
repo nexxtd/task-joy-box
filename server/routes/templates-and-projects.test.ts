@@ -63,6 +63,7 @@ vi.mock('../lib/orgLifecycle.js', () => ({
 
 vi.mock('../lib/settings.js', () => ({
   getSettingNumber: async (_key: string, fallback: number) => fallback,
+  getSettingBoolean: async (_key: string, fallback = false) => fallback,
 }));
 
 import taskTemplatesRouter from './taskTemplates';

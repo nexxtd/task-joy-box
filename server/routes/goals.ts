@@ -95,7 +95,7 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
 router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const goalId = parseInt(req.params.id);
-    const allowedFields = ['title', 'description', 'target', 'unit', 'color', 'progress', 'timeframe', 'subGoals', 'checklists', 'subtasks', 'status', 'projectId', 'columnId', 'pinned'];
+    const allowedFields = ['title', 'description', 'target', 'unit', 'color', 'category', 'progress', 'timeframe', 'subGoals', 'checklists', 'subtasks', 'status', 'completed', 'completedAt', 'projectId', 'columnId', 'pinned'];
     const updates: Record<string, any> = {};
     
     for (const field of allowedFields) {
@@ -103,6 +103,10 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     }
     if (Object.keys(updates).length === 0) return res.status(400).json({ error: 'No valid fields to update' });
 
+    // subGoals/checklists/subtasks are TEXT (JSON) columns: serialize arrays/objects.
+    for (const f of ['subGoals', 'checklists', 'subtasks']) {
+      if (updates[f] !== undefined && typeof updates[f] !== 'string') updates[f] = JSON.stringify(updates[f]);
+    }
     if (updates.title !== undefined) updates.title = encrypt(updates.title) ?? updates.title;
     if (updates.description !== undefined) updates.description = encrypt(updates.description) ?? updates.description;
     updates.updatedAt = new Date().toISOString();

@@ -9,11 +9,12 @@ import { users, passwordResetTokens, emailVerificationTokens, pendingSignups, tw
 import { eq, desc, and } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
 import { isAdmin } from '../lib/adminUtils.js'; // Import the new utility
-import { getSettingNumber, getSettingBoolean, getSetting } from '../lib/settings.js';
+import { getSettingNumber, getSettingBoolean, getSetting, validatePasswordPolicy, checkSignupEmailDomain, getNewUserAppearanceDefaults } from '../lib/settings.js';
 import { sendEmail, verificationEmailHtml, resetEmailHtml } from '../lib/email.js';
 import { normalizeLanguageCode } from '../lib/language.js';
 import { resolveEffectiveUserPlan, type EffectiveUserPlan } from '../lib/orgLifecycle.js';
 import { normalizeTier } from '../lib/tier.js';
+import { validateReferralCode, storeSignupIntent, consumeSignupIntent, applySignupReferral } from '../lib/referrals.js';
 
 export async function resolveEffectiveSubscriptionTier(userId: number, _ownTier?: string | null): Promise<string> {
   try {
@@ -155,9 +156,12 @@ router.post('/signup', async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Registrations are currently closed. Please try again later.' });
     }
 
-    const minPasswordLength = await getSettingNumber('min_password_length', 8);
-    if (password.length < minPasswordLength) {
-      return res.status(400).json({ error: `Password must be at least ${minPasswordLength} characters` });
+    const domainError = await checkSignupEmailDomain(email);
+    if (domainError) return res.status(403).json({ error: domainError });
+
+    const passwordError = await validatePasswordPolicy(password);
+    if (passwordError) {
+      return res.status(400).json({ error: passwordError });
     }
 
     const existingUser = await db.select().from(users).where(eq(users.email, email)).limit(1);
@@ -171,10 +175,18 @@ router.post('/signup', async (req: Request, res: Response) => {
       }
     }
 
+    const referralCode = typeof req.body.referralCode === 'string' ? req.body.referralCode.trim().slice(0, 40) : '';
+    const deviceId = typeof req.body.deviceId === 'string' ? req.body.deviceId.trim().slice(0, 200) : '';
+    if (referralCode) {
+      const check = await validateReferralCode(referralCode, null, deviceId || null);
+      if (!check.valid) return res.status(400).json({ error: check.error || "That referral code can't be used.", field: 'referralCode' });
+    }
+
     const passwordHash = await bcrypt.hash(password, 12);
     const vToken = crypto.randomBytes(32).toString('hex');
     const vExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     await db.insert(pendingSignups).values({ name, email, passwordHash, token: vToken, expiresAt: vExpiresAt });
+    await storeSignupIntent(email, referralCode, deviceId);
 
     const frontend = process.env.FRONTEND_URL || process.env.BACKEND_URL || 'http://localhost:5173';
     const link = `${frontend.replace(/\/$/, '')}/verify-email?token=${vToken}`;
@@ -340,13 +352,20 @@ router.post('/google', async (req: Request, res: Response) => {
       if (!(await getSettingBoolean('signup_open', true))) {
         return res.status(403).json({ error: 'Registrations are currently closed. Please try again later.' });
       }
+      const googleDomainError = await checkSignupEmailDomain(email);
+      if (googleDomainError) return res.status(403).json({ error: googleDomainError });
       // Create new user if doesn't exist
       const trialDays = await getSettingNumber('trial_days', 0);
       const defaultLanguage = normalizeLanguageCode(await getSetting('default_language', 'en'));
       const googleInsert: Record<string, any> = { name, email, googleId, avatarUrl, emailVerified: true };
       if (trialDays > 0) googleInsert.subscriptionStatus = 'trialing';
       [user] = await db.insert(users).values(googleInsert as any).returning();
-      await db.insert(userSettings).values({ userId: user.id, language: defaultLanguage }).onConflictDoNothing();
+      await db.insert(userSettings).values({ userId: user.id, language: defaultLanguage, ...(await getNewUserAppearanceDefaults()) }).onConflictDoNothing();
+      await applySignupReferral(
+        user.id,
+        typeof req.body.referralCode === 'string' ? req.body.referralCode : null,
+        typeof req.body.deviceId === 'string' ? req.body.deviceId : null,
+      );
     } else {
       const updates: Record<string, any> = {};
       if (!user.googleId) updates.googleId = googleId;
@@ -454,8 +473,8 @@ router.post('/reset-password', async (req: Request, res: Response) => {
   try {
     const { token, password } = req.body;
     if (!token || !password) return res.status(400).json({ error: 'Token and password required' });
-    const resetMinLength = await getSettingNumber('min_password_length', 8);
-    if (password.length < resetMinLength) return res.status(400).json({ error: `Password must be at least ${resetMinLength} characters` });
+    const resetPasswordError = await validatePasswordPolicy(String(password));
+    if (resetPasswordError) return res.status(400).json({ error: resetPasswordError });
 
     const [resetRecord] = await db.select().from(passwordResetTokens).where(eq(passwordResetTokens.token, token)).limit(1);
     if (!resetRecord || resetRecord.used || new Date(resetRecord.expiresAt) < new Date()) {
@@ -525,7 +544,8 @@ router.post('/verify-email', async (req: Request, res: Response) => {
       const insertValues: Record<string, any> = { name: pending.name, email: pending.email, passwordHash: pending.passwordHash, emailVerified: true };
       if (trialDays > 0) insertValues.subscriptionStatus = 'trialing';
       const [user] = await db.insert(users).values(insertValues as any).returning();
-      await db.insert(userSettings).values({ userId: user.id, language: defaultLanguage }).onConflictDoNothing();
+      await db.insert(userSettings).values({ userId: user.id, language: defaultLanguage, ...(await getNewUserAppearanceDefaults()) }).onConflictDoNothing();
+      await consumeSignupIntent(pending.email, user.id);
       await db.delete(pendingSignups).where(eq(pendingSignups.token, token));
       return res.json({ message: 'Email verified successfully. You can now log in.' });
     }
@@ -554,7 +574,8 @@ router.get('/verify-email', async (req: Request, res: Response) => {
     const insertValues: Record<string, any> = { name: pending.name, email: pending.email, passwordHash: pending.passwordHash, emailVerified: true };
     if (trialDays > 0) insertValues.subscriptionStatus = 'trialing';
     const [user] = await db.insert(users).values(insertValues as any).returning();
-    await db.insert(userSettings).values({ userId: user.id, language: defaultLanguage }).onConflictDoNothing();
+    await db.insert(userSettings).values({ userId: user.id, language: defaultLanguage, ...(await getNewUserAppearanceDefaults()) }).onConflictDoNothing();
+    await consumeSignupIntent(pending.email, user.id);
     await db.delete(pendingSignups).where(eq(pendingSignups.token, token));
     const frontend = process.env.FRONTEND_URL || '/';
     return res.redirect(`${frontend.replace(/\/$/, '')}/verify-email?success=1`);

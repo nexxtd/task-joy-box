@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { notifyToast as appToast } from '@/components/shared/confirmDialog';
 import { X, Send, Loader2, Paperclip, Download, Image as ImageIcon, FileText, Scaling } from 'lucide-react';
 import { format } from 'date-fns';
 
@@ -150,7 +151,7 @@ export const TicketConversation: React.FC<Props> = ({
     const f = e.target.files?.[0] || null;
     if (f) {
       if (f.size > 25 * 1024 * 1024) {
-        alert('File too large. Max 25MB');
+        appToast('File too large. Max 25MB');
         return;
       }
       setSelectedFile(f);

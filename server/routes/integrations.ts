@@ -4,8 +4,57 @@ import { db } from '../db.js';
 import { connectedAccounts, boardSnapshots, projects, projectMembers, tasks, columns, boards } from '../../shared/schema.js';
 import { eq, and, desc } from 'drizzle-orm';
 import crypto from 'crypto';
+import { getSetting, getSettingBoolean } from '../lib/settings.js';
 
 const router = Router();
+
+async function getClickupOAuthConfig() {
+  const [dbId, dbSecret, enabled] = await Promise.all([
+    getSetting('integration_clickup_client_id', ''),
+    getSetting('integration_clickup_client_secret', ''),
+    getSettingBoolean('enable_clickup_integration', true),
+  ]);
+  const globalEnabled = await getSettingBoolean('feature_integrations_enabled', true);
+  return {
+    enabled: enabled && globalEnabled,
+    clientId: (process.env.CLICKUP_CLIENT_ID || dbId || '').trim(),
+    clientSecret: (process.env.CLICKUP_CLIENT_SECRET || dbSecret || '').trim(),
+  };
+}
+
+async function getTrelloOAuthConfig() {
+  const [dbApiKey, dbClientId, dbSecret, enabled] = await Promise.all([
+    getSetting('integration_trello_api_key', ''),
+    getSetting('integration_trello_client_id', ''),
+    getSetting('integration_trello_client_secret', ''),
+    getSettingBoolean('enable_trello_integration', true),
+  ]);
+  const globalEnabled = (await getSettingBoolean('feature_integrations_enabled', true)) && enabled;
+  const apiKey = (process.env.TRELLO_API_KEY || dbApiKey || '').trim();
+  const clientId = (process.env.TRELLO_CLIENT_ID || dbClientId || process.env.TRELLO_API_KEY || dbApiKey || '').trim();
+  const clientSecret = (process.env.TRELLO_CLIENT_SECRET || dbSecret || '').trim();
+  return { enabled: globalEnabled, apiKey, clientId, clientSecret };
+}
+
+function normalizeTrelloTokenInput(rawToken: string, rawApiKey: string) {
+  let token = rawToken.trim();
+  let apiKey = rawApiKey.trim();
+  if (token.includes('token=') || token.startsWith('http://') || token.startsWith('https://')) {
+    try {
+      const normalized = token.startsWith('http') ? token : `https://example.com/?${token.replace(/^[#?]+/, '')}`;
+      const u = new URL(normalized);
+      const hashParams = new URLSearchParams(u.hash.replace(/^#/, ''));
+      const queryParams = u.searchParams;
+      token = (hashParams.get('token') || queryParams.get('token') || token).trim();
+      if (!apiKey) {
+        apiKey = (hashParams.get('key') || queryParams.get('key') || '').trim();
+      }
+    } catch {
+      // Keep original string if URL parsing fails
+    }
+  }
+  return { token, apiKey };
+}
 
 // ClickUp API base URL
 const CLICKUP_API = 'https://api.clickup.com/api/v2';
@@ -13,14 +62,23 @@ const CLICKUP_API = 'https://api.clickup.com/api/v2';
 // Helper: Make authenticated request to ClickUp API
 async function clickupFetch(endpoint: string, token: string, options: RequestInit = {}) {
   const url = endpoint.startsWith('http') ? endpoint : `${CLICKUP_API}${endpoint}`;
-  const res = await fetch(url, {
+  const raw = token.trim().replace(/^Bearer\s+/i, '');
+  const doFetch = (authHeader: string) => fetch(url, {
     ...options,
     headers: {
-      Authorization: token.trim(),
+      Authorization: authHeader,
       'Content-Type': 'application/json',
       ...(options.headers || {}),
     },
   });
+  let res: globalThis.Response;
+  try {
+    res = await doFetch(raw);
+    // OAuth access tokens (not pk_ personal tokens) are also accepted as Bearer.
+    if (res.status === 401 && !raw.startsWith('pk_')) res = await doFetch(`Bearer ${raw}`);
+  } catch (e: any) {
+    throw new Error(`Could not reach ClickUp (${e?.cause?.code || e?.message || 'network error'}). Check the server's internet access and try again.`);
+  }
   if (!res.ok) {
     const errBody = await res.text().catch(() => '');
     throw new Error(`ClickUp API error (${res.status}): ${errBody || res.statusText}`);
@@ -32,6 +90,10 @@ async function clickupFetch(endpoint: string, token: string, options: RequestIni
 router.post('/clickup/connect', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { token } = req.body;
+    const clickupCfg = await getClickupOAuthConfig();
+    if (!clickupCfg.enabled) {
+      return res.status(403).json({ error: 'ClickUp integration is currently disabled by your administrator.' });
+    }
     if (!token || typeof token !== 'string' || !token.trim()) {
       return res.status(400).json({ error: 'ClickUp API Token is required. You can generate one in ClickUp Settings -> Apps -> API Token.' });
     }
@@ -230,10 +292,16 @@ async function saveConnection(userId: number, provider: string, data: { accountN
 }
 
 // ClickUp: start sign-in
-router.get('/clickup/auth', requireAuth, (req: AuthRequest, res: Response) => {
-  const clientId = (process.env.CLICKUP_CLIENT_ID || '').trim();
-  if (!clientId || !(process.env.CLICKUP_CLIENT_SECRET || '').trim()) {
-    return res.status(503).json({ error: 'ClickUp OAuth is not configured on the server (CLICKUP_CLIENT_ID / CLICKUP_CLIENT_SECRET).' });
+router.get('/clickup/auth', requireAuth, async (req: AuthRequest, res: Response) => {
+  const { clientId, clientSecret, enabled } = await getClickupOAuthConfig();
+  if (!enabled) {
+    return res.status(403).json({ error: 'ClickUp integration is currently disabled by your administrator.' });
+  }
+  if (!clientId || !clientSecret) {
+    return res.status(503).json({
+      error: 'Sign in with ClickUp is not set up on this server: CLICKUP_CLIENT_ID and CLICKUP_CLIENT_SECRET are missing (set them as server env vars or in Admin > Settings > Integrations). For now, use "Use API Token" with your ClickUp personal token.',
+      missing: ['CLICKUP_CLIENT_ID', 'CLICKUP_CLIENT_SECRET'].filter((k, i) => !(i === 0 ? clientId : clientSecret)),
+    });
   }
   const returnOrigin = requestOriginBase(req);
   const redirectUri = clickupRedirectUri(req);
@@ -257,10 +325,14 @@ router.get('/clickup/callback', async (req: AuthRequest, res: Response) => {
     return back('integrationError=clickup_expired&integrationErrorReason=' + encodeURIComponent('OAuth state expired or invalid.'));
   }
   try {
+    const { clientId, clientSecret } = await getClickupOAuthConfig();
+    if (!clientId || !clientSecret) {
+      throw new Error('ClickUp sign-in is not set up: CLICKUP_CLIENT_ID and CLICKUP_CLIENT_SECRET are missing on the server.');
+    }
     // ClickUp documents these as query parameters; send them in the body too.
     const tokenParams = {
-      client_id: (process.env.CLICKUP_CLIENT_ID || '').trim(),
-      client_secret: (process.env.CLICKUP_CLIENT_SECRET || '').trim(),
+      client_id: clientId,
+      client_secret: clientSecret,
       code,
     };
     const tokenRes = await fetch(`${CLICKUP_API}/oauth/token?${new URLSearchParams(tokenParams).toString()}`, {
@@ -335,10 +407,11 @@ async function trelloFetch(path: string, auth: string | { token: string; apiKey?
 }
 
 async function trelloTokenRequest(body: Record<string, string>) {
+  const { clientId, clientSecret } = await getTrelloOAuthConfig();
   const r = await fetch(ATLASSIAN_TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    body: JSON.stringify({ client_id: trelloClientId(), client_secret: (process.env.TRELLO_CLIENT_SECRET || '').trim(), ...body }),
+    body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, ...body }),
   });
   const data: any = await r.json().catch(() => ({}));
   if (!r.ok || !data.access_token) throw new Error(data.error_description || data.error || `Token request failed (${r.status})`);
@@ -364,18 +437,21 @@ async function getTrelloAccessAuth(conn: typeof connectedAccounts.$inferSelect):
 const b64url = (buf: Buffer) => buf.toString('base64url');
 
 // Trello: start sign-in (PKCE verifier sealed inside signed state + fallback cookie)
-router.get('/trello/auth', requireAuth, (req: AuthRequest, res: Response) => {
+router.get('/trello/auth', requireAuth, async (req: AuthRequest, res: Response) => {
   const returnOrigin = requestOriginBase(req);
+  const { apiKey: trelloApiKey, clientId, clientSecret, enabled } = await getTrelloOAuthConfig();
+  if (!enabled) {
+    return res.status(403).json({ error: 'Trello integration is currently disabled by your administrator.' });
+  }
 
   // Preferred: Trello's own "Allow access" screen (trello.com/1/authorize).
   // Needs a Trello Power-Up API key (TRELLO_API_KEY), with the app origin
   // listed under the Power-Up's "Allowed origins". Trello sends the token
   // back in the URL fragment, which the Settings page posts to /trello/connect.
-  const trelloApiKey = (process.env.TRELLO_API_KEY || '').trim();
   if (trelloApiKey) {
     const params = new URLSearchParams({
       expiration: 'never',
-      name: 'MyPlanner',
+      name: 'Planora',
       scope: 'read',
       response_type: 'token',
       callback_method: 'fragment',
@@ -385,8 +461,11 @@ router.get('/trello/auth', requireAuth, (req: AuthRequest, res: Response) => {
     return res.json({ authUrl: `https://trello.com/1/authorize?${params.toString()}`, flow: 'trello_token' });
   }
 
-  if (!trelloClientId() || !(process.env.TRELLO_CLIENT_SECRET || '').trim()) {
-    return res.status(503).json({ error: 'Trello sign-in is not configured on the server. Add TRELLO_API_KEY (from trello.com/power-ups/admin).' });
+  if (!clientId || !clientSecret) {
+    return res.status(503).json({
+      error: 'Sign in with Trello is not set up on this server: TRELLO_API_KEY is missing (or, for Atlassian OAuth, TRELLO_CLIENT_ID and TRELLO_CLIENT_SECRET). Set them as server env vars or in Admin > Settings > Integrations. For now, use "Use API Token" with your Trello API key and token.',
+      missing: clientId ? ['TRELLO_CLIENT_SECRET'] : ['TRELLO_API_KEY'],
+    });
   }
   const redirectUri = trelloRedirectUri(req);
   const verifier = b64url(crypto.randomBytes(32));
@@ -403,7 +482,7 @@ router.get('/trello/auth', requireAuth, (req: AuthRequest, res: Response) => {
   });
   // Trello OAuth 2.0 on auth.atlassian.com does not take audience=api.atlassian.com
   const params = new URLSearchParams({
-    client_id: trelloClientId(),
+    client_id: clientId,
     scope: TRELLO_SCOPES,
     redirect_uri: redirectUri,
     state,
@@ -471,17 +550,24 @@ router.get('/trello/callback', async (req: AuthRequest, res: Response) => {
 // Trello: direct Key+Token or Bearer Token connect fallback
 router.post('/trello/connect', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
-    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-    // Tokens from the one-click flow were issued for the server's own API key.
+    const rawToken = typeof req.body?.token === 'string' ? req.body.token : '';
+    const rawBodyKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : '';
     const fromOneClick = req.body?.fromOneClick === true;
-    const apiKey = fromOneClick
-      ? (process.env.TRELLO_API_KEY || '').trim()
-      : typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : '';
+    const trelloCfg = await getTrelloOAuthConfig();
+    if (!trelloCfg.enabled) {
+      return res.status(403).json({ error: 'Trello integration is currently disabled by your administrator.' });
+    }
+    const normalized = normalizeTrelloTokenInput(rawToken, rawBodyKey);
+    const token = normalized.token;
+    const apiKey = normalized.apiKey || trelloCfg.apiKey;
+    const isJwtBearer = token.split('.').length === 3;
     if (!token) {
       return res.status(400).json({ error: 'Trello Token is required.' });
     }
-    if (fromOneClick && !apiKey) {
-      return res.status(503).json({ error: 'Trello sign-in is not configured on the server (TRELLO_API_KEY).' });
+    if (!isJwtBearer && !apiKey) {
+      return res.status(fromOneClick ? 503 : 400).json({
+        error: 'Your Trello Power-Up API Key is required alongside your token (from trello.com/power-ups/admin).',
+      });
     }
     const authPayload = apiKey ? { token, apiKey } : token;
     const me: any = await trelloFetch('/members/me?fields=username,fullName,email,avatarUrl', authPayload);
@@ -512,7 +598,13 @@ router.post('/trello/connect', requireAuth, async (req: AuthRequest, res: Respon
     });
   } catch (error: any) {
     console.error('Trello direct connect failed:', error?.message || error);
-    res.status(400).json({ error: error?.message || 'Could not verify Trello credentials. Check your API Key and Token and try again.' });
+    const msg = String(error?.message || '');
+    const friendly = /\((401|400)\)/.test(msg) || /invalid (key|token)/i.test(msg)
+      ? 'Trello rejected the API key or token. Make sure the token was generated for this same API key (trello.com/power-ups/admin → your Power-Up → API key → Token).'
+      : /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT/i.test(msg)
+        ? 'Could not reach Trello from the server. Check the server\'s internet access and try again.'
+        : msg || 'Could not verify Trello credentials. Check your API Key and Token and try again.';
+    res.status(400).json({ error: friendly });
   }
 });
 
@@ -635,10 +727,12 @@ router.post('/trello/import', requireAuth, async (req: AuthRequest, res: Respons
 
 router.get('/trello/status', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
+    const cfg = await getTrelloOAuthConfig();
     const [conn] = await db.select().from(connectedAccounts)
       .where(and(eq(connectedAccounts.userId, req.userId!), eq(connectedAccounts.provider, 'trello'))).limit(1);
-    if (!conn) return res.json({ connected: false, configured: !!(trelloClientId() && process.env.TRELLO_CLIENT_SECRET) });
-    res.json({ connected: true, configured: true, accountName: conn.accountName, accountEmail: conn.accountEmail, connectedAt: conn.createdAt });
+    const configured = !!(cfg.apiKey || (cfg.clientId && cfg.clientSecret));
+    if (!conn) return res.json({ connected: false, configured, hasServerApiKey: !!cfg.apiKey, enabled: cfg.enabled });
+    res.json({ connected: true, configured: true, hasServerApiKey: !!cfg.apiKey, enabled: cfg.enabled, accountName: conn.accountName, accountEmail: conn.accountEmail, connectedAt: conn.createdAt });
   } catch {
     res.json({ connected: false });
   }
@@ -656,6 +750,7 @@ router.post('/trello/disconnect', requireAuth, async (req: AuthRequest, res: Res
 // 2. Check ClickUp Connection Status
 router.get('/clickup/status', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
+    const cfg = await getClickupOAuthConfig();
     const [conn] = await db
       .select()
       .from(connectedAccounts)
@@ -663,7 +758,7 @@ router.get('/clickup/status', requireAuth, async (req: AuthRequest, res: Respons
       .limit(1);
 
     if (!conn) {
-      return res.json({ connected: false, configured: !!(process.env.CLICKUP_CLIENT_ID && process.env.CLICKUP_CLIENT_SECRET) });
+      return res.json({ connected: false, configured: !!(cfg.clientId && cfg.clientSecret), enabled: cfg.enabled });
     }
 
     let meta: any = {};

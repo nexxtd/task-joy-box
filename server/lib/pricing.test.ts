@@ -101,3 +101,126 @@ describe('server pricing engine', () => {
   });
 });
 
+
+import {
+  roundToCleanPrice,
+  convertPrice,
+  computePlanChange,
+  discountAmount,
+  pickBestDiscount,
+  roundMoney,
+  toMinor,
+  fromMinor,
+  yearlySavingsPct,
+  DEFAULT_PLAN_PRICES_USD,
+} from './pricing';
+
+describe('currency conversion and clean rounding', () => {
+  it('rounds 2-decimal currencies to the nearest .99', () => {
+    expect(roundToCleanPrice(36.79, 'EUR')).toBe(36.99);
+    expect(roundToCleanPrice(4.59, 'EUR')).toBe(4.99);
+    expect(roundToCleanPrice(12.22, 'AUD')).toBe(11.99);
+    expect(roundToCleanPrice(0.3, 'GBP')).toBe(0.99);
+  });
+
+  it('rounds zero-decimal currencies to clean whole numbers', () => {
+    expect(roundToCleanPrice(748.5, 'JPY')).toBe(749);
+    expect(roundToCleanPrice(1796.4, 'HUF')).toBe(1799);
+    expect(roundToCleanPrice(23950, 'JPY')).toBe(23999);
+  });
+
+  it('keeps USD exact and honours manual overrides', () => {
+    expect(convertPrice(4.99, 1, 'USD')).toBe(4.99);
+    expect(convertPrice(39.99, 0.92, 'EUR')).toBe(36.99);
+    expect(convertPrice(4.99, 0.92, 'EUR', 3.49)).toBe(3.49);
+    expect(convertPrice(7.99, 150, 'JPY')).toBe(1199);
+  });
+
+  it('converts minor units consistently', () => {
+    expect(toMinor(4.99, 'USD')).toBe(499);
+    expect(toMinor(749, 'JPY')).toBe(749);
+    expect(fromMinor(3699, 'EUR')).toBe(36.99);
+    expect(roundMoney(1.005, 'USD')).toBe(1.01);
+  });
+
+  it('yearly plans save about two months', () => {
+    expect(yearlySavingsPct(DEFAULT_PLAN_PRICES_USD.premium.monthly, DEFAULT_PLAN_PRICES_USD.premium.yearly)).toBe(33);
+    expect(yearlySavingsPct(DEFAULT_PLAN_PRICES_USD.pro.monthly, DEFAULT_PLAN_PRICES_USD.pro.yearly)).toBe(32);
+  });
+});
+
+describe('code discounts', () => {
+  const opts = { currency: 'USD', rate: 1, period: 'monthly' as const };
+  it('takes percentage and fixed discounts off the converted price', () => {
+    expect(discountAmount(10, { kind: 'coupon', label: 'X', pct: 25 }, opts)).toBe(2.5);
+    expect(discountAmount(36.99, { kind: 'coupon', label: 'X', amountUsd: 5 }, { currency: 'EUR', rate: 0.9, period: 'monthly' })).toBe(4.5);
+    expect(discountAmount(3, { kind: 'coupon', label: 'X', amountUsd: 5 }, opts)).toBe(3);
+  });
+  it('limits referral discounts to the first month on yearly plans', () => {
+    expect(discountAmount(60, { kind: 'referral', label: 'R', pct: 20 }, { ...opts, period: 'yearly' })).toBe(1);
+    expect(discountAmount(60, { kind: 'coupon', label: 'C', pct: 20 }, { ...opts, period: 'yearly' })).toBe(12);
+  });
+  it('picks the bigger discount when several codes apply', () => {
+    const a = { kind: 'coupon' as const, label: 'A', pct: 10 };
+    const b = { kind: 'coupon' as const, label: 'B', amountUsd: 3 };
+    expect(pickBestDiscount(20, [a, b], opts)?.label).toBe('B');
+    expect(pickBestDiscount(50, [a, b], opts)?.label).toBe('A');
+    expect(pickBestDiscount(50, [null, undefined], opts)).toBeNull();
+  });
+});
+
+describe('plan change proration', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const start = Date.UTC(2026, 10, 1);
+  const end = start + 30 * day;
+  const base = { currentPeriod: 'monthly' as const, periodStartMs: start, periodEndMs: end, currency: 'USD' };
+
+  it('charges the full price when there is no active plan', () => {
+    const r = computePlanChange({ ...base, currentTier: 'free', currentPrice: 0, periodStartMs: null, periodEndMs: null, newTier: 'premium', newPeriod: 'monthly', newPrice: 4.99, nowMs: start });
+    expect(r.kind).toBe('new');
+    expect(r.chargeToday).toBe(4.99);
+    expect(r.restartsPeriod).toBe(true);
+  });
+
+  it('prorates an upgrade within the same period length', () => {
+    const r = computePlanChange({ ...base, currentTier: 'premium', currentPrice: 5, newTier: 'pro', newPeriod: 'monthly', newPrice: 15, nowMs: start + 15 * day });
+    expect(r.kind).toBe('upgrade');
+    expect(r.chargeToday).toBe(5);
+    expect(r.periodEndMs).toBe(end);
+    expect(r.renewalPrice).toBe(15);
+  });
+
+  it('credits the unused month when moving monthly to yearly', () => {
+    const r = computePlanChange({ ...base, currentTier: 'pro', currentPrice: 8, newTier: 'pro', newPeriod: 'yearly', newPrice: 64.99, nowMs: start + 15 * day });
+    expect(r.kind).toBe('upgrade');
+    expect(r.credit).toBe(4);
+    expect(r.chargeToday).toBe(60.99);
+    expect(r.restartsPeriod).toBe(true);
+    expect(r.periodEndMs).toBeGreaterThan(start + 360 * day);
+  });
+
+  it('schedules downgrades for period end with nothing charged', () => {
+    const r = computePlanChange({ ...base, currentTier: 'pro', currentPrice: 7.99, newTier: 'premium', newPeriod: 'monthly', newPrice: 4.99, nowMs: start + 3 * day });
+    expect(r.kind).toBe('downgrade');
+    expect(r.chargeToday).toBe(0);
+    expect(r.effectiveAtMs).toBe(end);
+    const y2m = computePlanChange({ ...base, currentTier: 'pro', currentPeriod: 'yearly', currentPrice: 64.99, newTier: 'pro', newPeriod: 'monthly', newPrice: 7.99, nowMs: start + 3 * day });
+    expect(y2m.kind).toBe('downgrade');
+  });
+
+  it('cancels at period end when moving to Free', () => {
+    const r = computePlanChange({ ...base, currentTier: 'premium', currentPrice: 4.99, newTier: 'free', newPeriod: 'monthly', newPrice: 0, nowMs: start + day });
+    expect(r.kind).toBe('cancel');
+    expect(r.effectiveAtMs).toBe(end);
+    expect(r.chargeToday).toBe(0);
+  });
+
+  it('extends the period instead of losing credit larger than the new price', () => {
+    const yStart = start;
+    const yEnd = start + 365 * day;
+    const r = computePlanChange({ currentTier: 'premium', currentPeriod: 'yearly', currentPrice: 39.99, periodStartMs: yStart, periodEndMs: yEnd, newTier: 'pro', newPeriod: 'monthly', newPrice: 7.99, currency: 'USD', nowMs: yStart + 10 * day });
+    expect(r.kind).toBe('upgrade');
+    expect(r.chargeToday).toBe(0);
+    expect(r.periodEndMs).toBeGreaterThan(yStart + 40 * day);
+  });
+});

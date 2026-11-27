@@ -23,8 +23,8 @@ interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<any>;
-  signup: (name: string, email: string, password: string) => Promise<any>;
-  loginWithGoogle: (credential: string) => Promise<void>;
+  signup: (name: string, email: string, password: string, extra?: { referralCode?: string; deviceId?: string }) => Promise<any>;
+  loginWithGoogle: (credential: string, extra?: { referralCode?: string; deviceId?: string }) => Promise<void>;
   logout: () => Promise<void>;
   forgotPassword: (email: string) => Promise<{ message: string; resetToken?: string }>;
   resetPassword: (token: string, password: string) => Promise<void>;
@@ -207,11 +207,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return data;
   }, []);
 
-  const signup = useCallback(async (name: string, email: string, password: string) => {
+  const signup = useCallback(async (name: string, email: string, password: string, extra?: { referralCode?: string; deviceId?: string }) => {
     const data = await apiFetch('/api/auth/signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({ name, email, password, ...(extra || {}) }),
     });
     if (data.requiresVerification) return data;
     if (data.user) {
@@ -223,11 +223,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return data;
   }, []);
 
-  const loginWithGoogle = useCallback(async (credential: string) => {
+  const loginWithGoogle = useCallback(async (credential: string, extra?: { referralCode?: string; deviceId?: string }) => {
     const data = await apiFetch('/api/auth/google', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ credential }),
+      body: JSON.stringify({ credential, ...(extra || {}) }),
     });
     // When 2FA is enabled, Google sign-in returns {requires2FA} with exactly
     // one emailed code instead of a session — caller shows the code entry step.

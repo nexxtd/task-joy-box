@@ -6,6 +6,7 @@ import { eq, desc, sql } from 'drizzle-orm';
 import { getSetting } from '../lib/settings.js';
 import { tierRank } from '../lib/tier.js';
 import { resolveEffectiveUserPlan } from '../lib/orgLifecycle.js';
+import { recordFocusXp } from '../lib/xp.js';
 
 const router = Router();
 
@@ -45,8 +46,10 @@ router.get('/sessions', requireAuth, async (req: AuthRequest, res) => {
 router.get('/sessions/today', requireAuth, async (req: AuthRequest, res) => {
   try {
     const userId = req.userId!;
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    // Client passes Date#getTimezoneOffset() so "today" and the streak follow
+    // the user's local day rather than the server's UTC day.
+    const rawTz = Number(req.query.tz);
+    const tzOffsetMin = Number.isFinite(rawTz) && Math.abs(rawTz) <= 14 * 60 ? rawTz : 0;
 
     const sessions = await db
       .select()
@@ -54,11 +57,50 @@ router.get('/sessions/today', requireAuth, async (req: AuthRequest, res) => {
       .where(eq(deepFocusSessions.userId, userId))
       .orderBy(desc(deepFocusSessions.createdAt));
 
-    const today = todayStart.toISOString().split('T')[0];
-    const todaySessions = sessions.filter(s => s.createdAt.startsWith(today));
+    const toMs = (value: string) => {
+      const s = String(value).replace(' ', 'T');
+      return Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(s) ? s : `${s}Z`);
+    };
+    const localDay = (ms: number) => new Date(ms - tzOffsetMin * 60000).toISOString().slice(0, 10);
+    const today = localDay(Date.now());
 
+    const minutesByDay = new Map<string, number>();
+    for (const s of sessions) {
+      const ms = toMs(s.createdAt);
+      if (!Number.isFinite(ms)) continue;
+      const day = localDay(ms);
+      minutesByDay.set(day, (minutesByDay.get(day) || 0) + s.durationMinutes);
+    }
+    const todaySessions = sessions.filter(s => {
+      const ms = toMs(s.createdAt);
+      return Number.isFinite(ms) && localDay(ms) === today;
+    });
     const totalMinutes = todaySessions.reduce((acc, s) => acc + s.durationMinutes, 0);
-    res.json({ sessions: todaySessions.length, minutes: totalMinutes });
+
+    // Streak: consecutive local days with at least one session, ending today
+    // (or yesterday, so the streak isn't shown as broken before today's first session).
+    const DAY = 86400000;
+    let cursor = Date.now();
+    if (!minutesByDay.has(today)) cursor -= DAY;
+    let streakDays = 0;
+    while (minutesByDay.has(localDay(cursor))) {
+      streakDays += 1;
+      cursor -= DAY;
+    }
+
+    const last7 = Array.from({ length: 7 }, (_, i) => {
+      const day = localDay(Date.now() - (6 - i) * DAY);
+      return { date: day, minutes: minutesByDay.get(day) || 0 };
+    });
+
+    res.json({
+      sessions: todaySessions.length,
+      minutes: totalMinutes,
+      totalMinutes,
+      sessionsCompleted: todaySessions.filter(s => s.completed).length,
+      streakDays,
+      last7,
+    });
   } catch (err) {
     console.error('Error fetching today deep focus stats:', err);
     res.status(500).json({ error: 'Failed to fetch today stats' });
@@ -86,7 +128,10 @@ router.post('/sessions', requireAuth, async (req: AuthRequest, res) => {
       })
       .returning();
 
-    res.status(201).json(session);
+    // XP: 1/min (+ bonus for a full session); under the minimum earns nothing.
+    const fullSession = typeof req.body.fullSession === 'boolean' ? req.body.fullSession : !!completed;
+    const xp = await recordFocusXp(userId, session.id, durationMinutes, fullSession);
+    res.status(201).json({ ...session, xpAwarded: xp.awarded, xp });
   } catch (err) {
     console.error('Error saving deep focus session:', err);
     res.status(500).json({ error: 'Failed to save session' });

@@ -9,14 +9,37 @@ export interface DraggedPlannerItem {
   projectName?: string;
 }
 
+export const PLANNER_DRAG_HOVER_EVENT = 'planner-drag-hover';
+export const PLANNER_CHAT_DROP_EVENT = 'planner-chat-drop';
+/** Fired on window whenever a planner drag starts or ends (detail: { item }). */
+export const PLANNER_DRAG_STATE_EVENT = 'planner-drag-state';
+
 let activeDraggedItem: DraggedPlannerItem | null = null;
+let pointerDraggedItem: DraggedPlannerItem | null = null;
+let pointerDragDropHandled = false;
+let pointerListenersAttached = false;
+let lastPointer: { x: number; y: number } | null = null;
+let lastBroadcastItem: DraggedPlannerItem | null = null;
+
+function broadcastDragState() {
+  if (typeof window === 'undefined') return;
+  const item = activeDraggedItem ?? pointerDraggedItem;
+  if (item === lastBroadcastItem) return;
+  lastBroadcastItem = item;
+  try {
+    window.dispatchEvent(new CustomEvent(PLANNER_DRAG_STATE_EVENT, { detail: { item } }));
+  } catch {
+    // Ignore environments without CustomEvent.
+  }
+}
 
 export function setActiveDraggedPlannerItem(item: DraggedPlannerItem | null): void {
   activeDraggedItem = item;
+  broadcastDragState();
 }
 
 export function getActiveDraggedPlannerItem(): DraggedPlannerItem | null {
-  return activeDraggedItem;
+  return activeDraggedItem ?? pointerDraggedItem;
 }
 
 export function startPlannerItemDrag(
@@ -24,11 +47,7 @@ export function startPlannerItemDrag(
   item: DraggedPlannerItem,
 ): boolean {
   const target = e.target as HTMLElement | null;
-  if (
-    target?.closest(
-      'input, textarea, select, [contenteditable="true"], .kanban-grip, [data-rfd-drag-handle-draggable-id], [class*="cursor-grab"]',
-    )
-  ) {
+  if (target?.closest('input, textarea, select, [contenteditable="true"], button, a')) {
     return false;
   }
   const payload: DraggedPlannerItem = {
@@ -48,9 +67,177 @@ export function startPlannerItemDrag(
   } catch {
     // Ignore environments with synthetic/restricted dataTransfer objects.
   }
+  // A pangea drag handle around this row cancels the native drag (preventDefault
+  // on dragstart), so no dragend ever fires. Clear the stale payload then, and
+  // on any dragend, so chats don't keep showing a drop target.
+  if (typeof window !== 'undefined') {
+    const native = (e as unknown as { nativeEvent?: Event }).nativeEvent;
+    const clearIfStale = () => {
+      if (activeDraggedItem === payload) setActiveDraggedPlannerItem(null);
+    };
+    window.setTimeout(() => {
+      if (native?.defaultPrevented) clearIfStale();
+    }, 0);
+    const onEnd = () => {
+      window.removeEventListener('dragend', onEnd, true);
+      window.setTimeout(clearIfStale, 0);
+    };
+    window.addEventListener('dragend', onEnd, true);
+  }
   return true;
 }
 
 export function endPlannerItemDrag(): void {
   setActiveDraggedPlannerItem(null);
+}
+
+function findDropzoneAtPoint(clientX: number, clientY: number): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  if (typeof document.elementsFromPoint === 'function') {
+    const stack = document.elementsFromPoint(clientX, clientY);
+    for (const el of stack) {
+      const dz = (el as HTMLElement).closest?.('[data-planner-chat-dropzone]');
+      if (dz instanceof HTMLElement) return dz;
+    }
+  }
+  const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+  const dz = el?.closest?.('[data-planner-chat-dropzone]');
+  return dz instanceof HTMLElement ? dz : null;
+}
+
+function pointFromEvent(e: PointerEvent | MouseEvent | TouchEvent): { x: number; y: number } | null {
+  const touchEvent = e as TouchEvent;
+  if (touchEvent.changedTouches && touchEvent.changedTouches.length > 0) {
+    const t = touchEvent.changedTouches[0];
+    return { x: t.clientX, y: t.clientY };
+  }
+  const m = e as MouseEvent;
+  if (typeof m.clientX === 'number' && typeof m.clientY === 'number') return { x: m.clientX, y: m.clientY };
+  return null;
+}
+
+let lastHoverTarget: HTMLElement | null = null;
+
+function handleGlobalPointerMove(e: PointerEvent | MouseEvent | TouchEvent) {
+  if (!pointerDraggedItem || typeof window === 'undefined') return;
+  const point = pointFromEvent(e);
+  if (!point) return;
+  lastPointer = point;
+  const target = findDropzoneAtPoint(point.x, point.y);
+  // pointermove + mousemove both fire for one gesture; skip duplicate events
+  // that don't change the hovered dropzone.
+  if (target === lastHoverTarget && e.type === 'mousemove') return;
+  lastHoverTarget = target;
+  window.dispatchEvent(
+    new CustomEvent(PLANNER_DRAG_HOVER_EVENT, {
+      detail: {
+        item: pointerDraggedItem,
+        target,
+        clientX: point.x,
+        clientY: point.y,
+      },
+    }),
+  );
+}
+
+function dropOnZoneAt(item: DraggedPlannerItem, x: number, y: number): boolean {
+  const dropzone = findDropzoneAtPoint(x, y);
+  if (!dropzone) return false;
+  pointerDragDropHandled = true;
+  // The pangea onDragEnd sees finishPointerPlannerDrag() === true and skips
+  // its reorder, so no synthetic Escape is needed (it used to close open
+  // dialogs/side panels right after the drop).
+  dropzone.dispatchEvent(
+    new CustomEvent(PLANNER_CHAT_DROP_EVENT, {
+      detail: item,
+      bubbles: true,
+    }),
+  );
+  return true;
+}
+
+function handleGlobalPointerUp(e: PointerEvent | MouseEvent | TouchEvent) {
+  if (!pointerDraggedItem || typeof window === 'undefined') return;
+  const item = pointerDraggedItem;
+  const point = pointFromEvent(e) ?? lastPointer;
+  window.dispatchEvent(
+    new CustomEvent(PLANNER_DRAG_HOVER_EVENT, {
+      detail: { item: null, target: null, clientX: point?.x ?? 0, clientY: point?.y ?? 0 },
+    }),
+  );
+  if (point) dropOnZoneAt(item, point.x, point.y);
+  detachGlobalPointerBridge();
+}
+
+// A touch drag can cancel the pointer stream (pointercancel) while the pangea
+// touch sensor keeps dragging. Keep the bridge alive and rely on touchmove /
+// touchend (or finishPointerPlannerDrag's last-point fallback) instead.
+function handleGlobalPointerCancel() {
+  /* intentionally keep listening */
+}
+
+function attachGlobalPointerBridge() {
+  if (typeof window === 'undefined' || pointerListenersAttached) return;
+  pointerListenersAttached = true;
+  window.addEventListener('pointermove', handleGlobalPointerMove, true);
+  window.addEventListener('mousemove', handleGlobalPointerMove, true);
+  window.addEventListener('pointerup', handleGlobalPointerUp, true);
+  window.addEventListener('mouseup', handleGlobalPointerUp, true);
+  window.addEventListener('touchmove', handleGlobalPointerMove, { capture: true, passive: true });
+  window.addEventListener('touchend', handleGlobalPointerUp, true);
+  window.addEventListener('pointercancel', handleGlobalPointerCancel, true);
+}
+
+function detachGlobalPointerBridge() {
+  pointerDraggedItem = null;
+  lastPointer = null;
+  lastHoverTarget = null;
+  broadcastDragState();
+  if (typeof window === 'undefined' || !pointerListenersAttached) return;
+  pointerListenersAttached = false;
+  window.removeEventListener('pointermove', handleGlobalPointerMove, true);
+  window.removeEventListener('mousemove', handleGlobalPointerMove, true);
+  window.removeEventListener('pointerup', handleGlobalPointerUp, true);
+  window.removeEventListener('mouseup', handleGlobalPointerUp, true);
+  window.removeEventListener('touchmove', handleGlobalPointerMove, true);
+  window.removeEventListener('touchend', handleGlobalPointerUp, true);
+  window.removeEventListener('pointercancel', handleGlobalPointerCancel, true);
+}
+
+export function beginPointerPlannerDrag(item: DraggedPlannerItem): void {
+  pointerDragDropHandled = false;
+  // During a pangea drag the row's native dragstart/dragend don't fire, so a
+  // payload left over from an earlier native drag would shadow this item.
+  activeDraggedItem = null;
+  pointerDraggedItem = {
+    type: item.type,
+    id: String(item.id),
+    title: item.title || (item.type === 'note' ? 'Untitled note' : 'Untitled task'),
+    ...(item.column ? { column: item.column } : {}),
+    ...(item.projectId !== undefined ? { projectId: item.projectId } : {}),
+    ...(item.projectName ? { projectName: item.projectName } : {}),
+  };
+  lastPointer = null;
+  lastHoverTarget = null;
+  attachGlobalPointerBridge();
+  broadcastDragState();
+}
+
+export function finishPointerPlannerDrag(): boolean {
+  // Fallback: the release event never reached us (touch cancel, a child that
+  // stopped propagation, ...). Use the last pointer position we saw.
+  if (!pointerDragDropHandled && pointerDraggedItem && lastPointer) {
+    dropOnZoneAt(pointerDraggedItem, lastPointer.x, lastPointer.y);
+  }
+  const handled = pointerDragDropHandled;
+  pointerDragDropHandled = false;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(PLANNER_DRAG_HOVER_EVENT, {
+        detail: { item: null, target: null, clientX: 0, clientY: 0 },
+      }),
+    );
+  }
+  detachGlobalPointerBridge();
+  return handled;
 }

@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { Board, Task, TaskActivity, Column, Checklist, ChecklistItem } from '@/types/board';
 import { emptyBoard } from '@/data/initialBoard';
 import { useAuth } from '@/context/AuthContext';
+import { PLAN_LIMITS, normalizePlanTier } from '@/lib/planLimits';
+import { toast } from '@/hooks/use-toast';
 import {
   appendActivityEntries,
   computeTaskUpdateActivityTexts,
@@ -58,6 +60,22 @@ function getBoardKey(userId: number) {
   return `board_${userId}`;
 }
 
+// Set while local edits have not been confirmed by the server. Survives a
+// reload so edits made just before closing the tab are pushed on next boot
+// instead of being overwritten by the (older) server snapshot.
+function getPendingKey(userId: number) {
+  return `board_pending_${userId}`;
+}
+function markPending(userId: number) {
+  try { localStorage.setItem(getPendingKey(userId), '1'); } catch {}
+}
+function clearPending(userId: number) {
+  try { localStorage.removeItem(getPendingKey(userId)); } catch {}
+}
+function hasPending(userId: number) {
+  try { return localStorage.getItem(getPendingKey(userId)) === '1'; } catch { return false; }
+}
+
 async function loadBoard(userId: number, cachedBoard: Board | null): Promise<Board> {
   // 1) Return the cached board IMMEDIATELY if present (instant load).
   //    The cache is parsed by the caller and handed in, so a board (which can
@@ -87,16 +105,41 @@ async function loadBoard(userId: number, cachedBoard: Board | null): Promise<Boa
   return { ...emptyBoard };
 }
 
-async function saveBoard(userId: number, board: Board, retryCount = 0): Promise<boolean> {
+type SaveResult = { ok: boolean; message?: string; warning?: string };
+
+// Save problems must never be silent: a rejected/failed save keeps the dirty
+// flag (the flush retries with backoff) and tells the user why. Toasts are
+// throttled so a retry loop doesn't spam.
+let lastSaveToastAt = 0;
+let lastSaveToastMsg = '';
+function notifySaveProblem(title: string, description: string, destructive = true) {
+  const now = Date.now();
+  if (description === lastSaveToastMsg && now - lastSaveToastAt < 120_000) return;
+  lastSaveToastAt = now;
+  lastSaveToastMsg = description;
+  toast({ title, description, ...(destructive ? { variant: 'destructive' as const } : {}) });
+}
+
+async function readServerMessage(response: Response): Promise<string> {
+  try {
+    const data = await response.json();
+    return String(data?.message || data?.error || '') || `Server error ${response.status}`;
+  } catch {
+    return `Server error ${response.status}`;
+  }
+}
+
+async function saveBoard(userId: number, board: Board, retryCount = 0): Promise<SaveResult> {
   // localStorage is best-effort only (5MB quota; boards with image data URLs
   // can exceed it). A quota failure must never block the server save below.
   try {
     localStorage.setItem(getBoardKey(userId), JSON.stringify(board));
   } catch { /* server snapshot remains the source of truth */ }
   try {
-
+    // Generous timeout: boards with inlined images can be several MB and a
+    // 5s abort made every save of a large board fail.
     const ac = new AbortController();
-    const at = setTimeout(() => ac.abort(), 5000);
+    const at = setTimeout(() => ac.abort(), 30000);
     const response = await fetch('/api/boards/snapshot', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -106,17 +149,23 @@ async function saveBoard(userId: number, board: Board, retryCount = 0): Promise<
     });
     clearTimeout(at);
     if (!response.ok) {
-      if (response.status === 403 || response.status === 400) return false;
-      throw new Error(`Server error: ${response.status}`);
+      const message = await readServerMessage(response);
+      // Client errors won't succeed on an immediate retry; the flush backoff retries later.
+      if (response.status >= 400 && response.status < 500) return { ok: false, message };
+      throw new Error(message);
     }
-    return true;
-  } catch (err) {
+    const data = await response.json().catch(() => null);
+    return { ok: true, warning: data?.limitReached ? String(data.message || '') : undefined };
+  } catch (err: any) {
     console.error('Failed to save board to server:', err);
     if (retryCount < 1) {
       await new Promise(resolve => setTimeout(resolve, 500));
       return saveBoard(userId, board, retryCount + 1);
     }
-    return false;
+    const message = err?.name === 'AbortError'
+      ? 'The server took too long to respond.'
+      : (err?.message && !/Failed to fetch|NetworkError/i.test(err.message) ? err.message : 'You appear to be offline.');
+    return { ok: false, message };
   }
 }
 
@@ -142,6 +191,16 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const boardRef = useRef<Board>({ ...emptyBoard });
   const dirtyRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // revRef bumps on every local mutation; appliedRevRef is the revision that
+  // boardRef reflects. A save only clears the dirty flag when no newer edit
+  // arrived while it was in flight (previously an edit made during a save was
+  // marked clean and silently never uploaded). savingRef serialises uploads so
+  // an older snapshot can never land on the server after a newer one.
+  const revRef = useRef(0);
+  const appliedRevRef = useRef(0);
+  const savingRef = useRef(false);
+  const flushRef = useRef<() => void>(() => {});
+  const failCountRef = useRef(0);
 
   const flushBoardSave = useCallback(() => {
     if (saveTimerRef.current) {
@@ -149,14 +208,39 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       saveTimerRef.current = null;
     }
     if (!dirtyRef.current || !user) return;
+    if (savingRef.current) return; // the in-flight save re-flushes when it ends
+    const rev = appliedRevRef.current;
     const boardToSave = boardRef.current;
-    saveBoard(user.id, boardToSave).then(ok => {
-      if (ok) {
+    const userId = user.id;
+    savingRef.current = true;
+    saveBoard(userId, boardToSave).then(res => {
+      savingRef.current = false;
+      if (!res.ok) {
+        // Keep dirty + pending; retry with backoff and tell the user.
+        failCountRef.current += 1;
+        setSyncStatus('offline');
+        notifySaveProblem("Tasks aren't saving", `${res.message || 'Save failed.'} Your changes are kept on this device and will retry automatically.`);
+        const delay = Math.min(60_000, 5_000 * 2 ** Math.min(failCountRef.current - 1, 4));
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = setTimeout(() => flushRef.current(), delay);
+        return;
+      }
+      if (failCountRef.current > 0) {
+        failCountRef.current = 0;
+        toast({ title: 'Tasks saved', description: 'Your pending changes are synced again.' });
+      }
+      setSyncStatus('synced');
+      if (res.warning) notifySaveProblem('Plan limit reached', res.warning);
+      setLastSyncTime(new Date());
+      if (revRef.current === rev) {
         dirtyRef.current = false;
-        setLastSyncTime(new Date());
+        clearPending(userId);
+      } else {
+        saveTimerRef.current = setTimeout(() => flushRef.current(), 0);
       }
     });
   }, [user]);
+  flushRef.current = flushBoardSave;
 
   useEffect(() => {
     if (user) {
@@ -177,6 +261,9 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (cached) {
         setBoard(cached); boardRef.current = cached; setLoading(false); setLastSyncTime(new Date());
+        // Unsaved edits from the previous session: push them instead of
+        // letting a later server pull overwrite them.
+        if (hasPending(user.id)) dirtyRef.current = true;
       } else {
         const def = { ...emptyBoard, columns: [{ id: 'col-to-do', title: 'To Do', order: 0, projectId: null, color: '' }, { id: 'col-in-progress', title: 'In Progress', order: 1, projectId: null, color: '' }, { id: 'col-done', title: 'Done', order: 2, projectId: null, color: '' }] };
         // No local cache — render defaults locally but NEVER push them to
@@ -219,7 +306,10 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           try { localStorage.setItem(getBoardKey(user.id), JSON.stringify(loaded)); } catch {}
         } else if (cur !== nxt && !isLocalDefaultEmpty) {
           // Local is authoritative; push it to server instead of pulling stale server data
-          saveBoard(user.id, boardRef.current);
+          // (through the flush so failures are reported and retried).
+          dirtyRef.current = true;
+          markPending(user.id);
+          flushBoardSave();
         }
         setLoading(false);
       }).catch(() => setLoading(false));
@@ -254,8 +344,8 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const blob = new Blob([JSON.stringify({ boardData: boardToSave })], { type: 'application/json' });
           const ok = navigator.sendBeacon('/api/boards/snapshot', blob);
           if (ok) {
-            dirtyRef.current = false;
-            if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
+            // A queued beacon is not a confirmed save (the server may still
+            // reject it), so keep the dirty flag: the next flush re-sends.
             return;
           }
         }
@@ -291,6 +381,7 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           flushBoardSave();
           return;
         }
+        const revAtStart = revRef.current;
         try {
           const vc = new AbortController();
           const tid = setTimeout(() => vc.abort(), 4000);
@@ -299,7 +390,8 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (res.ok) {
             const data = await res.json();
             const serverBoard = data?.board ?? (data && typeof data === 'object' && 'columns' in data ? data : null);
-            if (serverBoard) {
+            // Never replace edits made while the request was in flight.
+            if (serverBoard?.columns && !dirtyRef.current && revRef.current === revAtStart) {
               const localBoardStr = JSON.stringify(boardRef.current);
               const serverBoardStr = JSON.stringify(serverBoard);
               if (serverBoardStr !== localBoardStr) {
@@ -328,16 +420,22 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const actorName = resolveActivityActor(user);
 
   const persist = useCallback((updater: (b: Board) => Board) => {
+    // Mark dirty synchronously (not inside the updater, which React may run
+    // later) so a flush/focus-sync can never treat this edit as saved.
+    revRef.current += 1;
+    const rev = revRef.current;
+    dirtyRef.current = true;
+    if (user) markPending(user.id);
     setBoard(prev => {
       const next = updater(prev);
       boardRef.current = next;
-      dirtyRef.current = true;
+      appliedRevRef.current = Math.max(appliedRevRef.current, rev);
       try { if (user) localStorage.setItem(getBoardKey(user.id), JSON.stringify(next)); } catch {}
       return next;
     });
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(flushBoardSave, 0);
-  }, [flushBoardSave, user]);
+    saveTimerRef.current = setTimeout(() => flushRef.current(), 0);
+  }, [user]);
 
   const logActivity = useCallback((taskId: string, text: string) => {
     persist(prev => ({
@@ -390,6 +488,9 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const tasksInCol = b.tasks.filter(t => t.columnId === columnId);
       const now = new Date().toISOString();
       const newTask: Task = {
+        // Keep every field the caller passed (assignees, goal fields, etc.);
+        // the explicit fields below only normalise defaults.
+        ...details,
         id: taskId,
         title,
       description: details.description || '',
@@ -466,7 +567,13 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [persist, logActivity]);
 
   const moveTask = useCallback((taskId: string, toColumnId: string, newOrder: number) => {
-    let moveText: string | null = null;
+    // Pre-computed from boardRef: the updater may run after this function
+    // returns, so a value assigned inside it can still be null below.
+    const cur = boardRef.current;
+    const curTask = cur.tasks.find(t => t.id === taskId);
+    let moveText: string | null = curTask
+      ? `Moved from "${cur.columns.find(c => c.id === curTask.columnId)?.title || 'unknown'}" to "${cur.columns.find(c => c.id === toColumnId)?.title || 'unknown'}"`
+      : null;
     let movedSnapshot: Task | null = null;
     persist(b => {
       const task = b.tasks.find(t => t.id === taskId);
@@ -507,36 +614,26 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (moveText) logActivity(taskId, moveText);
   }, [persist, handleRecurrence, logActivity]);
 
-  // Auto-delete completed tasks after 5 days
+  // Auto-delete completed tasks per plan (Free 5 days, Premium 30, Pro never),
+  // matching the server rule. Previously this deleted after 5 days for every
+  // plan and wrote outside persist(), so boardRef/dirty tracking went stale.
+  const autoDeleteDays = PLAN_LIMITS.taskAutoDeleteDays[normalizePlanTier(user?.subscriptionTier)];
   useEffect(() => {
     const cleanup = () => {
-      const fiveDaysAgo = new Date();
-      fiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5);
-      
-      setBoard(prev => {
-        const hasOld = prev.tasks.some(t => {
-          if (!t.completed || !t.completedAt) return false;
-          return new Date(t.completedAt) < fiveDaysAgo;
-        });
-        
-        if (!hasOld) return prev;
-        
-        const next = {
-          ...prev,
-          tasks: prev.tasks.filter(t => {
-            if (!t.completed || !t.completedAt) return true;
-            return new Date(t.completedAt) >= fiveDaysAgo;
-          }),
-        };
-        if (user) saveBoard(user.id, next);
-        return next;
+      if (!user || !Number.isFinite(autoDeleteDays)) return;
+      const cutoff = Date.now() - Number(autoDeleteDays) * 24 * 60 * 60 * 1000;
+      const isOld = (t: Task) => !!t.completed && !!t.completedAt && new Date(t.completedAt).getTime() < cutoff;
+      if (!boardRef.current.tasks.some(isOld)) return;
+      persist(prev => {
+        if (!prev.tasks.some(isOld)) return prev;
+        return { ...prev, tasks: prev.tasks.filter(t => !isOld(t)) };
       });
     };
     
     cleanup(); // Run on mount
     const timer = setInterval(cleanup, 60 * 60 * 1000); // Check every hour
     return () => clearInterval(timer);
-  }, [user]);
+  }, [user, autoDeleteDays, persist]);
 
   const addColumn = useCallback((title: string, projectId?: number | null) => {
     persist(b => {
@@ -546,25 +643,23 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [persist]);
 
   const ensureProjectColumns = useCallback((projectId: number): Column[] => {
-    let resultCols: Column[] = [];
+    // Resolved synchronously from boardRef: the old version returned a value
+    // assigned inside the setState updater, which React may run later, so
+    // callers often got [] and no column was selected.
+    const existing = boardRef.current.columns
+      .filter(c => c.projectId === projectId)
+      .sort((a, b) => a.order - b.order);
+    if (existing.length > 0) return existing;
+    const defaultCols: Column[] = [
+      { id: `col-proj-${projectId}-to-do`, title: 'To Do', order: 0, color: 'hsl(var(--muted-foreground))', projectId },
+      { id: `col-proj-${projectId}-in-progress`, title: 'In Progress', order: 1, color: 'hsl(var(--muted-foreground))', projectId },
+      { id: `col-proj-${projectId}-done`, title: 'Done', order: 2, color: 'hsl(var(--muted-foreground))', projectId },
+    ];
     persist(b => {
-      const existing = b.columns.filter(c => c.projectId === projectId).sort((a, b) => a.order - b.order);
-      if (existing.length > 0) {
-        resultCols = existing;
-        return b;
-      }
-      const defaultCols: Column[] = [
-        { id: `col-proj-${projectId}-to-do`, title: 'To Do', order: 0, color: 'hsl(var(--muted-foreground))', projectId },
-        { id: `col-proj-${projectId}-in-progress`, title: 'In Progress', order: 1, color: 'hsl(var(--muted-foreground))', projectId },
-        { id: `col-proj-${projectId}-done`, title: 'Done', order: 2, color: 'hsl(var(--muted-foreground))', projectId },
-      ];
-      resultCols = defaultCols;
-      return {
-        ...b,
-        columns: [...b.columns, ...defaultCols],
-      };
+      if (b.columns.some(c => c.projectId === projectId)) return b;
+      return { ...b, columns: [...b.columns, ...defaultCols] };
     });
-    return resultCols;
+    return defaultCols;
   }, [persist]);
 
   const updateColumn = useCallback((columnId: string, updates: Partial<Column>) => {

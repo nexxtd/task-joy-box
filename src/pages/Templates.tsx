@@ -22,11 +22,41 @@ import {
   Loader2,
   KeyRound,
   Lock,
+  Rocket,
+  Megaphone,
+  Briefcase,
+  Code,
+  Package,
+  Users,
+  Mic,
+  ClipboardList,
+  FileText,
+  ChartColumn,
+  GraduationCap,
+  BookOpen,
+  Target,
+  CalendarDays,
+  Sun,
+  House,
+  Plane,
+  Star,
+  Wallet,
+  Repeat,
+  Dumbbell,
+  Flame,
+  Trophy,
+  PenLine,
+  Utensils,
+  Bug,
+  HeartPulse,
+  Lightbulb,
+  type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useBoardContext } from '@/context/BoardContext';
 import { useNotesContext } from '@/context/NotesContext';
 import { PRIORITY_CONFIG, Task, TaskTemplate } from '@/types/board';
+import { CustomSelect } from '@/components/shared/CustomPickers';
 import {
   createTemplate,
   fetchPublicTemplates,
@@ -42,7 +72,19 @@ import {
 import {
   DEFAULT_GALLERY_TEMPLATES,
   DEFAULT_TEMPLATE_TAGS,
+  DEFAULT_TEMPLATE_CATEGORIES,
+  TEMPLATE_GROUPS,
+  type DefaultTemplateIcon,
 } from '../../shared/defaultTemplates';
+
+const TEMPLATE_ICONS: Record<DefaultTemplateIcon, LucideIcon> = {
+  rocket: Rocket, megaphone: Megaphone, briefcase: Briefcase, code: Code, package: Package,
+  users: Users, mic: Mic, clipboard: ClipboardList, file: FileText, chart: ChartColumn,
+  graduation: GraduationCap, book: BookOpen, target: Target, calendar: CalendarDays, sun: Sun,
+  home: House, plane: Plane, star: Star, wallet: Wallet, repeat: Repeat, dumbbell: Dumbbell,
+  flame: Flame, trophy: Trophy, pen: PenLine, utensils: Utensils, bug: Bug, heart: HeartPulse,
+  lightbulb: Lightbulb,
+};
 import CopyShareCode from '@/components/CopyShareCode';
 import { toast } from '@/hooks/use-toast';
 
@@ -64,6 +106,13 @@ interface GalleryTemplateItem {
   checklists: Array<{ id?: string; title?: string; items?: Array<{ id?: string; text: string }> }>;
   labels: any[];
   images?: any[];
+  category?: string;
+  icon?: DefaultTemplateIcon;
+  group?: string;
+  summary?: string;
+  columns?: string[];
+  exampleTasks?: string[];
+  exampleNotes?: string[];
   isPublic?: boolean;
   shareCode?: string | null;
   raw: TaskTemplate | null;
@@ -96,6 +145,8 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
   );
   const [sourceFilter, setSourceFilter] = useState<'all' | GallerySource>('all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'urgent' | 'high' | 'medium' | 'low'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [groupFilter, setGroupFilter] = useState<string>('all');
   const [selectedTags, setSelectedTags] = useState<string[]>(
     initialTagParam && DEFAULT_TEMPLATE_TAGS.includes(initialTagParam as any) ? [initialTagParam] : [],
   );
@@ -168,6 +219,13 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
         checklists: def.checklists,
         labels: def.labels || [],
         images: [],
+        category: def.category,
+        icon: def.icon,
+        group: def.group,
+        summary: def.summary,
+        columns: def.columns,
+        exampleTasks: def.exampleTasks,
+        exampleNotes: def.exampleNotes,
         isPublic: true,
         shareCode: null,
         raw: null,
@@ -278,7 +336,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
   // Filter against a deferred query so typing never waits on re-rendering the grid.
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const sourceCounts = useMemo(() => {
-    const counts = { all: allTemplates.length, default: 0, public: 0, mine: 0 };
+    const counts: Record<'all' | GallerySource, number> = { all: allTemplates.length, default: 0, community: 0, mine: 0 };
     for (const item of allTemplates) {
       counts[item.source] += 1;
     }
@@ -294,6 +352,8 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
       if (typeFilter !== 'all' && item.kind !== typeFilter) return false;
       if (sourceFilter !== 'all' && item.source !== sourceFilter) return false;
       if (priorityFilter !== 'all' && item.priority !== priorityFilter) return false;
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      if (groupFilter !== 'all' && item.group !== groupFilter) return false;
       if (selectedTags.length > 0) {
         const hasAll = selectedTags.every(tag => item.templateTags.includes(tag));
         if (!hasAll) return false;
@@ -305,6 +365,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
           item.description,
           item.authorName,
           item.shareCode || '',
+          item.category || '',
           ...item.templateTags,
         ]
           .join(' ')
@@ -313,7 +374,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
       }
       return true;
     });
-  }, [allTemplates, typeFilter, sourceFilter, priorityFilter, selectedTags, deferredSearchQuery]);
+  }, [allTemplates, typeFilter, sourceFilter, priorityFilter, categoryFilter, groupFilter, selectedTags, deferredSearchQuery]);
 
   // Keep a valid selected template for the live Preview pane
   useEffect(() => {
@@ -562,6 +623,8 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
     setTypeFilter('all');
     setSourceFilter('all');
     setPriorityFilter('all');
+    setCategoryFilter('all');
+    setGroupFilter('all');
     setSelectedTags([]);
     if (searchParams.has('type') || searchParams.has('tag')) {
       setSearchParams({}, { replace: true });
@@ -572,28 +635,28 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
     <div className={`flex-1 flex flex-col min-h-0 overflow-hidden bg-background ${embedded ? 'w-full rounded-2xl border border-border shadow-sm min-h-[560px] h-full' : ''}`}>
       {/* Header */}
       <header className="px-4 sm:px-6 py-3.5 border-b border-border bg-card flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0 flex-1 basis-64">
           <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
             <LayoutTemplate className="w-5 h-5" />
           </div>
-          <div>
-            <h1 className="text-lg font-black text-foreground">Templates Library</h1>
-            <p className="text-xs text-muted-foreground">
+          <div className="min-w-0">
+            <h1 className="text-lg font-black text-foreground truncate">Templates Library</h1>
+            <p className="text-xs text-muted-foreground truncate">
               Browse built-in default templates, public community templates, and your own saved templates.
             </p>
           </div>
         </div>
 
         {/* Share code quick lookup */}
-        <div className="flex items-center gap-2">
-          <div className="relative">
+        <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
+          <div className="relative flex-1 sm:flex-none min-w-0">
             <KeyRound className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               value={redeemCode}
               onChange={e => setRedeemCode(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && void handleRedeemShareCode()}
               placeholder="Share code (TASK-... / NOTE-...)"
-              className="pl-8 pr-3 py-2 rounded-xl border border-border bg-muted/40 text-xs font-mono uppercase placeholder:normal-case placeholder:font-sans text-foreground outline-none focus:border-primary w-52 sm:w-60"
+              className="pl-8 pr-3 py-2 rounded-xl border border-border bg-muted/40 text-xs font-mono uppercase placeholder:normal-case placeholder:font-sans text-foreground outline-none focus:border-primary w-full sm:w-60"
             />
           </div>
           <button
@@ -610,7 +673,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
       {/* Main 3-Pane Body: Left Filters + Search | Center Template Cards | Right Preview */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
         {/* LEFT RAIL: Search bar + Filters */}
-        <aside className="w-full lg:w-72 flex-shrink-0 border-b lg:border-b-0 lg:border-r border-border bg-card/40 overflow-y-auto p-4 space-y-5">
+        <aside className="w-full lg:w-60 xl:w-72 flex-shrink-0 border-b lg:border-b-0 lg:border-r border-border bg-card/40 overflow-y-auto p-4 space-y-5">
           {/* Search Bar */}
           <div>
             <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5 block">
@@ -739,25 +802,46 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
             </div>
           </div>
 
+          {/* Category Filter (default gallery shelves) */}
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
+              Category
+            </p>
+            <CustomSelect
+              ariaLabel="Category filter"
+              size="sm"
+              className="w-full"
+              value={categoryFilter}
+              onChange={v => setCategoryFilter(v)}
+              options={[
+                { value: 'all', label: 'All Categories' },
+                ...DEFAULT_TEMPLATE_CATEGORIES.map(c => ({ value: c, label: c })),
+              ]}
+            />
+          </div>
+
           {/* Priority Filter */}
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
               Priority
             </p>
-            <select
+            <CustomSelect
+              ariaLabel="Priority filter"
+              size="sm"
+              className="w-full"
               value={priorityFilter}
-              onChange={e => setPriorityFilter(e.target.value as any)}
-              className="w-full px-3 py-2 rounded-xl border border-border bg-card text-xs font-semibold text-foreground outline-none cursor-pointer"
-            >
-              <option value="all">All Priorities</option>
-              <option value="urgent">Urgent</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </select>
+              onChange={v => setPriorityFilter(v as any)}
+              options={[
+                { value: 'all', label: 'All Priorities' },
+                { value: 'urgent', label: 'Urgent' },
+                { value: 'high', label: 'High' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'low', label: 'Low' },
+              ]}
+            />
           </div>
 
-          {(searchQuery || typeFilter !== 'all' || sourceFilter !== 'all' || priorityFilter !== 'all' || selectedTags.length > 0) && (
+          {(searchQuery || typeFilter !== 'all' || sourceFilter !== 'all' || priorityFilter !== 'all' || categoryFilter !== 'all' || selectedTags.length > 0) && (
             <button
               type="button"
               onClick={clearFilters}
@@ -770,6 +854,24 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
 
         {/* CENTER: Templates Grid */}
         <main className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5">
+          <div className="flex gap-1 p-1 mb-3 rounded-xl bg-muted/50 border border-border/60 overflow-x-auto" role="tablist" aria-label="Template groups">
+            {(['all', ...TEMPLATE_GROUPS] as string[]).map(g => {
+              const count = g === 'all' ? null : allTemplates.filter(t => t.group === g).length;
+              return (
+                <button
+                  key={g}
+                  type="button"
+                  role="tab"
+                  aria-selected={groupFilter === g}
+                  onClick={() => setGroupFilter(g)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${groupFilter === g ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                  {g === 'all' ? 'All' : g}
+                  {count !== null && <span className="ml-1 text-[10px] text-muted-foreground tabular-nums">{count}</span>}
+                </button>
+              );
+            })}
+          </div>
           <div className="flex items-center justify-between mb-3">
             <p className="text-xs text-muted-foreground">
               Showing <strong className="text-foreground">{filteredTemplates.length}</strong>{' '}
@@ -798,7 +900,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3">
+            <div className="stagger-in grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3">
               {filteredTemplates.map(item => {
                 const isSelected = selectedTemplate?.uid === item.uid;
                 const priorityMeta =
@@ -866,18 +968,31 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
                       )}
                     </div>
 
-                    <div>
-                      <h3 className="text-sm font-bold text-foreground line-clamp-1">{item.name}</h3>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      {(() => {
+                        const ItemIcon = (item.icon && TEMPLATE_ICONS[item.icon]) || (item.kind === 'note' ? StickyNote : CheckSquare);
+                        return (
+                          <span className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 border ${item.kind === 'note' ? 'bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400' : 'bg-blue-500/10 border-blue-500/20 text-blue-600 dark:text-blue-400'}`}>
+                            <ItemIcon className="w-4 h-4" />
+                          </span>
+                        );
+                      })()}
+                    <div className="min-w-0 flex-1">
+                      {(item.group || item.category) && (
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">{item.group && item.category && item.group !== item.category ? `${item.group} · ${item.category}` : (item.group || item.category)}</p>
+                      )}
+                      <h3 className="text-sm font-bold text-foreground truncate">{item.name}</h3>
                       {item.title && item.title !== item.name && (
                         <p className="text-xs font-medium text-muted-foreground line-clamp-1 mt-0.5">
                           {item.title}
                         </p>
                       )}
-                      {item.description && (
+                      {(item.summary || item.description) && (
                         <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
-                          {item.description}
+                          {item.summary || item.description}
                         </p>
                       )}
+                    </div>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1 mt-auto">
@@ -909,7 +1024,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
         </main>
 
         {/* RIGHT PREVIEW PANE */}
-        <aside className="w-full lg:w-[430px] xl:w-[460px] flex-shrink-0 border-t lg:border-t-0 lg:border-l border-border bg-card overflow-y-auto p-5">
+        <aside className="w-full lg:w-[340px] xl:w-[400px] 2xl:w-[460px] flex-shrink-0 border-t lg:border-t-0 lg:border-l border-border bg-card overflow-y-auto p-5">
           {!selectedTemplate ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-16 space-y-2">
               <LayoutTemplate className="w-10 h-10 text-muted-foreground/60" />
@@ -943,6 +1058,9 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
                     )}
                   </div>
                   <h2 className="text-lg font-black text-foreground">{selectedTemplate.name}</h2>
+                  {selectedTemplate.summary && (
+                    <p className="text-xs text-muted-foreground leading-relaxed">{selectedTemplate.summary}</p>
+                  )}
                 </div>
 
                 {selectedTemplate.source !== 'mine' && (
@@ -964,6 +1082,44 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
                 <div className="p-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">Share code</span>
                   <CopyShareCode code={selectedTemplate.shareCode} size="sm" />
+                </div>
+              )}
+
+              {/* What you get: ready-made columns + examples */}
+              {((selectedTemplate.columns?.length ?? 0) > 0 || (selectedTemplate.exampleTasks?.length ?? 0) > 0 || (selectedTemplate.exampleNotes?.length ?? 0) > 0) && (
+                <div className="rounded-2xl border border-border bg-muted/20 p-3.5 space-y-3">
+                  {(selectedTemplate.columns?.length ?? 0) > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Board columns</p>
+                      <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                        {selectedTemplate.columns!.map(col => (
+                          <span key={col} className="flex-shrink-0 px-2.5 py-1 rounded-lg border border-border bg-card text-[11px] font-semibold text-foreground">{col}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {(selectedTemplate.exampleTasks?.length ?? 0) > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Example tasks</p>
+                      {selectedTemplate.exampleTasks!.map(t => (
+                        <div key={t} className="flex items-center gap-2 min-w-0 text-xs text-foreground">
+                          <CheckSquare className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
+                          <span className="truncate" title={t}>{t}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {(selectedTemplate.exampleNotes?.length ?? 0) > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Example notes</p>
+                      {selectedTemplate.exampleNotes!.map(n => (
+                        <div key={n} className="flex items-center gap-2 min-w-0 text-xs text-foreground">
+                          <StickyNote className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
+                          <span className="truncate" title={n}>{n}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

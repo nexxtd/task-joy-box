@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
+import { confirmDialog } from '@/components/shared/confirmDialog';
 import {
   Link2, Link2Off, RefreshCw, CheckCircle2, AlertTriangle, ExternalLink,
   Download, Upload, Check, FolderKanban, ListChecks, Layers, Sparkles, ChevronRight,
   ChevronDown, ArrowRight, Loader2, FileText, CheckSquare, KeyRound
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { CustomSelect } from '@/components/shared/CustomPickers';
 
 interface ClickUpUser {
   id?: string;
@@ -52,6 +54,11 @@ export default function IntegrationsSection() {
   const [clickupTokenInput, setClickupTokenInput] = useState('');
   const [clickupTokenBusy, setClickupTokenBusy] = useState(false);
   const [oauthErrorBanner, setOauthErrorBanner] = useState<string>('');
+  const [showTrelloTokenForm, setShowTrelloTokenForm] = useState(false);
+  const [trelloOauthErrorBanner, setTrelloOauthErrorBanner] = useState<string>('');
+  // null = unknown; false = server has no ClickUp OAuth client id/secret
+  const [clickupOAuthConfigured, setClickupOAuthConfigured] = useState<boolean | null>(null);
+  const [clickupEnabled, setClickupEnabled] = useState(true);
 
   // Hierarchy & selection
   const [loadingHierarchy, setLoadingHierarchy] = useState(false);
@@ -80,6 +87,8 @@ export default function IntegrationsSection() {
     try {
       const res = await fetch('/api/integrations/clickup/status', { credentials: 'include' });
       const data = await res.json();
+      if (typeof data.configured === 'boolean') setClickupOAuthConfigured(data.configured);
+      if (typeof data.enabled === 'boolean') setClickupEnabled(data.enabled);
       if (data.connected) {
         setConnected(true);
         setUser(data.user);
@@ -101,7 +110,8 @@ export default function IntegrationsSection() {
   // redirect there. On return the server has already imported everything.
   const startOAuth = async (provider: 'clickup' | 'trello') => {
     setConnectingProvider(provider);
-    setOauthErrorBanner('');
+    if (provider === 'clickup') setOauthErrorBanner('');
+    else setTrelloOauthErrorBanner('');
     try {
       const origin = encodeURIComponent(window.location.origin);
       const res = await fetch(`/api/integrations/${provider}/auth?origin=${origin}`, { credentials: 'include' });
@@ -110,8 +120,13 @@ export default function IntegrationsSection() {
       window.location.href = data.authUrl;
     } catch (err: any) {
       toast({ title: 'Sign-in unavailable', description: err.message, variant: 'destructive' });
-      setOauthErrorBanner(err.message);
-      if (provider === 'clickup') setShowClickupTokenForm(true);
+      if (provider === 'clickup') {
+        setOauthErrorBanner(err.message);
+        setShowClickupTokenForm(true);
+      } else {
+        setTrelloOauthErrorBanner(err.message);
+        setShowTrelloTokenForm(true);
+      }
       setConnectingProvider(null);
     }
   };
@@ -159,17 +174,23 @@ export default function IntegrationsSection() {
       if (!token) {
         const desc = hashError ? 'Trello sign-in was cancelled.' : 'Trello did not return an access token. Please try again.';
         toast({ title: 'Connection failed', description: desc, variant: 'destructive' });
-        setOauthErrorBanner(desc);
+        setTrelloOauthErrorBanner(desc);
+        setShowTrelloTokenForm(true);
         return;
       }
       setConnectingProvider('trello');
+      let pendingApiKey = '';
+      try {
+        pendingApiKey = sessionStorage.getItem('trello_pending_api_key') || '';
+        sessionStorage.removeItem('trello_pending_api_key');
+      } catch {}
       void (async () => {
         try {
           const res = await fetch('/api/integrations/trello/connect', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
-            body: JSON.stringify({ token, fromOneClick: true }),
+            body: JSON.stringify({ token, ...(pendingApiKey ? { apiKey: pendingApiKey } : {}), fromOneClick: true }),
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || 'Could not connect Trello');
@@ -177,7 +198,8 @@ export default function IntegrationsSection() {
           window.dispatchEvent(new Event('trello-connected'));
         } catch (err: any) {
           toast({ title: 'Connection failed', description: err.message, variant: 'destructive' });
-          setOauthErrorBanner(err.message);
+          setTrelloOauthErrorBanner(err.message);
+          setShowTrelloTokenForm(true);
         } finally {
           setConnectingProvider(null);
         }
@@ -207,29 +229,38 @@ export default function IntegrationsSection() {
         description: desc,
         variant: 'destructive',
       });
-      setOauthErrorBanner(desc);
-      if (code.startsWith('clickup')) setShowClickupTokenForm(true);
+      if (code.startsWith('clickup')) {
+        setOauthErrorBanner(desc);
+        setShowClickupTokenForm(true);
+      } else if (code.startsWith('trello')) {
+        setTrelloOauthErrorBanner(desc);
+        setShowTrelloTokenForm(true);
+      }
       clean();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleDisconnect = async () => {
-    if (!confirm('Disconnect your ClickUp account? Your already-imported tasks in Planora will remain.')) return;
+    if (!(await confirmDialog('Disconnect your ClickUp account? Your already-imported tasks in Planora will remain.'))) return;
     try {
-      await fetch('/api/integrations/clickup/disconnect', {
+      const res = await fetch('/api/integrations/clickup/disconnect', {
         method: 'POST',
         credentials: 'include',
       });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || `Server answered ${res.status}`);
+      }
       setConnected(false);
       setUser(null);
       setTeams([]);
       setSpaces([]);
       setSelectedListIds(new Set());
       setImportResult(null);
-      toast({ title: 'ClickUp Disconnected' });
-    } catch {
-      toast({ title: 'Failed to disconnect', variant: 'destructive' });
+      toast({ title: 'ClickUp disconnected' });
+    } catch (err: any) {
+      toast({ title: 'Could not disconnect ClickUp', description: err?.message || 'Please try again.', variant: 'destructive' });
     }
   };
 
@@ -406,18 +437,18 @@ export default function IntegrationsSection() {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl pb-12">
+    <div className="space-y-6 w-full pb-12">
 
       {/* 1. ClickUp Integration Card */}
-      <div className="bg-card border-2 border-border/80 rounded-3xl p-6 sm:p-8 shadow-sm transition-all hover:border-primary/30">
-        <div className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${connected ? 'pb-6 border-b border-border' : ''}`}>
-          <div className="flex items-center gap-4">
+      <div className="bg-card border-2 border-border/80 rounded-3xl p-4 sm:p-5 shadow-sm transition-all hover:border-primary/30">
+        <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 ${connected ? 'pb-5 border-b border-border' : ''}`}>
+          <div className="flex items-center gap-4 min-w-0 flex-1">
             <div className="w-14 h-14 rounded-2xl bg-[#7b68ee]/10 border border-[#7b68ee]/20 flex items-center justify-center flex-shrink-0 shadow-sm">
               <span className="font-black text-xl text-[#7b68ee]">CU</span>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg font-black text-foreground">ClickUp</h3>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-lg font-black text-foreground truncate">ClickUp</h3>
                 {connected ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                     <CheckCircle2 className="w-3 h-3" /> Connected
@@ -428,26 +459,33 @@ export default function IntegrationsSection() {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5 truncate" title="Automatically import your spaces, lists, tasks, subtasks, and checklists directly from ClickUp.">
                 Automatically import your spaces, lists, tasks, subtasks, and checklists directly from ClickUp.
               </p>
+              {!connected && (!clickupEnabled || clickupOAuthConfigured === false) && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 truncate" title={!clickupEnabled ? 'ClickUp integration is disabled by your administrator.' : 'One-click sign-in is not configured on this server (CLICKUP_CLIENT_ID / CLICKUP_CLIENT_SECRET). Use an API token instead.'}>
+                  {!clickupEnabled
+                    ? 'ClickUp integration is disabled by your administrator.'
+                    : 'One-click sign-in is not configured on this server. Use an API token instead.'}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-col items-end gap-2">
+          <div className="flex items-center justify-end gap-2 flex-nowrap shrink-0 ml-auto">
             {connected ? (
               <button
                 onClick={handleDisconnect}
-                className="px-4 py-2 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5 transition-all"
+                className="px-4 py-2 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5 transition-all whitespace-nowrap"
               >
                 Disconnect
               </button>
             ) : (
-              <div className="flex flex-wrap items-center gap-2">
+              <>
                 <button
                   onClick={() => startOAuth('clickup')}
                   disabled={connectingProvider === 'clickup'}
-                  className="px-5 py-2.5 text-xs font-black rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 shadow-md shadow-primary/20 active:scale-95 transition-all disabled:opacity-60 inline-flex items-center gap-2"
+                  className="px-4 py-2.5 text-xs font-black rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 shadow-md shadow-primary/20 active:scale-95 transition-all disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap w-[168px]"
                 >
                   {connectingProvider === 'clickup' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
                   Sign in with ClickUp
@@ -455,12 +493,12 @@ export default function IntegrationsSection() {
                 <button
                   type="button"
                   onClick={() => setShowClickupTokenForm(v => !v)}
-                  className="px-3 py-2.5 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all inline-flex items-center gap-1.5"
+                  className="px-3.5 py-2.5 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap w-[132px]"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                   {showClickupTokenForm ? 'Hide Token' : 'Use API Token'}
                 </button>
-              </div>
+              </>
             )}
           </div>
         </div>
@@ -513,15 +551,13 @@ export default function IntegrationsSection() {
               {teams.length > 0 && (
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-bold text-muted-foreground uppercase">Workspace:</span>
-                  <select
+                  <CustomSelect
+                    ariaLabel="ClickUp Workspace"
+                    size="sm"
                     value={selectedTeamId}
-                    onChange={e => setSelectedTeamId(e.target.value)}
-                    className="bg-background border border-input rounded-xl px-3 py-1.5 text-xs font-bold text-foreground"
-                  >
-                    {teams.map(t => (
-                      <option key={t.id} value={t.id}>{t.name}</option>
-                    ))}
-                  </select>
+                    onChange={setSelectedTeamId}
+                    options={teams.map(t => ({ value: String(t.id), label: t.name }))}
+                  />
                 </div>
               )}
             </div>
@@ -745,10 +781,18 @@ export default function IntegrationsSection() {
         )}
       </div>
 
-      <TrelloCard onSignIn={() => startOAuth('trello')} signingIn={connectingProvider === 'trello'} />
+      <TrelloCard
+        onSignIn={() => startOAuth('trello')}
+        signingIn={connectingProvider === 'trello'}
+        showTokenForm={showTrelloTokenForm}
+        onToggleTokenForm={() => setShowTrelloTokenForm(v => !v)}
+        onOpenTokenForm={() => setShowTrelloTokenForm(true)}
+        oauthError={trelloOauthErrorBanner}
+        onClearOauthError={() => setTrelloOauthErrorBanner('')}
+      />
 
       {/* 2. Universal File Import Card (ClickUp CSV / JSON) */}
-      <div className="bg-card border-2 border-border/80 rounded-3xl p-6 sm:p-8 shadow-sm">
+      <div className="bg-card border-2 border-border/80 rounded-3xl p-4 sm:p-5 shadow-sm">
         <div className="flex items-center gap-4 mb-4">
           <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
             <Upload className="w-6 h-6" />
@@ -831,14 +875,29 @@ export default function IntegrationsSection() {
 
 
 
-function TrelloCard({ onSignIn, signingIn }: { onSignIn: () => void; signingIn: boolean }) {
+function TrelloCard({
+  onSignIn,
+  signingIn,
+  showTokenForm,
+  onToggleTokenForm,
+  oauthError,
+  onClearOauthError,
+}: {
+  onSignIn: () => void;
+  signingIn: boolean;
+  showTokenForm: boolean;
+  onToggleTokenForm: () => void;
+  onOpenTokenForm: () => void;
+  oauthError: string;
+  onClearOauthError: () => void;
+}) {
   const { toast } = useToast();
-  const [status, setStatus] = useState<{ connected: boolean; accountName?: string; accountEmail?: string } | null>(null);
+  const [status, setStatus] = useState<{ connected: boolean; configured?: boolean; enabled?: boolean; hasServerApiKey?: boolean; accountName?: string; accountEmail?: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [showTokenForm, setShowTokenForm] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [tokenInput, setTokenInput] = useState('');
   const [connectingToken, setConnectingToken] = useState(false);
+  const [connectError, setConnectError] = useState('');
 
   const load = async () => {
     try {
@@ -870,10 +929,31 @@ function TrelloCard({ onSignIn, signingIn }: { onSignIn: () => void; signingIn: 
     }
   };
 
+  const launchTrelloKeyAuth = () => {
+    const key = apiKeyInput.trim();
+    if (!key) return;
+    setConnectError('');
+    onClearOauthError();
+    try {
+      sessionStorage.setItem('trello_pending_api_key', key);
+    } catch {}
+    const params = new URLSearchParams({
+      expiration: 'never',
+      name: 'Planora',
+      scope: 'read',
+      response_type: 'token',
+      callback_method: 'fragment',
+      key,
+      return_url: `${window.location.origin}/settings?tab=account&trelloCallback=1`,
+    });
+    window.location.href = `https://trello.com/1/authorize?${params.toString()}`;
+  };
+
   const connectWithToken = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tokenInput.trim()) return;
     setConnectingToken(true);
+    setConnectError('');
     try {
       const res = await fetch('/api/integrations/trello/connect', {
         method: 'POST',
@@ -885,10 +965,12 @@ function TrelloCard({ onSignIn, signingIn }: { onSignIn: () => void; signingIn: 
       if (!res.ok) throw new Error(data.error || 'Failed to connect Trello');
       setTokenInput('');
       setApiKeyInput('');
-      setShowTokenForm(false);
+      onClearOauthError();
+      if (showTokenForm) onToggleTokenForm();
       toast({ title: 'Trello connected', description: `Signed in as ${data.accountName || 'Trello user'}.` });
       await load();
     } catch (err: any) {
+      setConnectError(err.message);
       toast({ title: 'Trello connect failed', description: err.message, variant: 'destructive' });
     } finally {
       setConnectingToken(false);
@@ -896,22 +978,32 @@ function TrelloCard({ onSignIn, signingIn }: { onSignIn: () => void; signingIn: 
   };
 
   const disconnect = async () => {
-    if (!confirm('Disconnect your Trello account? Your already-imported tasks in Planora will remain.')) return;
-    await fetch('/api/integrations/trello/disconnect', { method: 'POST', credentials: 'include' }).catch(() => {});
-    setStatus({ connected: false });
+    if (!(await confirmDialog('Disconnect your Trello account? Your already-imported tasks in Planora will remain.'))) return;
+    try {
+      const res = await fetch('/api/integrations/trello/disconnect', { method: 'POST', credentials: 'include' });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || `Server answered ${res.status}`);
+      }
+      setStatus(prev => ({ ...(prev || {}), connected: false }));
+      toast({ title: 'Trello disconnected' });
+    } catch (err: any) {
+      toast({ title: 'Could not disconnect Trello', description: err?.message || 'Please try again.', variant: 'destructive' });
+    }
   };
 
   const connected = !!status?.connected;
+  const activeBanner = connectError || oauthError;
   return (
-    <div className="bg-card border-2 border-border/80 rounded-3xl p-6 sm:p-8 shadow-sm transition-all hover:border-primary/30">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
+    <div className="bg-card border-2 border-border/80 rounded-3xl p-4 sm:p-5 shadow-sm transition-all hover:border-primary/30">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4 min-w-0 flex-1">
           <div className="w-14 h-14 rounded-2xl bg-[#0079bf]/10 border border-[#0079bf]/20 flex items-center justify-center flex-shrink-0 shadow-sm">
             <span className="font-black text-xl text-[#0079bf]">T</span>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-lg font-black text-foreground">Trello</h3>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-lg font-black text-foreground truncate">Trello</h3>
               {connected ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                   <CheckCircle2 className="w-3 h-3" /> Connected
@@ -922,27 +1014,34 @@ function TrelloCard({ onSignIn, signingIn }: { onSignIn: () => void; signingIn: 
                 </span>
               )}
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5 truncate">
               {connected
                 ? `Signed in as ${status?.accountName || status?.accountEmail || 'Trello user'}. Boards become projects, cards become tasks.`
                 : 'Sign in and every board, list, card and checklist is imported automatically.'}
             </p>
+            {!connected && status && (status.enabled === false || status.configured === false) && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 truncate" title={status.enabled === false ? 'Trello integration is disabled by your administrator.' : 'One-click sign-in is not configured on this server (TRELLO_API_KEY). Use your own API key + token instead.'}>
+                {status.enabled === false
+                  ? 'Trello integration is disabled by your administrator.'
+                  : 'One-click sign-in is not configured on this server. Use an API key + token instead.'}
+              </p>
+            )}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex items-center justify-end gap-2 flex-nowrap shrink-0 ml-auto">
           {connected ? (
             <>
               <button
                 onClick={sync}
                 disabled={busy}
-                className="px-4 py-2 text-xs font-bold rounded-xl border border-border text-foreground hover:bg-muted transition-all inline-flex items-center gap-1.5 disabled:opacity-60"
+                className="px-4 py-2 text-xs font-bold rounded-xl border border-border text-foreground hover:bg-muted transition-all inline-flex items-center gap-1.5 disabled:opacity-60 whitespace-nowrap"
               >
                 {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                 Sync now
               </button>
               <button
                 onClick={disconnect}
-                className="px-4 py-2 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5 transition-all"
+                className="px-4 py-2 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5 transition-all whitespace-nowrap"
               >
                 Disconnect
               </button>
@@ -952,15 +1051,15 @@ function TrelloCard({ onSignIn, signingIn }: { onSignIn: () => void; signingIn: 
               <button
                 onClick={onSignIn}
                 disabled={signingIn}
-                className="px-5 py-2.5 text-xs font-black rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 shadow-md shadow-primary/20 active:scale-95 transition-all disabled:opacity-60 inline-flex items-center gap-2"
+                className="px-4 py-2.5 text-xs font-black rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 shadow-md shadow-primary/20 active:scale-95 transition-all disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap w-[168px]"
               >
                 {signingIn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
                 Sign in with Trello
               </button>
               <button
                 type="button"
-                onClick={() => setShowTokenForm(v => !v)}
-                className="px-3 py-2.5 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all inline-flex items-center gap-1.5"
+                onClick={onToggleTokenForm}
+                className="px-3.5 py-2.5 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap w-[132px]"
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 {showTokenForm ? 'Hide Token' : 'Use API Token'}
@@ -972,34 +1071,55 @@ function TrelloCard({ onSignIn, signingIn }: { onSignIn: () => void; signingIn: 
 
       {!connected && showTokenForm && (
         <form onSubmit={connectWithToken} className="mt-4 pt-4 border-t border-border space-y-2.5">
+          {activeBanner && (
+            <div className="text-[11px] text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
+              {activeBanner}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input
               type="text"
               value={apiKeyInput}
               onChange={e => setApiKeyInput(e.target.value)}
-              placeholder="Trello API Key (optional for Bearer tokens)"
+              placeholder={status?.hasServerApiKey ? 'Trello API Key (optional — server key set)' : 'Trello Power-Up API Key'}
               className="bg-background border border-border rounded-xl px-3.5 py-2 text-xs text-foreground outline-none focus:border-primary"
             />
             <input
               type="password"
               value={tokenInput}
               onChange={e => setTokenInput(e.target.value)}
-              placeholder="Paste Trello Token or OAuth Access Token"
+              placeholder="Paste Trello Token (ATTA...) or OAuth Bearer Token"
               className="bg-background border border-border rounded-xl px-3.5 py-2 text-xs text-foreground outline-none focus:border-primary"
             />
           </div>
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] text-muted-foreground">
-              Get your Power-Up API Key & Token from trello.com/power-ups/admin.
+              Get your API Key from{' '}
+              <a href="https://trello.com/power-ups/admin" target="_blank" rel="noreferrer" className="text-primary underline">
+                trello.com/power-ups/admin
+              </a>
+              , then paste Key + Token (or enter API Key and click Authorize).
             </p>
-            <button
-              type="submit"
-              disabled={connectingToken || !tokenInput.trim()}
-              className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 disabled:opacity-50 inline-flex items-center gap-1.5 flex-shrink-0"
-            >
-              {connectingToken ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-              Connect Trello
-            </button>
+            <div className="flex items-center gap-2 ml-auto">
+              {apiKeyInput.trim() && (
+                <button
+                  type="button"
+                  onClick={launchTrelloKeyAuth}
+                  className="px-3.5 py-2 rounded-xl border border-border bg-muted/50 text-foreground text-xs font-bold hover:bg-muted inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Authorize with Key
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={connectingToken || !tokenInput.trim()}
+                className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 disabled:opacity-50 inline-flex items-center gap-1.5 flex-shrink-0 whitespace-nowrap"
+              >
+                {connectingToken ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                Connect Trello
+              </button>
+            </div>
           </div>
         </form>
       )}

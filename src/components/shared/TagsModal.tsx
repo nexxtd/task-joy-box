@@ -67,7 +67,14 @@ const TagsModal: React.FC<TagsModalProps> = ({
   const navigate = useNavigate();
   const tier = normalizePlanTier(user?.subscriptionTier);
   const maxTags = PLAN_LIMITS.tags[tier];
-  const totalTagsCount = tags.length + optimisticTags.length;
+  // Optimistic tags already present in `tags` must not be counted twice.
+  // Only server-backed (shared) tags count toward the plan limit; legacy
+  // per-item labels that aren't in the user's tag library don't use a slot.
+  const usesSharedIds = tags.some(t => String(t.id).startsWith('shared-tag-'));
+  const countedTags = usesSharedIds ? tags.filter(t => String(t.id).startsWith('shared-tag-')) : tags;
+  const totalTagsCount = countedTags.length + optimisticTags.filter(
+    t => !tags.some(tag => normalizeTagName(tag.name).toLowerCase() === normalizeTagName(t.name).toLowerCase()),
+  ).length;
   const isTagLimitReached = totalTagsCount >= maxTags;
 
   const closeColorPicker = () => {
@@ -110,6 +117,10 @@ const TagsModal: React.FC<TagsModalProps> = ({
     const onScroll = (e: Event) => {
       // Ignore scrolls inside the modal content (tags list overflow)
       if (isInsideModal(e.target)) return;
+      // Focusing the create/rename input (esp. with a mobile keyboard) scrolls
+      // the page; that must not close the modal mid-typing.
+      const active = document.activeElement;
+      if (active && isInsideModal(active) && /^(INPUT|TEXTAREA)$/.test(active.tagName)) return;
       onClose();
     };
     const onWheel = (e: WheelEvent) => {
@@ -162,9 +173,10 @@ const TagsModal: React.FC<TagsModalProps> = ({
     setNewName('');
     setNewColor(randomTagColor());
     const optimistic: TagOption = { id: `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, name, color };
-    const dropOptimistic = () => {
+    const dropOptimistic = (err?: unknown) => {
       setOptimisticTags(prev => prev.filter(t => t.id !== optimistic.id));
-      setCreateError('That tag could not be created — please try again.');
+      const reason = err instanceof Error && err.message && !/^Failed to/i.test(err.message) ? err.message : '';
+      setCreateError(reason || 'That tag could not be created — please try again.');
     };
     const done = () => setCreatingCount(c => Math.max(0, c - 1));
     setOptimisticTags(prev => [...prev.filter(t => normalizeTagName(t.name).toLowerCase() !== name.toLowerCase()), optimistic]);
@@ -177,8 +189,8 @@ const TagsModal: React.FC<TagsModalProps> = ({
       Promise.resolve(onCreate(name, color))
         .catch(dropOptimistic)
         .finally(done);
-    } catch {
-      dropOptimistic();
+    } catch (err) {
+      dropOptimistic(err);
       done();
     }
   };

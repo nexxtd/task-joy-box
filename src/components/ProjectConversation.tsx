@@ -23,7 +23,14 @@ import {
   Upload,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getActiveDraggedPlannerItem, setActiveDraggedPlannerItem } from '@/lib/plannerDrag';
+import {
+  getActiveDraggedPlannerItem,
+  setActiveDraggedPlannerItem,
+  PLANNER_CHAT_DROP_EVENT,
+  PLANNER_DRAG_HOVER_EVENT,
+  PLANNER_DRAG_STATE_EVENT,
+  type DraggedPlannerItem,
+} from '@/lib/plannerDrag';
 import { changeChatWindow, fitChatWindow, type ChatResizeDirection, type ChatWindowAction, type ChatWindowRect } from '@/lib/projectChatWindow';
 import './ProjectConversation.css';
 
@@ -61,11 +68,18 @@ interface Props {
   mode: ConversationMode;
   onClose?: () => void;
   onModeChange?: (mode: ConversationMode) => void;
+  onPopOutToSide?: (targetMode: 'docked' | 'floating', point?: { x: number; y: number }) => void;
+  onChatMoveStateChange?: (moving: boolean, point?: { x: number; y: number }) => void;
   onOpenTask?: (taskId: string) => void;
   onOpenNote?: (noteId: string) => void;
 }
 
 const WINDOW_KEY = 'project_chat_window_v1';
+
+// Dragging the docked chat out unmounts the docked instance and mounts a new
+// floating one. The pointer is still down, so the floating instance picks the
+// gesture up from here and keeps moving the window with the cursor.
+let pendingFloatHandoff: { pointerId: number; x: number; y: number; previousUserSelect: string } | null = null;
 
 const viewportSize = () => ({
   width: typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -106,6 +120,8 @@ export const ProjectConversation: React.FC<Props> = ({
   mode,
   onClose,
   onModeChange,
+  onPopOutToSide,
+  onChatMoveStateChange,
   onOpenTask,
   onOpenNote,
 }) => {
@@ -120,17 +136,21 @@ export const ProjectConversation: React.FC<Props> = ({
   const [linkTab, setLinkTab] = useState<'task' | 'note'>('task');
   const [linkSearch, setLinkSearch] = useState('');
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
+  const [inlineMoveGhost, setInlineMoveGhost] = useState<{ x: number; y: number } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const linkPickerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   const isFloating = mode === 'floating';
 
   // --- Window position / size (floating mode) -----------------------------
   const [windowRect, setWindowRect] = useState<ChatWindowRect>(() =>
     fitChatWindow(typeof window !== 'undefined' ? readStoredWindow() : null, viewportSize()));
+  const windowRectRef = useRef(windowRect);
+  windowRectRef.current = windowRect;
 
   const dragRef = useRef<{
     kind: ChatWindowAction;
@@ -163,7 +183,10 @@ export const ProjectConversation: React.FC<Props> = ({
     if (event.cancelable) event.preventDefault();
     setWindowRect(changeChatWindow(drag.startRect, drag.kind,
       event.clientX - drag.startX, event.clientY - drag.startY, viewportSize()));
-  }, []);
+    if (drag.kind === 'move') {
+      onChatMoveStateChange?.(true, { x: event.clientX, y: event.clientY });
+    }
+  }, [onChatMoveStateChange]);
 
   const endDrag = useCallback((event?: PointerEvent) => {
     const drag = dragRef.current;
@@ -177,7 +200,19 @@ export const ProjectConversation: React.FC<Props> = ({
     window.removeEventListener('pointercancel', endDrag);
     try { drag.element.releasePointerCapture(drag.pointerId); } catch {}
     document.body.style.userSelect = drag.previousUserSelect;
-  }, [onDragMove]);
+    if (drag.kind === 'move') {
+      onChatMoveStateChange?.(false);
+      if (event?.type === 'pointerup' && onModeChange) {
+        const dockZone = document.querySelector<HTMLElement>('[data-chat-dock-dropzone="true"]');
+        if (dockZone) {
+          const r = dockZone.getBoundingClientRect();
+          if (event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom) {
+            onModeChange('docked');
+          }
+        }
+      }
+    }
+  }, [onDragMove, onChatMoveStateChange, onModeChange]);
 
   const startDrag = useCallback((kind: ChatWindowAction, event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
@@ -191,12 +226,160 @@ export const ProjectConversation: React.FC<Props> = ({
     };
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
     document.body.style.userSelect = 'none';
+    if (kind === 'move') {
+      onChatMoveStateChange?.(true, { x: event.clientX, y: event.clientY });
+    }
     window.addEventListener('pointermove', onDragMove);
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
-  }, [windowRect, onDragMove, endDrag]);
+  }, [windowRect, onDragMove, endDrag, onChatMoveStateChange]);
 
   useEffect(() => () => endDrag(), [isFloating, endDrag]);
+
+  const startDockedDragOut = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || !onModeChange) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const pointerId = event.pointerId;
+    let promoted = false;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+
+    const onMove = (ev: PointerEvent) => {
+      if (typeof ev.pointerId === 'number' && ev.pointerId !== pointerId) return;
+      if (promoted) return;
+      const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+      if (dist >= 10) {
+        promoted = true;
+        cleanupPreDrag();
+        const cur = windowRectRef.current;
+        const nextRect = fitChatWindow({
+          ...cur,
+          x: ev.clientX - 44,
+          y: Math.max(12, ev.clientY - 22),
+        }, viewportSize());
+        try { localStorage.setItem(WINDOW_KEY, JSON.stringify(nextRect)); } catch {}
+        setWindowRect(nextRect);
+        // This docked instance unmounts on the mode switch; hand the live
+        // gesture to the floating instance that replaces it.
+        pendingFloatHandoff = { pointerId, x: ev.clientX, y: ev.clientY, previousUserSelect: prevSelect };
+        document.body.style.userSelect = 'none';
+        onChatMoveStateChange?.(true, { x: ev.clientX, y: ev.clientY });
+        onModeChange('floating');
+      }
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (typeof ev.pointerId === 'number' && ev.pointerId !== pointerId) return;
+      cleanupPreDrag();
+      document.body.style.userSelect = prevSelect;
+      if (!promoted) {
+        onModeChange('floating');
+      }
+    };
+
+    const cleanupPreDrag = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }, [onModeChange, onChatMoveStateChange]);
+
+  // Continue a drag that started on the docked chat's move grip.
+  useEffect(() => {
+    if (!isFloating) return;
+    const handoff = pendingFloatHandoff;
+    pendingFloatHandoff = null;
+    const el = rootRef.current;
+    if (!handoff || !el) return;
+    const startRect = fitChatWindow(readStoredWindow() ?? windowRectRef.current, viewportSize());
+    setWindowRect(startRect);
+    dragRef.current = {
+      kind: 'move',
+      startX: handoff.x,
+      startY: handoff.y,
+      startRect,
+      pointerId: handoff.pointerId,
+      element: el,
+      previousUserSelect: handoff.previousUserSelect,
+    };
+    document.body.style.userSelect = 'none';
+    window.addEventListener('pointermove', onDragMove);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    // Mount-only: the handoff is consumed once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFloating]);
+
+  const startInlineMoveDrag = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || (!onPopOutToSide && !onModeChange)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const pointerId = event.pointerId;
+    let moved = false;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+
+    const onMove = (ev: PointerEvent) => {
+      if (typeof ev.pointerId === 'number' && ev.pointerId !== pointerId) return;
+      const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+      if (dist >= 8) {
+        moved = true;
+        setInlineMoveGhost({ x: ev.clientX, y: ev.clientY });
+        onChatMoveStateChange?.(true, { x: ev.clientX, y: ev.clientY });
+      }
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (typeof ev.pointerId === 'number' && ev.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.body.style.userSelect = prevSelect;
+      setInlineMoveGhost(null);
+      onChatMoveStateChange?.(false);
+
+      const dockZone = document.querySelector<HTMLElement>('[data-chat-dock-dropzone="true"]');
+      const dockRect = dockZone?.getBoundingClientRect();
+      const hitDock = Boolean(
+        dockRect &&
+        ev.clientX >= dockRect.left &&
+        ev.clientX <= dockRect.right &&
+        ev.clientY >= dockRect.top &&
+        ev.clientY <= dockRect.bottom,
+      );
+
+      if (hitDock) {
+        onPopOutToSide?.('docked');
+        return;
+      }
+      if (!moved) {
+        onPopOutToSide?.('docked');
+        return;
+      }
+      const cur = windowRectRef.current;
+      const nextRect = fitChatWindow({
+        ...cur,
+        x: ev.clientX - Math.round(cur.w / 2),
+        y: Math.max(12, ev.clientY - 24),
+      }, viewportSize());
+      try { localStorage.setItem(WINDOW_KEY, JSON.stringify(nextRect)); } catch {}
+      setWindowRect(nextRect);
+      onPopOutToSide?.('floating', { x: nextRect.x, y: nextRect.y });
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }, [onPopOutToSide, onModeChange, onChatMoveStateChange]);
 
   const adjustWindowWithKeyboard = (kind: ChatWindowAction, event: React.KeyboardEvent<HTMLButtonElement>) => {
     const step = event.shiftKey ? 40 : 10;
@@ -299,7 +482,15 @@ export const ProjectConversation: React.FC<Props> = ({
         credentials: 'include',
         body: form,
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        // Don't leave a card on screen that the server rejected.
+        const err = await res.json().catch(() => ({}));
+        setMessages(prev => prev.filter(msg => msg.id !== tempId));
+        const reason = err?.message || err?.error || 'Could not share that item.';
+        setUploadError(reason);
+        toast({ title: 'Could not share item', description: reason, variant: 'destructive' });
+        return;
+      }
       const data = await res.json().catch(() => null);
       const m = data?.message;
       if (m?.id) {
@@ -316,23 +507,60 @@ export const ProjectConversation: React.FC<Props> = ({
         } : msg));
       }
     } catch {
-      // Keep posted local card visible in offline/test environments
+      setMessages(prev => prev.filter(msg => msg.id !== tempId));
+      toast({
+        title: 'Could not share item',
+        description: 'Check your connection and try again.',
+        variant: 'destructive',
+      });
     }
   };
+  const postLinkedCardRef = useRef(postLinkedCard);
+  postLinkedCardRef.current = postLinkedCard;
 
   const handleSend = async () => {
     if (!canSend || !projectId) return;
     setSending(true);
     setUploadError(null);
+    // Optimistic: show the message right away, clear the composer, and roll
+    // back (restoring the draft) if the server rejects it.
+    const draft = { input, file, link };
+    const tempId = `temp-msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimistic: ConversationMessage = {
+      id: tempId,
+      text: input.trim() || (file ? file.name : ''),
+      authorName: 'You',
+      authorId: currentUserId ?? -1,
+      createdAt: new Date().toISOString(),
+      attachmentUrl: file && previewUrl ? previewUrl : null,
+      attachmentName: file ? file.name : null,
+      attachmentType: file ? file.type : null,
+      attachmentSize: file ? file.size : null,
+      linkedType: link?.type ?? null,
+      linkedId: link ? String(link.id) : null,
+      linkedTitle: link?.title ?? null,
+      linkedColumn: link?.column ?? null,
+    };
+    setMessages(prev => [...prev, optimistic]);
+    setInput('');
+    setLink(null);
+    setLinkPickerOpen(false);
+    const rollback = (reason: string) => {
+      setMessages(prev => prev.filter(msg => msg.id !== tempId));
+      setInput(current => current || draft.input);
+      if (draft.link) setLink(current => current ?? draft.link);
+      setUploadError(reason);
+      toast({ title: 'Message not sent', description: reason, variant: 'destructive' });
+    };
     try {
       const form = new FormData();
-      form.append('message', input.trim());
-      if (file) form.append('file', file);
-      if (link) {
-        form.append('linkedType', link.type);
-        form.append('linkedId', String(link.id));
-        form.append('linkedTitle', link.title);
-        form.append('linkedColumn', link.column || '');
+      form.append('message', draft.input.trim());
+      if (draft.file) form.append('file', draft.file);
+      if (draft.link) {
+        form.append('linkedType', draft.link.type);
+        form.append('linkedId', String(draft.link.id));
+        form.append('linkedTitle', draft.link.title);
+        form.append('linkedColumn', draft.link.column || '');
       }
       const res = await fetch(`/api/projects/${projectId}/chat`, {
         method: 'POST',
@@ -341,12 +569,12 @@ export const ProjectConversation: React.FC<Props> = ({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setUploadError(data.message || data.error || 'Could not send message.');
+        rollback(data.message || data.error || `Could not send message (${res.status}).`);
         return;
       }
       const data = await res.json();
       const m = data.message;
-      setMessages(prev => [...prev, {
+      setMessages(prev => [...prev.filter(msg => msg.id !== tempId), {
         id: String(m.id),
         text: m.message,
         authorName: m.authorName,
@@ -361,14 +589,13 @@ export const ProjectConversation: React.FC<Props> = ({
         linkedTitle: m.linkedTitle ?? null,
         linkedColumn: m.linkedColumn ?? null,
       }]);
-      setInput('');
-      setFile(null);
-      setPreviewUrl(null);
-      setLink(null);
-      setLinkPickerOpen(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (draft.file) {
+        setFile(null);
+        setPreviewUrl(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
     } catch {
-      setUploadError('Could not send message. Check your connection and try again.');
+      rollback('Could not send message. Check your connection and try again.');
     } finally {
       setSending(false);
     }
@@ -413,21 +640,91 @@ export const ProjectConversation: React.FC<Props> = ({
   const [dropHintKind, setDropHintKind] = useState<'file' | 'planner' | 'invalid'>('planner');
 
   // Only this project's own tasks and notes may be dropped into its chat.
-  const isProjectItem = (type: 'task' | 'note', id: string | number, itemProjectId?: number | null) => {
-    if (itemProjectId !== undefined) {
-      if (itemProjectId === null) return false;
-      return Number(itemProjectId) === Number(projectId);
-    }
+  const isProjectItem = useCallback((type: 'task' | 'note', id: string | number, itemProjectId?: number | null) => {
+    if (!projectId) return false;
+    if (itemProjectId !== undefined && itemProjectId !== null && Number(itemProjectId) === Number(projectId)) return true;
+    // The item may carry no / a stale projectId (e.g. dragged from the Tasks
+    // page) while still being one of this project's tasks or notes.
     const list = type === 'note' ? notes : tasks;
     return list.some(item => String(item.id) === String(id));
-  };
-  const rejectForeignItem = () => {
+  }, [projectId, notes, tasks]);
+
+  // While any task/note drag is in progress, outline the chat as a drop target
+  // (green when the item belongs here, red when it doesn't).
+  const [dragCandidate, setDragCandidate] = useState<DraggedPlannerItem | null>(() => getActiveDraggedPlannerItem());
+  useEffect(() => {
+    const onState = (ev: Event) => {
+      const item = ((ev as CustomEvent).detail?.item ?? null) as DraggedPlannerItem | null;
+      setDragCandidate(item);
+      if (!item) setIsDropTarget(false);
+    };
+    window.addEventListener(PLANNER_DRAG_STATE_EVENT, onState);
+    return () => window.removeEventListener(PLANNER_DRAG_STATE_EVENT, onState);
+  }, []);
+  const dragCandidateValid = dragCandidate ? isProjectItem(dragCandidate.type, dragCandidate.id, dragCandidate.projectId) : false;
+  const dragRingClass = dragCandidate && !isDropTarget
+    ? (dragCandidateValid ? 'ring-2 ring-primary/50 ring-offset-1 ring-offset-background' : 'ring-1 ring-destructive/30')
+    : '';
+  const dragBadge = dragCandidate && !isDropTarget ? (
+    <div
+      className={cn(
+        'pointer-events-none absolute left-1/2 top-14 z-30 -translate-x-1/2 rounded-full px-3 py-1 text-[11px] font-semibold shadow-md animate-fade-in whitespace-nowrap max-w-[90%] truncate',
+        dragCandidateValid ? 'bg-primary text-primary-foreground' : 'bg-destructive/90 text-destructive-foreground',
+      )}
+    >
+      {dragCandidateValid ? 'Drop here to share' : 'Not in this project'}
+    </div>
+  ) : null;
+
+  const rejectForeignItem = useCallback(() => {
     toast({
       title: 'Not in this project',
       description: `Only tasks and notes in ${projectName} can be dropped into its chat.`,
       variant: 'destructive',
     });
-  };
+  }, [projectName]);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+
+    const onPointerHover = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail as {
+        item: DraggedPlannerItem | null;
+        target: HTMLElement | null;
+      } | undefined;
+      if (!detail?.item || !detail.target || detail.target !== rootRef.current) {
+        setIsDropTarget(false);
+        return;
+      }
+      const valid = isProjectItem(detail.item.type, detail.item.id, detail.item.projectId);
+      setDropHintKind(valid ? 'planner' : 'invalid');
+      setIsDropTarget(true);
+    };
+
+    const onPointerDrop = (ev: Event) => {
+      const item = (ev as CustomEvent).detail as DraggedPlannerItem | undefined;
+      setIsDropTarget(false);
+      if (!item) return;
+      if (!isProjectItem(item.type, item.id, item.projectId)) {
+        rejectForeignItem();
+        return;
+      }
+      void postLinkedCardRef.current({
+        type: item.type,
+        id: String(item.id),
+        title: String(item.title || (item.type === 'note' ? 'Untitled note' : 'Untitled task')),
+        column: item.column ? String(item.column) : undefined,
+      });
+    };
+
+    window.addEventListener(PLANNER_DRAG_HOVER_EVENT, onPointerHover);
+    el.addEventListener(PLANNER_CHAT_DROP_EVENT, onPointerDrop);
+    return () => {
+      window.removeEventListener(PLANNER_DRAG_HOVER_EVENT, onPointerHover);
+      el.removeEventListener(PLANNER_CHAT_DROP_EVENT, onPointerDrop);
+    };
+  }, [isProjectItem, rejectForeignItem, mode]);
 
   const handleDragOver = (e: React.DragEvent) => {
     const types = Array.from(e.dataTransfer?.types || []);
@@ -603,13 +900,34 @@ export const ProjectConversation: React.FC<Props> = ({
               onPointerDown={event => startDrag('move', event)}
               onLostPointerCapture={event => endDrag(event.nativeEvent)}
               onKeyDown={event => adjustWindowWithKeyboard('move', event)}
-              title="Drag to move; arrow keys adjust position"
+              title="Drag to move or drop onto the right dock"
               aria-label="Move chat window"
               className="flex h-7 w-7 flex-shrink-0 cursor-move touch-none items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <GripVertical className="h-3.5 w-3.5" />
             </button>
           </>
+        ) : mode === 'docked' && onModeChange ? (
+          <button
+            type="button"
+            onPointerDown={startDockedDragOut}
+            title="Drag left out of dock to float chat window"
+            aria-label="Drag docked chat out"
+            className="flex h-7 w-7 flex-shrink-0 cursor-grab active:cursor-grabbing touch-none items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <GripVertical className="h-3.5 w-3.5" />
+          </button>
+        ) : mode === 'inline' && (onPopOutToSide || onModeChange) ? (
+          <button
+            type="button"
+            onPointerDown={startInlineMoveDrag}
+            title="Click or drag into the side chat"
+            aria-label="Move chat to side panel"
+            className="flex h-7 flex-shrink-0 cursor-grab active:cursor-grabbing touch-none items-center gap-1 rounded-lg border border-border/70 bg-muted/50 px-2 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <GripVertical className="h-3.5 w-3.5" />
+            <span>Move</span>
+          </button>
         ) : null}
         <div className="w-8 h-8 rounded-full bg-label-pink/15 flex items-center justify-center flex-shrink-0">
           <MessageCircle className="w-4 h-4 text-label-pink" />
@@ -933,11 +1251,24 @@ export const ProjectConversation: React.FC<Props> = ({
     </>
   ) : null;
 
+  const inlineGhostPortal = inlineMoveGhost && typeof document !== 'undefined' ? createPortal(
+    <div
+      className="fixed z-[130] pointer-events-none rounded-xl border border-primary/50 bg-card/95 backdrop-blur-md px-3 py-2 shadow-2xl flex items-center gap-2 text-xs font-semibold text-foreground"
+      style={{ left: inlineMoveGhost.x + 12, top: inlineMoveGhost.y + 12 }}
+    >
+      <MessageCircle className="w-3.5 h-3.5 text-label-pink" />
+      <span>{projectName} Chat — drop on dock or release to pop out</span>
+    </div>,
+    document.body,
+  ) : null;
+
   if (mode === 'floating') {
     return createPortal(
       <>
         <div
-          className="project-chat-window fixed z-50 min-w-0 min-h-0 bg-card border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+          ref={rootRef}
+          data-planner-chat-dropzone="project"
+          className={cn('project-chat-window fixed z-50 min-w-0 min-h-0 bg-card border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-modal-in transition-shadow duration-150', dragRingClass)}
           style={{
             left: windowRect.x,
             top: windowRect.y,
@@ -968,6 +1299,7 @@ export const ProjectConversation: React.FC<Props> = ({
             </svg>
           )}
           {dropOverlay}
+          {dragBadge}
           {header}
           {messageList}
           {composer}
@@ -981,12 +1313,15 @@ export const ProjectConversation: React.FC<Props> = ({
   if (mode === 'docked') {
     return (
       <aside
-        className="relative h-full w-full min-w-0 flex flex-col bg-card border-l border-border"
+        ref={rootRef as React.RefObject<HTMLElement>}
+        data-planner-chat-dropzone="project"
+        className={cn('relative h-full w-full min-w-0 flex flex-col bg-card border-l border-border transition-shadow duration-150', dragRingClass && 'ring-inset', dragRingClass)}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
         {dropOverlay}
+        {dragBadge}
         {header}
         {messageList}
         {composer}
@@ -997,17 +1332,20 @@ export const ProjectConversation: React.FC<Props> = ({
 
   return (
     <div
-      className="relative rounded-3xl border border-border bg-card shadow-sm flex flex-col"
-      style={{ height: 'calc(100vh - 280px)', minHeight: 400 }}
+      ref={rootRef}
+      data-planner-chat-dropzone="project"
+      className={cn('relative h-full min-h-[380px] rounded-3xl border border-border bg-card shadow-sm flex flex-col overflow-hidden transition-shadow duration-150', dragRingClass)}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       {dropOverlay}
+      {dragBadge}
       {header}
       {messageList}
       {composer}
       {lightboxOverlay}
+      {inlineGhostPortal}
     </div>
   );
 };

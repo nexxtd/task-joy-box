@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import AdminReferralsSection from '@/components/admin/AdminReferralsSection';
+import { confirmDialog } from '@/components/shared/confirmDialog';
 import { dateLocale } from '@/i18n/format';
 import { useAdminPreview } from '@/hooks/useAdminPreview';
 import {
@@ -6,8 +8,10 @@ import {
   Trash2, Plus, Activity, X, Target, CheckSquare, BarChart3,
   MessageSquare, ChevronDown, ChevronUp, ChevronRight, Send, Loader2, BookOpen,
   Zap, User, LayoutDashboard, Sparkles, Tag, Gift, Star, Heart, Rocket, Crown,
-  Trophy, Package, Save, Globe, Eye, Settings, Mail,
+  Trophy, Package, Save, Globe, Eye, EyeOff, Settings, Mail, Lock, KeyRound, Sliders, Bell,
+  ToggleRight, Gauge, Palette, AlertTriangle,
 } from 'lucide-react';
+import { SETTINGS_KEYS, SETTINGS_DEFAULTS, planLimitKey, type SettingsKey } from '../../shared/settingsKeys';
 import { format } from 'date-fns';
 import { toast } from '@/hooks/use-toast';
 import {
@@ -25,6 +29,7 @@ import {
 const TicketConversation = lazy(() => import('@/components/TicketConversation'));
 const UserDetailView = lazy(() => import('@/components/UserDetailView'));
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { CustomDatePicker, CustomSelect } from '@/components/shared/CustomPickers';
 import { Skeleton } from '@/components/ui/skeleton';
 
 interface AdminStats {
@@ -95,10 +100,11 @@ interface SystemSetting {
   key: string;
   label: string;
   description: string;
-  type: 'boolean' | 'select' | 'currency' | 'number' | 'text';
+  type: 'boolean' | 'select' | 'currency' | 'number' | 'text' | 'password';
   options?: { value: string; label: string }[];
   defaultValue: string;
   suffix?: string;
+  allowEmpty?: boolean;
 }
 
 interface SystemSettingGroup {
@@ -109,57 +115,311 @@ interface SystemSettingGroup {
   rows: SystemSetting[];
 }
 
+// Dependent rows only show when their parent toggle is on.
+const ANNOUNCEMENT_CHILD_KEYS = new Set(['announcement_banner_message', 'announcement_banner_tone', 'announcement_banner_link']);
+function isSettingRowHidden(key: string, values: Record<string, string>): boolean {
+  if (ANNOUNCEMENT_CHILD_KEYS.has(key)) return (values['announcement_banner'] ?? 'false') !== 'true';
+  if (key === 'maintenance_message') return (values['maintenance_mode'] ?? 'false') !== 'true';
+  return false;
+}
+
+const TIER_GATE_OPTIONS = [
+  { value: 'free', label: 'Free (All users)' },
+  { value: 'premium', label: 'Premium & Pro' },
+  { value: 'pro', label: 'Pro only' },
+];
+
 const SETTINGS_GROUPS: SystemSettingGroup[] = [
   {
     id: 'platform-access',
-    label: 'Platform Access',
-    description: 'Controls who can reach the app and create new accounts.',
+    label: 'Platform & Access',
+    description: 'Controls who can reach the app, create accounts, and default locale.',
     icon: ShieldCheck,
     rows: [
       { key: 'maintenance_mode', label: 'Maintenance mode', description: 'Show a maintenance notice to all non-admin users across the app.', type: 'boolean', defaultValue: 'false' },
+      { key: 'maintenance_message', label: 'Maintenance banner message', description: 'Message displayed when maintenance mode is active.', type: 'text', defaultValue: 'We are currently performing scheduled maintenance. Please check back shortly.', allowEmpty: true },
       { key: 'signup_open', label: 'Registrations open', description: 'Allow new users to create accounts.', type: 'boolean', defaultValue: 'true' },
+      { key: 'signup_allowed_domains', label: 'Allowed sign-up email domains', description: 'Comma-separated list (e.g. acme.com, acme.io). Leave empty to allow any email address.', type: 'text', defaultValue: '', allowEmpty: true },
+      { key: 'require_email_verification', label: 'Require email verification', description: 'Require new users to verify their email before accessing workspaces.', type: 'boolean', defaultValue: 'false' },
+      {
+        key: 'default_language',
+        label: 'Default interface language',
+        description: 'Language assigned automatically to newly created user accounts.',
+        type: 'select',
+        defaultValue: 'en',
+        options: [
+          { value: 'en', label: 'English' },
+          { value: 'es', label: 'Español' },
+          { value: 'fr', label: 'Français' },
+          { value: 'de', label: 'Deutsch' },
+          { value: 'he', label: 'עברית' },
+          { value: 'ar', label: 'العربية' },
+        ],
+      },
+      { key: 'trial_days', label: 'New signup trial length', description: 'Number of complimentary Premium trial days granted to newly registered users.', type: 'number', defaultValue: '0', suffix: 'days' },
+      { key: 'enable_public_templates', label: 'Community templates directory', description: 'Allow users to publish and browse shared templates.', type: 'boolean', defaultValue: 'true' },
     ],
   },
   {
     id: 'pricing',
-    label: 'Pricing',
-    description: 'Monthly prices shown on the pricing page.',
+    label: 'Plans & Pricing',
+    description: 'Monthly plan prices and billing rules synced directly to checkout.',
     icon: DollarSign,
     rows: [
       { key: 'price_pro_monthly', label: 'Pro plan price', description: 'Monthly price shown on the pricing page for the Pro plan.', type: 'currency', defaultValue: '9.99', suffix: '$/mo' },
       { key: 'price_premium_monthly', label: 'Premium plan price', description: 'Monthly price shown on the pricing page for the Premium plan.', type: 'currency', defaultValue: '4.99', suffix: '$/mo' },
+      { key: 'price_family_monthly', label: 'Team / Family seat price', description: 'Monthly per-organization price for shared workspaces.', type: 'currency', defaultValue: '19.99', suffix: '$/mo' },
+      { key: 'annual_discount_percent', label: 'Annual billing discount', description: 'Percentage discount applied when users choose yearly subscriptions.', type: 'number', defaultValue: '20', suffix: '%' },
+      { key: 'enable_coupons', label: 'Promo coupons enabled', description: 'Allow users to redeem promo codes during plan checkout.', type: 'boolean', defaultValue: 'true' },
+    ],
+  },
+  {
+    id: 'features',
+    label: 'Feature Gates',
+    description: 'Configure minimum plan tier required to access major platform capabilities.',
+    icon: Sliders,
+    rows: [
+      { key: 'feature_ai_tier', label: 'AI Assistant access tier', description: 'Minimum subscription tier allowed to send prompts to Planora AI.', type: 'select', defaultValue: 'premium', options: TIER_GATE_OPTIONS },
+      { key: 'feature_workspaces_tier', label: 'Multi-workspace organizations', description: 'Minimum tier required to create or switch multiple team workspaces.', type: 'select', defaultValue: 'pro', options: TIER_GATE_OPTIONS },
+      { key: 'feature_whiteboard_tier', label: 'Collaborative whiteboards', description: 'Minimum tier required to create interactive whiteboards.', type: 'select', defaultValue: 'premium', options: TIER_GATE_OPTIONS },
+      { key: 'feature_deepfocus_tier', label: 'Deep Focus timer & logs', description: 'Minimum tier required for uninterrupted Deep Focus sessions.', type: 'select', defaultValue: 'free', options: TIER_GATE_OPTIONS },
+      { key: 'feature_collaboration_tier', label: 'Real-time team collaboration', description: 'Minimum tier required to invite members and use project collaboration tools.', type: 'select', defaultValue: 'pro', options: TIER_GATE_OPTIONS },
+    ],
+  },
+  {
+    id: 'feature-toggles',
+    label: 'Feature Toggles',
+    description: 'Switch whole product areas on or off for every user. Disabled areas answer 403 server-side.',
+    icon: ToggleRight,
+    rows: [
+      { key: 'feature_ai_enabled', label: 'AI assistant', description: 'Planora AI chat, smart suggestions and AI task breakdowns.', type: 'boolean', defaultValue: 'true' },
+      { key: 'feature_project_chat_enabled', label: 'Project chat', description: 'Team chat dock and file sharing inside shared projects.', type: 'boolean', defaultValue: 'true' },
+      { key: 'feature_templates_enabled', label: 'Templates', description: 'Task, note, goal and habit templates, including the template gallery.', type: 'boolean', defaultValue: 'true' },
+      { key: 'feature_integrations_enabled', label: 'Integrations', description: 'ClickUp and Trello connections and imports (overrides the per-provider switches).', type: 'boolean', defaultValue: 'true' },
+      { key: 'feature_whiteboards_enabled', label: 'Whiteboards', description: 'Collaborative whiteboards and canvases.', type: 'boolean', defaultValue: 'true' },
+      { key: 'feature_deepfocus_enabled', label: 'Deep Focus', description: 'Deep Focus timer sessions and focus logs.', type: 'boolean', defaultValue: 'true' },
     ],
   },
   {
     id: 'usage-limits',
     label: 'Usage Limits',
-    description: 'Per-plan caps enforced by the server when creating content.',
+    description: 'Per-plan quotas enforced by the backend when creating items or uploading.',
     icon: Package,
     rows: [
-      { key: 'free_tier_task_limit', label: 'Free task limit', description: 'Maximum tasks a Free user can have on their board.', type: 'number', defaultValue: '40' },
-      { key: 'max_attachment_mb', label: 'Attachment size limit', description: 'Maximum upload size for task attachments.', type: 'number', defaultValue: '25', suffix: 'MB' },
+      { key: 'free_tier_task_limit', label: 'Free task limit', description: 'Maximum active tasks a Free user can have on their board.', type: 'number', defaultValue: '40', suffix: 'tasks' },
+      { key: 'free_tier_project_limit', label: 'Free project limit', description: 'Maximum projects owned by a Free account.', type: 'number', defaultValue: '3', suffix: 'projects' },
+      { key: 'free_tier_goal_limit', label: 'Free goal limit', description: 'Maximum active goals allowed on the Free plan.', type: 'number', defaultValue: '5', suffix: 'goals' },
+      { key: 'free_tier_habit_limit', label: 'Free habit limit', description: 'Maximum tracked habits allowed on the Free plan.', type: 'number', defaultValue: '4', suffix: 'habits' },
+      { key: 'max_attachment_mb', label: 'Attachment size limit', description: 'Maximum upload size for task, document, and project chat attachments.', type: 'number', defaultValue: '25', suffix: 'MB' },
+      { key: 'max_project_members', label: 'Max members per project', description: 'Upper limit of collaborators inside a single shared project.', type: 'number', defaultValue: '50', suffix: 'users' },
+    ],
+  },
+  {
+    id: 'security',
+    label: 'Security & Auth',
+    description: 'Password strength, session TTLs, and authentication policies.',
+    icon: Lock,
+    rows: [
+      { key: 'min_password_length', label: 'Minimum password length', description: 'Shortest password allowed during sign-up or password reset.', type: 'number', defaultValue: '8', suffix: 'chars' },
+      { key: 'password_require_uppercase', label: 'Require an uppercase letter', description: 'New and reset passwords must contain at least one A–Z character.', type: 'boolean', defaultValue: 'false' },
+      { key: 'password_require_number', label: 'Require a number', description: 'New and reset passwords must contain at least one digit.', type: 'boolean', defaultValue: 'false' },
+      { key: 'password_require_symbol', label: 'Require a symbol', description: 'New and reset passwords must contain at least one non-alphanumeric character.', type: 'boolean', defaultValue: 'false' },
+      { key: 'session_timeout_hours', label: 'Session expiration window', description: 'Idle/token validity period before users need to sign in again.', type: 'number', defaultValue: '168', suffix: 'hours' },
+      { key: 'max_login_attempts', label: 'Max failed login attempts', description: 'Failed login tries allowed before temporary account cooldown.', type: 'number', defaultValue: '5', suffix: 'tries' },
+      { key: 'allow_google_auth', label: 'Google Sign-In enabled', description: 'Allow signing in or creating accounts via Google OAuth.', type: 'boolean', defaultValue: 'true' },
+      { key: 'enforce_2fa_admins', label: 'Require 2FA for admins', description: 'Require two-factor verification before opening Admin Dashboard.', type: 'boolean', defaultValue: 'false' },
+    ],
+  },
+  {
+    id: 'rate-limits',
+    label: 'Rate Limits',
+    description: 'Per-client request budgets enforced by the API (15-minute rolling window).',
+    icon: Gauge,
+    rows: [
+      { key: 'rate_limit_api_per_15min', label: 'API requests per client', description: 'Maximum API calls one client can make every 15 minutes before receiving 429 responses.', type: 'number', defaultValue: '1500', suffix: 'req / 15 min' },
+      { key: 'rate_limit_ai_per_15min', label: 'AI requests per client', description: 'Maximum AI assistant calls one client can make every 15 minutes.', type: 'number', defaultValue: '100', suffix: 'req / 15 min' },
+    ],
+  },
+  {
+    id: 'appearance-defaults',
+    label: 'Appearance Defaults',
+    description: 'Theme and accent color assigned to newly created accounts.',
+    icon: Palette,
+    rows: [
+      {
+        key: 'default_theme', label: 'Default theme', description: 'Theme new accounts start with. Users can change it later in Settings.', type: 'select', defaultValue: 'system',
+        options: [
+          { value: 'system', label: 'Match system' },
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' },
+        ],
+      },
+      {
+        key: 'default_accent_color', label: 'Default accent color', description: 'Accent color new accounts start with.', type: 'select', defaultValue: '#000000',
+        options: [
+          { value: '#000000', label: 'Graphite' },
+          { value: '#2563EB', label: 'Blue' },
+          { value: '#7C3AED', label: 'Violet' },
+          { value: '#059669', label: 'Emerald' },
+          { value: '#D97706', label: 'Amber' },
+          { value: '#DC2626', label: 'Red' },
+          { value: '#DB2777', label: 'Pink' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'integrations',
+    label: 'Integrations & OAuth',
+    description: 'Enable connected apps and store ClickUp/Trello OAuth credentials live.',
+    icon: KeyRound,
+    rows: [
+      { key: 'enable_clickup_integration', label: 'ClickUp integration enabled', description: 'Show ClickUp import & OAuth connection in user account settings.', type: 'boolean', defaultValue: 'true' },
+      { key: 'integration_clickup_client_id', label: 'ClickUp OAuth Client ID', description: 'Used when users click Sign in with ClickUp (overrides env if set).', type: 'text', defaultValue: '', allowEmpty: true },
+      { key: 'integration_clickup_client_secret', label: 'ClickUp OAuth Client Secret', description: 'Private secret for exchanging ClickUp authorization codes.', type: 'password', defaultValue: '', allowEmpty: true },
+      { key: 'enable_trello_integration', label: 'Trello integration enabled', description: 'Show Trello sync & OAuth connection in user account settings.', type: 'boolean', defaultValue: 'true' },
+      { key: 'integration_trello_api_key', label: 'Trello Power-Up API Key', description: 'Enables 1-click Trello authorize button without requiring per-user keys.', type: 'text', defaultValue: '', allowEmpty: true },
+      { key: 'integration_trello_client_id', label: 'Trello Atlassian Client ID', description: 'Optional Atlassian OAuth 2.0 Client ID for Trello REST scopes.', type: 'text', defaultValue: '', allowEmpty: true },
+      { key: 'integration_trello_client_secret', label: 'Trello Atlassian Client Secret', description: 'Optional Atlassian OAuth 2.0 Client Secret.', type: 'password', defaultValue: '', allowEmpty: true },
+      { key: 'enable_google_calendar_sync', label: 'Google Calendar sync enabled', description: 'Allow connecting and two-way syncing tasks with Google Calendar.', type: 'boolean', defaultValue: 'true' },
     ],
   },
   {
     id: 'notifications',
-    label: 'Notifications',
-    description: 'Banners and announcements shown to all users.',
-    icon: MessageSquare,
+    label: 'Notifications & Banners',
+    description: 'Global banners, automated digests, and overdue reminder controls.',
+    icon: Bell,
     rows: [
       { key: 'announcement_banner', label: 'Announcement banner', description: 'Show a dismissible announcement banner to all users.', type: 'boolean', defaultValue: 'false' },
-      { key: 'announcement_banner_message', label: 'Announcement message', description: 'The text shown in the announcement banner.', type: 'text', defaultValue: '' },
+      { key: 'announcement_banner_message', label: 'Announcement message', description: 'The text shown in the announcement banner.', type: 'text', defaultValue: '', allowEmpty: true },
+      {
+        key: 'announcement_banner_tone', label: 'Announcement style', description: 'Color of the announcement banner.', type: 'select', defaultValue: 'info',
+        options: [
+          { value: 'info', label: 'Info (blue)' },
+          { value: 'success', label: 'Success (green)' },
+          { value: 'warning', label: 'Warning (amber)' },
+          { value: 'critical', label: 'Critical (red)' },
+        ],
+      },
+      { key: 'announcement_banner_link', label: 'Announcement link', description: 'Optional "Learn more" link (https://… or an in-app path like /whats-new).', type: 'text', defaultValue: '', allowEmpty: true },
+      { key: 'enable_digest_emails', label: 'Weekly digest emails', description: 'Send scheduled weekly productivity summary emails to opted-in users.', type: 'boolean', defaultValue: 'true' },
+      { key: 'enable_overdue_reminders', label: 'Automated overdue alerts', description: 'Trigger background smart alerts for approaching or overdue deadlines.', type: 'boolean', defaultValue: 'true' },
+      { key: 'welcome_email_enabled', label: 'Onboarding welcome email', description: 'Send an automated welcome guide email immediately on signup.', type: 'boolean', defaultValue: 'true' },
     ],
   },
   {
     id: 'support',
-    label: 'Support',
-    description: 'Defaults used by the support and ticket system.',
+    label: 'Support & SLA',
+    description: 'Contact destinations and ticket rules used by the support portal.',
     icon: Ticket,
     rows: [
-      { key: 'support_auto_response_time', label: 'Auto-response time', description: 'Target time within which support replies to a new ticket.', type: 'number', defaultValue: '24', suffix: 'hours' },
+      { key: 'support_contact_email', label: 'Support contact email', description: 'Displayed on the public Support page and ticket fallback emails.', type: 'text', defaultValue: 'support@myplanner.app' },
+      { key: 'support_auto_response_time', label: 'Auto-response target', description: 'Target time within which support replies to a new ticket.', type: 'number', defaultValue: '24', suffix: 'hours' },
+      { key: 'support_ticket_max_open', label: 'Max open tickets per user', description: 'Limit concurrent open tickets created by one account.', type: 'number', defaultValue: '10', suffix: 'tickets' },
+      { key: 'support_allow_attachments', label: 'Allow ticket file uploads', description: 'Permit users to attach screenshots and logs to support messages.', type: 'boolean', defaultValue: 'true' },
+      { key: 'support_portal_notice', label: 'Support header notice', description: 'Optional notice displayed above the ticket creation form.', type: 'text', defaultValue: '', allowEmpty: true },
     ],
   },
 ];
+
+const xpD = SETTINGS_DEFAULTS;
+const n = (key: SettingsKey, label: string, description: string, suffix?: string): SystemSetting =>
+  ({ key, label, description, type: 'number', defaultValue: String(xpD[key]), suffix });
+const tierLimitRows = (tier: 'free' | 'premium' | 'pro'): SystemSetting[] => ([
+  { name: 'activeTasks', label: 'Active tasks', suffix: 'tasks' },
+  { name: 'activeNotes', label: 'Active notes', suffix: 'notes' },
+  { name: 'projects', label: 'Projects', suffix: 'projects' },
+  { name: 'tags', label: 'Tags', suffix: 'tags' },
+  { name: 'taskTemplates', label: 'Saved templates', suffix: 'templates' },
+  { name: 'aiDailyMessages', label: 'AI messages per day', suffix: 'per day' },
+] as const).map(r => ({
+  key: planLimitKey(tier, r.name), label: `${tier[0].toUpperCase()}${tier.slice(1)}: ${r.label}`,
+  description: 'Leave empty to use the built-in default. 0 = unlimited.', type: 'number' as const, defaultValue: '', suffix: r.suffix, allowEmpty: true,
+}));
+
+const EXTRA_SETTINGS_GROUPS: SystemSettingGroup[] = [
+  {
+    id: 'referrals',
+    label: 'Referrals & Credits',
+    description: 'Rewards for inviting friends and payouts for creators.',
+    icon: Gift,
+    rows: [
+      n(SETTINGS_KEYS.referralFriendDiscountPct, 'Friend discount', 'Discount the invited friend gets on their first paid plan.', '%'),
+      n(SETTINGS_KEYS.referralCreditsPerReferral, 'Credits per referral', 'Credits the inviter earns when a friend signs up and upgrades.', 'credits'),
+      n(SETTINGS_KEYS.referralCreatorCutPct, 'Creator cut', 'Share of each referred payment paid to a creator.', '%'),
+      n(SETTINGS_KEYS.referralCreatorEarningMonths, 'Creator earning length', 'How long a creator keeps earning from one referred user.', 'months'),
+      n(SETTINGS_KEYS.referralMinPayoutUsd, 'Minimum payout', 'Smallest balance a creator can withdraw.', 'USD'),
+    ],
+  },
+  {
+    id: 'xp-streaks',
+    label: 'Mascot, XP & Streaks',
+    description: 'XP per action, daily caps, streak freezes and level thresholds.',
+    icon: Trophy,
+    rows: [
+      n(SETTINGS_KEYS.xpSubtask, 'XP per subtask', 'XP for finishing a subtask.', 'XP'),
+      n(SETTINGS_KEYS.xpTask, 'XP per task', 'XP for finishing a task.', 'XP'),
+      n(SETTINGS_KEYS.xpNoteFinished, 'XP per finished note', 'XP for marking a note as finished.', 'XP'),
+      n(SETTINGS_KEYS.xpChecklist, 'XP per checklist', 'XP for completing a whole checklist.', 'XP'),
+      n(SETTINGS_KEYS.xpFocusPerMinute, 'Focus XP per minute', 'XP for each minute of a Deep Focus session.', 'XP/min'),
+      n(SETTINGS_KEYS.xpFocusBonus, 'Focus session bonus', 'Extra XP for finishing a full focus session.', 'XP'),
+      n(SETTINGS_KEYS.xpDailyCapNotesChecklists, 'Daily cap: notes + checklists', 'Most XP a user can earn per day from notes and checklists combined.', 'XP/day'),
+      n(SETTINGS_KEYS.xpDailyCapFocus, 'Daily cap: focus', 'Most XP a user can earn per day from Deep Focus.', 'XP/day'),
+      n(SETTINGS_KEYS.xpMinFocusMinutes, 'Minimum focus session', 'Shorter sessions earn no XP.', 'min'),
+      n(SETTINGS_KEYS.xpMinChecklistItems, 'Minimum checklist items', 'Checklists with fewer items earn no XP.', 'items'),
+      n(SETTINGS_KEYS.streakFreezesFree, 'Streak freezes: Free', 'Streak freezes per month on the Free plan.', 'per month'),
+      n(SETTINGS_KEYS.streakFreezesPremium, 'Streak freezes: Premium', 'Streak freezes per month on Premium.', 'per month'),
+      n(SETTINGS_KEYS.streakFreezesPro, 'Streak freezes: Pro', 'Streak freezes per month on Pro.', 'per month'),
+      { key: SETTINGS_KEYS.xpLevelThresholds, label: 'Level thresholds', description: 'Total XP needed for each level, comma-separated and increasing (level 1 starts at 0).', type: 'text', defaultValue: (xpD[SETTINGS_KEYS.xpLevelThresholds] as number[]).join(', ') },
+    ],
+  },
+  {
+    id: 'plan-limits',
+    label: 'Plans & Limits',
+    description: 'Per-plan limits for Free, Premium and Pro. Empty uses the built-in default.',
+    icon: Package,
+    rows: [...tierLimitRows('free'), ...tierLimitRows('premium'), ...tierLimitRows('pro')],
+  },
+  {
+    id: 'discounts',
+    label: 'Discounts & Coupons',
+    description: 'Promo codes and automatic discounts at checkout.',
+    icon: Tag,
+    rows: [
+      { key: 'enable_coupons', label: 'Promo coupons enabled', description: 'Allow users to redeem promo codes during plan checkout.', type: 'boolean', defaultValue: 'true' },
+      { key: 'annual_discount_percent', label: 'Annual billing discount', description: 'Discount when users choose yearly billing.', type: 'number', defaultValue: '20', suffix: '%' },
+      { key: 'first_purchase_discount_pct', label: 'First purchase discount', description: 'Automatic discount on a user\'s first paid month. 0 = off.', type: 'number', defaultValue: '0', suffix: '%' },
+      { key: 'max_coupon_discount_pct', label: 'Maximum coupon discount', description: 'Upper limit for any single coupon.', type: 'number', defaultValue: '100', suffix: '%' },
+      { key: 'allow_coupon_stacking', label: 'Allow stacking with referral discount', description: 'Let a coupon combine with the referral friend discount.', type: 'boolean', defaultValue: 'false' },
+    ],
+  },
+  {
+    id: 'maintenance',
+    label: 'Maintenance & Announcements',
+    description: 'Maintenance mode and the app-wide announcement banner.',
+    icon: AlertTriangle,
+    rows: [],
+  },
+];
+
+const MAINTENANCE_KEYS = new Set(['maintenance_mode', 'maintenance_message', 'announcement_banner', 'announcement_banner_message', 'announcement_banner_tone', 'announcement_banner_link']);
+const DISCOUNT_KEYS = new Set(['enable_coupons', 'annual_discount_percent']);
+const ALL_SETTINGS_GROUPS: SystemSettingGroup[] = (() => {
+  const allRows = SETTINGS_GROUPS.flatMap(g => g.rows);
+  const base = SETTINGS_GROUPS.map(g => ({
+    ...g,
+    label: g.id === 'notifications' ? 'Notifications & Emails' : g.label,
+    description: g.id === 'notifications' ? 'Weekly digests, reminder alerts and onboarding emails.' : g.description,
+    rows: g.rows.filter(r => !MAINTENANCE_KEYS.has(r.key) && !DISCOUNT_KEYS.has(r.key)),
+  }));
+  const extra = EXTRA_SETTINGS_GROUPS.map(g => g.id === 'maintenance'
+    ? { ...g, rows: [...MAINTENANCE_KEYS].map(k => allRows.find(r => r.key === k)).filter(Boolean) as SystemSetting[] }
+    : g);
+  const byId = (id: string) => [...base, ...extra].find(g => g.id === id)!;
+  const order = ['platform-access', 'maintenance', 'pricing', 'plan-limits', 'discounts', 'referrals', 'xp-streaks', 'features', 'feature-toggles', 'usage-limits', 'notifications', 'security', 'rate-limits', 'appearance-defaults', 'integrations', 'support'];
+  const ordered = order.map(byId).filter(Boolean);
+  return [...ordered, ...[...base, ...extra].filter(g => !order.includes(g.id))];
+})();
 
 const GROUP_COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6', '#f43f5e', '#6b7280'];
 const GROUP_ICONS: Record<string, any> = {
@@ -345,7 +605,7 @@ const AUTO_MSG_TEMPLATES: Record<string, (v: { userName: string; ticketType: str
 };
 
 const AdminDashboard = () => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'coupons' | 'users' | 'tickets' | 'settings' | 'emails' | 'updates'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'coupons' | 'users' | 'tickets' | 'settings' | 'emails' | 'updates' | 'referrals'>(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'referrals' ? 'referrals' : 'overview'));
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [couponGroups, setCouponGroups] = useState<CouponGroup[]>([]);
@@ -423,11 +683,13 @@ const AdminDashboard = () => {
         body: JSON.stringify({ key: row.key, value }),
       });
       if (res.ok) {
-        setSettings(prev => ({ ...prev, [row.key]: value }));
+        const saved = await res.json().catch(() => ({}));
+        const storedValue = typeof saved?.value === 'string' ? saved.value : value;
+        setSettings(prev => ({ ...prev, [row.key]: storedValue }));
         toast({ title: 'Setting updated', description: `${row.label} saved. Changes apply within a few seconds.` });
       } else {
-        const d = await res.json();
-        toast({ title: 'Error', description: d.error || 'Failed to update setting', variant: 'destructive' });
+        const d = await res.json().catch(() => ({}));
+        toast({ title: `Couldn't save ${row.label}`, description: d.error || `Server answered ${res.status}`, variant: 'destructive' });
       }
     } catch {
       toast({ title: 'Error', description: 'Server error', variant: 'destructive' });
@@ -469,7 +731,7 @@ const AdminDashboard = () => {
   };
 
   const handleDeleteCoupon = async (id: number) => {
-    if (!confirm('Are you sure you want to delete this coupon?')) return;
+    if (!(await confirmDialog('Are you sure you want to delete this coupon?'))) return;
     try {
       const res = await fetch(`/api/admin/coupons/${id}`, { method: 'DELETE', credentials: 'include' });
       if (res.ok) {
@@ -568,7 +830,7 @@ const AdminDashboard = () => {
   const handleDeleteGroup = async (id: number) => {
     const group = couponGroups.find(g => g.id === id);
     const count = coupons.filter(c => c.groupId === id).length;
-    if (!confirm(`Delete group "${group?.name}"? Its ${count} coupon(s) will move to "No group".`)) return;
+    if (!(await confirmDialog(`Delete group "${group?.name}"? Its ${count} coupon(s) will move to "No group".`))) return;
     try {
       const res = await fetch(`/api/admin/coupon-groups/${id}`, { method: 'DELETE', credentials: 'include' });
       if (res.ok) {
@@ -799,8 +1061,8 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleDeleteUpdate = (version: string) => {
-    if (!confirm(`Delete update "${version}" from the Update Log?`)) return;
+  const handleDeleteUpdate = async (version: string) => {
+    if (!(await confirmDialog(`Delete update "${version}" from the Update Log?`))) return;
     deleteAdminEntry(version);
     setAdminUpdates(getCombinedChangelog());
     toast({ title: 'Success', description: 'Update deleted' });
@@ -888,7 +1150,7 @@ const AdminDashboard = () => {
       toast({ title: 'Error', description: 'No users match this audience', variant: 'destructive' });
       return;
     }
-    if (!confirm(`Send this email to ${total} user${total === 1 ? '' : 's'}? This cannot be undone.`)) return;
+    if (!(await confirmDialog(`Send this email to ${total} user${total === 1 ? '' : 's'}? This cannot be undone.`))) return;
     setBSending(true);
     setBResult(null);
     try {
@@ -1217,7 +1479,7 @@ const AdminDashboard = () => {
           </div>
         </div>
         <div className="flex items-center gap-1 bg-muted p-1 rounded-xl flex-shrink-0 overflow-x-auto scrollbar-none max-w-[60vw] sm:max-w-none">
-          {(['overview', 'coupons', 'users', 'tickets', 'emails', 'updates', 'settings'] as const).map(tab => (
+          {(['overview', 'coupons', 'users', 'tickets', 'emails', 'updates', 'referrals', 'settings'] as const).map(tab => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -2036,6 +2298,8 @@ const AdminDashboard = () => {
           </div>
         )}
 
+        {activeTab === 'referrals' && <AdminReferralsSection />}
+
         {activeTab === 'settings' && (
           <div className="space-y-6 animate-in fade-in duration-300">
             <div className="rounded-2xl bg-card border border-border p-6 flex items-start justify-between gap-4">
@@ -2084,10 +2348,10 @@ const AdminDashboard = () => {
               <div className="rounded-2xl bg-card border border-border overflow-hidden flex flex-col lg:flex-row shadow-sm">
                 <div className="w-full lg:w-60 border-b lg:border-b-0 lg:border-r border-border p-4 space-y-1 flex-shrink-0">
                   <p className="px-3 py-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Categories</p>
-                  {SETTINGS_GROUPS.map(group => {
+                  {ALL_SETTINGS_GROUPS.map(group => {
                     const GroupIcon = group.icon;
                     const isActive = activeSettingGroup === group.id;
-                    const count = group.id === 'notifications' && (settings['announcement_banner'] ?? 'false') !== 'true' ? group.rows.length - 1 : group.rows.length;
+                    const count = group.rows.filter(r => !isSettingRowHidden(r.key, settings)).length;
                     return (
                       <button
                         key={group.id}
@@ -2109,17 +2373,28 @@ const AdminDashboard = () => {
 
                 <div className="flex-1 min-w-0 flex flex-col">
                   {(() => {
-                    const group = SETTINGS_GROUPS.find(g => g.id === activeSettingGroup) || SETTINGS_GROUPS[0];
+                    const group = ALL_SETTINGS_GROUPS.find(g => g.id === activeSettingGroup) || ALL_SETTINGS_GROUPS[0];
                     const GroupIcon = group.icon;
                     const accentMap: Record<string, string> = {
                       'platform-access': 'label-red',
                       'pricing': 'label-green',
+                      'features': 'label-blue',
                       'usage-limits': 'label-orange',
+                      'security': 'label-pink',
+                      'integrations': 'label-teal',
                       'notifications': 'label-blue',
                       'support': 'label-purple',
+                      'feature-toggles': 'label-green',
+                      'rate-limits': 'label-orange',
+                      'appearance-defaults': 'label-pink',
+                      'referrals': 'label-green',
+                      'xp-streaks': 'label-orange',
+                      'plan-limits': 'label-blue',
+                      'discounts': 'label-pink',
+                      'maintenance': 'label-red',
                     };
                     const accent = accentMap[group.id] || 'label-purple';
-                    const visibleRows = group.rows.filter(r => !(r.key === 'announcement_banner_message' && (settings['announcement_banner'] ?? 'false') !== 'true'));
+                    const visibleRows = group.rows.filter(r => !isSettingRowHidden(r.key, settings));
                     return (
                       <>
                         <div className="px-4 py-3 border-b border-border flex items-center gap-3">
@@ -2137,7 +2412,8 @@ const AdminDashboard = () => {
                         <div className="flex-1 p-6">
                           <div className="grid gap-4">
                             {visibleRows.map(row => {
-                              const current = String(settings[row.key] ?? row.defaultValue ?? '');
+                              const rawCurrent = String(settings[row.key] ?? row.defaultValue ?? '');
+                              const current = row.key === SETTINGS_KEYS.xpLevelThresholds && rawCurrent.startsWith('[') ? rawCurrent.slice(1, -1).split(',').map(s => s.trim()).join(', ') : rawCurrent;
                               const isSaving = savingSetting === row.key;
                               return (
                                 <div key={row.key} className="p-4 bg-card border border-border rounded-xl hover:border-primary/15 transition-all">
@@ -2155,7 +2431,7 @@ const AdminDashboard = () => {
                                         </p>
                                       )}
                                     </div>
-                                    <div className={`flex-shrink-0 ${row.type === 'text' ? 'w-full sm:w-80' : row.type === 'boolean' ? 'w-auto' : 'w-full sm:w-48'}`}>
+                                    <div className={`flex-shrink-0 ${row.type === 'text' || row.type === 'password' ? 'w-full sm:w-80' : row.type === 'boolean' ? 'w-auto' : 'w-full sm:w-52'}`}>
                                       {row.type === 'boolean' ? (
                                         <div className="flex flex-col items-start sm:items-end gap-2">
                                           <button
@@ -2170,26 +2446,29 @@ const AdminDashboard = () => {
                                           <span className={`text-[11px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${current === 'true' ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' : 'bg-muted text-muted-foreground border border-border'}`}>{current === 'true' ? 'Enabled' : 'Disabled'}</span>
                                         </div>
                                       ) : row.type === 'select' ? (
-                                        <Select value={current} onValueChange={v => handleUpdateSetting(row, v)} disabled={isSaving}>
-                                          <SelectTrigger className="w-full bg-card border border-border rounded-xl text-sm h-11 shadow-sm">
-                                            <SelectValue />
-                                          </SelectTrigger>
-                                          <SelectContent>
-                                            {row.options?.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
-                                          </SelectContent>
-                                        </Select>
+                                        <CustomSelect
+                                          ariaLabel={row.label}
+                                          value={current}
+                                          onChange={v => handleUpdateSetting(row, v)}
+                                          disabled={isSaving}
+                                          className="w-full h-11"
+                                          options={row.options || []}
+                                        />
                                       ) : (
                                         <div className="flex items-center gap-2">
                                           <div className="relative flex-1">
                                             {row.type === 'currency' && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">$</span>}
                                             <input
                                               key={`${row.key}-${current}`}
-                                              type={row.type === 'currency' || row.type === 'number' ? 'number' : 'text'}
+                                              type={row.type === 'currency' || row.type === 'number' ? 'number' : row.type === 'password' ? 'password' : 'text'}
                                               step="any"
                                               min="0"
                                               defaultValue={current}
-                                              placeholder={row.defaultValue}
-                                              onBlur={e => { const v = e.target.value.trim(); if (v && v !== current) handleUpdateSetting(row, v); }}
+                                              placeholder={row.type === 'password' ? 'Enter secret…' : row.defaultValue}
+                                              onBlur={e => {
+                                                const v = e.target.value.trim();
+                                                if ((v || row.allowEmpty) && v !== current) handleUpdateSetting(row, v);
+                                              }}
                                               onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                                               className={`w-full bg-card border border-border rounded-xl px-3 py-2.5 text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all ${row.type === 'currency' ? 'pl-7' : ''}`}
                                             />
@@ -2420,21 +2699,21 @@ const AdminDashboard = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-sm font-medium text-foreground mb-2 block">Start date</label>
-                  <input
-                    type="date"
-                    className="w-full bg-background border border-input rounded-lg px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all cursor-pointer"
+                  <CustomDatePicker
                     value={newCoupon.startDate}
-                    onChange={e => setNewCoupon({ ...newCoupon, startDate: e.target.value })}
+                    onChange={val => setNewCoupon({ ...newCoupon, startDate: val })}
+                    placeholder="Optional start date…"
+                    className="w-full"
                   />
                   <p className="text-xs text-muted-foreground mt-1">Optional start date</p>
                 </div>
                 <div>
                   <label className="text-sm font-medium text-foreground mb-2 block">Expiry date</label>
-                  <input
-                    type="date"
-                    className="w-full bg-background border border-input rounded-lg px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all cursor-pointer"
+                  <CustomDatePicker
                     value={newCoupon.expiresAt}
-                    onChange={e => setNewCoupon({ ...newCoupon, expiresAt: e.target.value })}
+                    onChange={val => setNewCoupon({ ...newCoupon, expiresAt: val })}
+                    placeholder="Optional expiry date…"
+                    className="w-full"
                   />
                   <p className="text-xs text-muted-foreground mt-1">Optional expiry date</p>
                 </div>
@@ -2590,20 +2869,20 @@ const AdminDashboard = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-sm font-medium text-foreground mb-2 block">Start date</label>
-                  <input
-                    type="date"
-                    className="w-full bg-background border border-input rounded-lg px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all cursor-pointer"
+                  <CustomDatePicker
                     value={editingCoupon.startDate || ''}
-                    onChange={e => setEditingCoupon({ ...editingCoupon, startDate: e.target.value || null })}
+                    onChange={val => setEditingCoupon({ ...editingCoupon, startDate: val || null })}
+                    placeholder="Optional start date…"
+                    className="w-full"
                   />
                 </div>
                 <div>
                   <label className="text-sm font-medium text-foreground mb-2 block">Expiry date</label>
-                  <input
-                    type="date"
-                    className="w-full bg-background border border-input rounded-lg px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all cursor-pointer"
+                  <CustomDatePicker
                     value={editingCoupon.expiresAt ? String(editingCoupon.expiresAt).slice(0, 10) : ''}
-                    onChange={e => setEditingCoupon({ ...editingCoupon, expiresAt: e.target.value || null })}
+                    onChange={val => setEditingCoupon({ ...editingCoupon, expiresAt: val || null })}
+                    placeholder="Optional expiry date…"
+                    className="w-full"
                   />
                 </div>
               </div>

@@ -13,6 +13,7 @@ import {
   Table2,
   Tag as TagIcon,
   X,
+  EyeOff,
 } from 'lucide-react';
 import { Draggable, Droppable, type DraggableProvidedDragHandleProps } from '@hello-pangea/dnd';
 import { LABEL_COLORS, Label, LabelColor, Priority, PRIORITY_CONFIG, Task } from '@/types/board';
@@ -21,6 +22,7 @@ import { AssignedBadge, getTaskAssignees } from '@/components/shared/AssignedBad
 import TagsModal from '@/components/shared/TagsModal';
 import { startPlannerItemDrag, endPlannerItemDrag } from '@/lib/plannerDrag';
 import { dateLocale } from '@/i18n/format';
+import { QuickEditDateTime, QuickEditDuration, QuickEditPriority } from '@/components/shared/QuickEditControls';
 
 export type PlannerViewMode = 'list' | 'table';
 
@@ -65,10 +67,57 @@ export type TableColumnKey =
   | 'dueTime'
   | 'duration'
   | 'tags'
-  | 'assigned';
+  | 'assigned'
+  | 'project'
+  | 'column';
 
 export type TableSortKey = 'manual' | 'title' | 'priority' | 'startDate' | 'dueDate' | 'assigned';
-export type TableQuickFilter = 'all' | 'assigned' | 'unassigned' | 'due' | 'overdue';
+export type TableQuickFilter = 'all' | 'assigned' | 'unassigned' | 'overdue';
+
+const QUICK_FILTER_OPTIONS: Array<{ id: TableQuickFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'assigned', label: 'Assigned' },
+  { id: 'unassigned', label: 'Unassigned' },
+  { id: 'overdue', label: 'Overdue' },
+];
+
+export function matchesPlannerQuickFilter(
+  item: Task,
+  quickFilter: TableQuickFilter,
+  isCompleted: boolean,
+): boolean {
+  if (quickFilter === 'assigned') return getTaskAssignees(item).length > 0;
+  if (quickFilter === 'unassigned') return getTaskAssignees(item).length === 0;
+  if (quickFilter === 'overdue') {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    return Boolean(item.dueDate && item.dueDate < todayIso && !isCompleted);
+  }
+  return true;
+}
+
+export const PlannerQuickFilterBar: React.FC<{
+  value: TableQuickFilter;
+  onChange: (filter: TableQuickFilter) => void;
+  className?: string;
+}> = ({ value, onChange, className = '' }) => (
+  <div className={`flex items-center gap-1 p-1 bg-muted/50 rounded-xl border border-border overflow-x-auto max-w-full flex-shrink-0 ${className}`}>
+    {QUICK_FILTER_OPTIONS.map(option => (
+      <button
+        key={option.id}
+        type="button"
+        onClick={() => onChange(option.id)}
+        aria-pressed={value === option.id}
+        className={`px-3 py-1.5 text-xs rounded-lg font-medium whitespace-nowrap transition-all ${
+          value === option.id
+            ? 'bg-card text-foreground shadow-sm font-semibold'
+            : 'text-muted-foreground hover:text-foreground'
+        }`}
+      >
+        {option.label}
+      </button>
+    ))}
+  </div>
+);
 
 interface ColumnDef {
   key: TableColumnKey;
@@ -88,11 +137,13 @@ const ALL_COLUMNS: ColumnDef[] = [
   { key: 'duration', label: 'Duration', width: 'w-24' },
   { key: 'tags', label: 'Tags', width: 'w-36' },
   { key: 'assigned', label: 'Assigned', width: 'w-32', sortKey: 'assigned' },
+  { key: 'project', label: 'Project', width: 'w-32' },
+  { key: 'column', label: 'Column', width: 'w-28' },
 ];
 
 const DEFAULT_COLUMNS: Record<'tasks' | 'notes', TableColumnKey[]> = {
-  tasks: ['subtasks', 'priority', 'startDate', 'startTime', 'dueDate', 'dueTime', 'duration', 'tags', 'assigned'],
-  notes: ['subtasks', 'checklists', 'priority', 'startDate', 'dueDate', 'tags', 'assigned'],
+  tasks: ['subtasks', 'priority', 'startDate', 'startTime', 'dueDate', 'dueTime', 'duration', 'tags', 'assigned', 'project', 'column'],
+  notes: ['subtasks', 'checklists', 'priority', 'startDate', 'dueDate', 'tags', 'assigned', 'project', 'column'],
 };
 
 const PRIORITY_RANK: Record<Priority, number> = {
@@ -131,6 +182,8 @@ export interface PlannerTableViewProps {
   projectGroups: TableProjectGroup[];
   collapsedProjects: number[];
   onToggleProjectCollapse: (projectId: number) => void;
+  /** Hide a project section from the page (persisted by the parent). */
+  onHideProject?: (projectId: number) => void;
   collapsedColumns: string[];
   onToggleColumnCollapse: (colId: string) => void;
   isTaskDragging: boolean;
@@ -143,11 +196,16 @@ export interface PlannerTableViewProps {
   onToggleComplete: (item: Task) => void;
   onUpdateItem: (id: string, updates: Partial<Task>) => void;
   onToggleTag: (itemId: string, label: Label) => void;
-  onCreateTag?: (name: string, color: LabelColor) => Promise<void> | void;
+  /** May resolve the created label so the table can attach it to the row being edited. */
+  onCreateTag?: (name: string, color: LabelColor) => Promise<Label | void> | Label | void;
   onDeleteTag?: (tagId: string) => void;
   onRenameTag?: (tagId: string, newName: string) => void;
   onColorChangeTag?: (tagId: string, color: LabelColor) => void;
   isCompletedFn: (item: Task) => boolean;
+  quickFilter?: TableQuickFilter;
+  onQuickFilterChange?: (filter: TableQuickFilter) => void;
+  hideQuickFilterBar?: boolean;
+  hidePersonalSection?: boolean;
 }
 
 type InlineEditorState =
@@ -223,6 +281,7 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
   projectGroups,
   collapsedProjects,
   onToggleProjectCollapse,
+  onHideProject,
   collapsedColumns,
   onToggleColumnCollapse,
   isTaskDragging,
@@ -240,6 +299,10 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
   onRenameTag,
   onColorChangeTag,
   isCompletedFn,
+  quickFilter: controlledQuickFilter,
+  onQuickFilterChange,
+  hideQuickFilterBar = false,
+  hidePersonalSection = false,
 }) => {
   const storageColsKey = `planner_table_cols_v1_${mode}`;
   const [visibleColumns, setVisibleColumns] = useState<TableColumnKey[]>(() => {
@@ -260,9 +323,28 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
 
   const [colPickerOpen, setColPickerOpen] = useState(false);
   const colPickerRef = useRef<HTMLDivElement | null>(null);
-  const [sortKey, setSortKey] = useState<TableSortKey>('manual');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
+  // Sort choice is remembered per page (tasks / notes) across refreshes.
+  const storageSortKey = `planner_table_sort_v1_${mode}`;
+  const [sortKey, setSortKey] = useState<TableSortKey>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(storageSortKey) || 'null');
+      if (raw && typeof raw.key === 'string') return raw.key as TableSortKey;
+    } catch { /* ignore */ }
+    return 'manual';
+  });
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(storageSortKey) || 'null');
+      if (raw?.dir === 'desc') return 'desc';
+    } catch { /* ignore */ }
+    return 'asc';
+  });
+  useEffect(() => {
+    try { localStorage.setItem(storageSortKey, JSON.stringify({ key: sortKey, dir: sortDir })); } catch { /* ignore */ }
+  }, [storageSortKey, sortKey, sortDir]);
+  const [internalQuickFilter, setInternalQuickFilter] = useState<TableQuickFilter>('all');
+  const quickFilter = controlledQuickFilter ?? internalQuickFilter;
+  const setQuickFilter = onQuickFilterChange ?? setInternalQuickFilter;
   const [inlineEditor, setInlineEditor] = useState<InlineEditorState | null>(null);
   const [tagModalItemId, setTagModalItemId] = useState<string | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -274,7 +356,10 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
       if (colPickerOpen && colPickerRef.current && !colPickerRef.current.contains(t)) {
         setColPickerOpen(false);
       }
-      if (inlineEditor && popoverRef.current && !popoverRef.current.contains(t)) {
+      // Picker panels (date/time/select) are portalled to <body>; a click
+      // inside one must not close the popover, or the pick is never saved.
+      const inPickerPanel = Boolean((t as Element)?.closest?.('[data-custom-picker-panel]'));
+      if (inlineEditor && !inPickerPanel && popoverRef.current && !popoverRef.current.contains(t)) {
         setInlineEditor(null);
       }
     };
@@ -298,14 +383,9 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
   };
 
   const applyFilterAndSort = (items: Task[]): Task[] => {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const filtered = items.filter(item => {
-      if (quickFilter === 'assigned') return getTaskAssignees(item).length > 0;
-      if (quickFilter === 'unassigned') return getTaskAssignees(item).length === 0;
-      if (quickFilter === 'due') return mode === 'tasks' && Boolean(item.dueDate);
-      if (quickFilter === 'overdue') return mode === 'tasks' && Boolean(item.dueDate && item.dueDate < todayIso && !isCompletedFn(item));
-      return true;
-    });
+    const filtered = items.filter(item =>
+      matchesPlannerQuickFilter(item, quickFilter, isCompletedFn(item)),
+    );
 
     if (sortKey === 'manual') return filtered;
     const mult = sortDir === 'asc' ? 1 : -1;
@@ -497,6 +577,22 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
           </button>
         );
 
+      case 'project': {
+        const name = item.projectId != null
+          ? (projectGroups.find(pg => pg.project.id === item.projectId)?.project.name || item.projectName)
+          : personalLabel;
+        return name
+          ? <span className="text-xs text-foreground truncate">{name}</span>
+          : <span className="text-muted-foreground/60">—</span>;
+      }
+
+      case 'column': {
+        const title = allColumns.find(c => c.id === item.columnId)?.title || (item as any).columnName;
+        return title
+          ? <span className="text-xs text-foreground truncate">{title}</span>
+          : <span className="text-muted-foreground/60">—</span>;
+      }
+
       case 'assigned':
         return (
           <div onClick={e => e.stopPropagation()} className="flex items-center">
@@ -512,10 +608,45 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
     }
   };
 
-  const renderSectionTable = (droppableId: string, rawItems: Task[], collapsed: boolean, emptyHint: string) => {
+  const renderSectionTable = (
+    droppableId: string,
+    rawItems: Task[],
+    collapsed: boolean,
+    emptyHint: string,
+    hasCompleted = false,
+  ) => {
     const items = applyFilterAndSort(rawItems);
     const colTitle = allColumns.find(c => droppableId === `col-${c.id}` && c.title)?.title;
     const minTableWidthPx = 260 + activeColDefs.length * 108;
+
+    // Collapsed sections leave zero gap when idle; during a drag onBeforeCapture
+    // has already flipped isTaskDragging=true so drop previews mount synchronously.
+    if (collapsed && !isTaskDragging) return null;
+
+    // If a column has completed items and zero uncompleted items when idle,
+    // omit the empty active space so the Completed section moves straight up.
+    if (!collapsed && items.length === 0 && hasCompleted && !isTaskDragging) return null;
+
+    if ((collapsed || items.length === 0) && isTaskDragging) {
+      return (
+        <Droppable droppableId={droppableId} renderClone={renderTaskClone}>
+          {(dropProvided, snapshot) => (
+            <div
+              ref={dropProvided.innerRef}
+              {...dropProvided.droppableProps}
+              className={`min-h-[48px] rounded-xl border-2 border-dashed px-3 py-2.5 text-center text-[11px] font-semibold transition-colors ${
+                snapshot.isDraggingOver
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-primary/30 bg-primary/5 text-primary/75'
+              }`}
+            >
+              Drop here to keep uncompleted
+              {dropProvided.placeholder}
+            </div>
+          )}
+        </Droppable>
+      );
+    }
 
     return (
       <div className="rounded-xl border border-border bg-card overflow-x-auto">
@@ -558,13 +689,12 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
             ))}
           </div>
 
-          {/* Active Droppable Body — always >= 48px high even when empty or completed-only */}
           <Droppable droppableId={droppableId} renderClone={renderTaskClone}>
             {(dropProvided, snapshot) => (
               <div
                 ref={dropProvided.innerRef}
                 {...dropProvided.droppableProps}
-                className={`divide-y divide-border/60 min-h-[48px] transition-colors ${
+                className={`divide-y divide-border/60 ${items.length > 0 ? 'min-h-[48px]' : 'min-h-[36px]'} transition-colors ${
                   snapshot.isDraggingOver ? 'bg-primary/5 ring-1 ring-inset ring-primary/30' : ''
                 }`}
               >
@@ -677,32 +807,12 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
   const tagModalItem = tagModalItemId ? allFlatItems.find(x => x.id === tagModalItemId) ?? null : null;
 
   return (
-    <div className="w-full space-y-4 pb-24">
-      {/* Table Controls Toolbar: Column Picker, Sorting, Quick Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card/70 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              ['all', 'All'],
-              ['assigned', 'Assigned'],
-              ['unassigned', 'Unassigned'],
-              ...(mode === 'tasks' ? [['due', 'Has Due Date'], ['overdue', 'Overdue']] : []),
-            ] as Array<[TableQuickFilter, string]>
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setQuickFilter(id)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                quickFilter === id
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+    <div className="w-full space-y-3 pb-24">
+      {/* Table Controls Toolbar: Quick Filter (when not hoisted) + Column Picker / Sort Reset */}
+      <div className={`flex flex-wrap items-center gap-2 ${hideQuickFilterBar ? 'justify-end' : 'justify-between rounded-xl border border-border bg-card/70 px-3 py-2'}`}>
+        {!hideQuickFilterBar && (
+          <PlannerQuickFilterBar value={quickFilter} onChange={setQuickFilter} />
+        )}
 
         <div className="flex items-center gap-2">
           {sortKey !== 'manual' && (
@@ -722,12 +832,12 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-muted"
             >
               <Columns3 className="w-3.5 h-3.5" />
-              <span>Columns ({visibleColumns.length})</span>
+              <span>Fields ({visibleColumns.length})</span>
             </button>
             {colPickerOpen && (
               <div className="absolute right-0 mt-1.5 z-40 w-48 rounded-xl border border-border bg-popover p-2 shadow-xl space-y-1">
                 <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                  Show / Hide Columns
+                  Show / Hide Fields
                 </p>
                 {ALL_COLUMNS.map(col => (
                   <label
@@ -750,50 +860,74 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
       </div>
 
       {/* Personal Section (My Tasks / My Notes) */}
-      <div className="space-y-2">
-        <button
-          type="button"
-          onClick={onTogglePersonalCollapse}
-          className="flex items-center gap-2 w-full px-2 py-1.5 text-left hover:bg-muted/30 rounded-lg transition-all"
-        >
-          {personalCollapsed ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" /> : <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" />}
-          <span className="text-xs font-bold tracking-wider text-muted-foreground">{personalLabel}</span>
-          <span className="text-[10px] text-muted-foreground/50">({personalItems.length})</span>
-        </button>
-        {renderSectionTable(personalDroppableId, personalItems, personalCollapsed, `No active items in ${personalLabel}`)}
-        {!personalCollapsed && renderCompletedSection(personalDroppableId, personalCompleted)}
-      </div>
+      {!hidePersonalSection && (
+        <div className={personalCollapsed && !isTaskDragging ? 'space-y-0' : 'space-y-2'}>
+          <button
+            type="button"
+            onClick={onTogglePersonalCollapse}
+            className="flex items-center gap-2 w-full px-2 py-1.5 text-left hover:bg-muted/30 rounded-lg transition-all"
+          >
+            {personalCollapsed ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" /> : <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" />}
+            <span className="text-xs font-bold tracking-wider text-muted-foreground">{personalLabel}</span>
+            <span className="text-[10px] text-muted-foreground/50">({personalItems.length})</span>
+          </button>
+          {renderSectionTable(
+            personalDroppableId,
+            personalItems,
+            personalCollapsed,
+            `No active items in ${personalLabel}`,
+            personalCompleted.length > 0,
+          )}
+          {(!personalCollapsed || isTaskDragging) && renderCompletedSection(personalDroppableId, personalCompleted)}
+        </div>
+      )}
 
       {/* Project & Column Separated Sections */}
       {projectGroups.map(({ project, tasks, columnGroups, uncategorized, uncategorizedCompleted }) => {
         const isProjectCollapsed = collapsedProjects.includes(project.id);
         return (
-          <div key={project.id} className="space-y-2 pt-2 border-t border-border/50">
-            <button
-              type="button"
-              onClick={() => onToggleProjectCollapse(project.id)}
-              className="flex items-center gap-2 w-full px-2 py-1.5 text-left hover:bg-muted/30 rounded-lg transition-all"
-            >
-              {isProjectCollapsed
-                ? <ChevronDown className="w-3.5 h-3.5" style={{ color: project.color }} />
-                : <ChevronUp className="w-3.5 h-3.5" style={{ color: project.color }} />}
-              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: project.color }} />
-              <span className="text-xs font-bold tracking-wider text-foreground">{project.name}</span>
-              <span className="text-[10px] text-muted-foreground/50">({tasks.length})</span>
-            </button>
+          <div key={project.id} className={`${isProjectCollapsed && !isTaskDragging ? 'space-y-0' : 'space-y-2'} ${hidePersonalSection ? '' : 'pt-2 border-t border-border/50'}`}>
+            {!hidePersonalSection && (
+              <div className="group/project flex items-center gap-1 w-full">
+                <button
+                  type="button"
+                  onClick={() => onToggleProjectCollapse(project.id)}
+                  className="flex items-center gap-2 flex-1 min-w-0 px-2 py-1.5 text-left hover:bg-muted/30 rounded-lg transition-all"
+                >
+                  {isProjectCollapsed
+                    ? <ChevronDown className="w-3.5 h-3.5 shrink-0" style={{ color: project.color }} />
+                    : <ChevronUp className="w-3.5 h-3.5 shrink-0" style={{ color: project.color }} />}
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: project.color }} />
+                  <span className="text-xs font-bold tracking-wider text-foreground truncate min-w-0">{project.name}</span>
+                  <span className="text-[10px] text-muted-foreground/50 shrink-0">({tasks.length})</span>
+                </button>
+                {onHideProject && (
+                  <button
+                    type="button"
+                    onClick={() => onHideProject(project.id)}
+                    title="Hide project from this page"
+                    aria-label={`Hide ${project.name}`}
+                    className="shrink-0 p-1.5 rounded-lg text-muted-foreground/60 hover:text-foreground hover:bg-muted/50 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 transition-all"
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
 
-            {isProjectCollapsed ? (
+            {isProjectCollapsed && !hidePersonalSection ? (
               isTaskDragging ? (
-                <div className="pl-3">
+                <div className="pl-3 space-y-1.5">
                   {renderSectionTable(`uncat-${project.id}`, [], true, `Drop here to move into ${project.name}`)}
+                  {renderCompletedSection(`uncat-${project.id}`, uncategorizedCompleted)}
                 </div>
               ) : null
             ) : (
-              <div className="pl-3 space-y-3">
+              <div className={`${hidePersonalSection ? '' : 'pl-3'} space-y-2.5`}>
                 {columnGroups.map(({ column, tasks: colItems, completed: colCompleted }) => {
                   const isColCollapsed = collapsedColumns.includes(column.id);
                   return (
-                    <div key={column.id} className="space-y-1.5">
+                    <div key={column.id} className={isColCollapsed && !isTaskDragging ? 'space-y-0' : 'space-y-1.5'}>
                       <button
                         type="button"
                         onClick={() => onToggleColumnCollapse(column.id)}
@@ -806,8 +940,14 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
                         <span className="text-[11px] font-semibold tracking-widest text-muted-foreground">{column.title}</span>
                         <span className="text-[10px] text-muted-foreground/50">({colItems.length})</span>
                       </button>
-                      {renderSectionTable(`col-${column.id}`, colItems, isColCollapsed, `Empty column — drag items here`)}
-                      {!isColCollapsed && renderCompletedSection(`col-${column.id}`, colCompleted)}
+                      {renderSectionTable(
+                        `col-${column.id}`,
+                        colItems,
+                        isColCollapsed,
+                        `Empty column — drag items here`,
+                        colCompleted.length > 0,
+                      )}
+                      {(!isColCollapsed || isTaskDragging) && renderCompletedSection(`col-${column.id}`, colCompleted)}
                     </div>
                   );
                 })}
@@ -815,8 +955,14 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
                 {(uncategorized.length > 0 || uncategorizedCompleted.length > 0) && (
                   <div className="space-y-1.5">
                     <span className="text-[11px] font-semibold tracking-widest text-muted-foreground px-1">Uncategorized</span>
-                    {renderSectionTable(`uncat-${project.id}`, uncategorized, false, 'Drop items here')}
-                    {uncategorizedCompleted.length > 0 && renderCompletedSection(`uncat-${project.id}`, uncategorizedCompleted)}
+                    {renderSectionTable(
+                      `uncat-${project.id}`,
+                      uncategorized,
+                      false,
+                      'Drop items here',
+                      uncategorizedCompleted.length > 0,
+                    )}
+                    {(uncategorizedCompleted.length > 0 || isTaskDragging) && renderCompletedSection(`uncat-${project.id}`, uncategorizedCompleted)}
                   </div>
                 )}
               </div>
@@ -831,129 +977,52 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
           ref={popoverRef}
           onClick={e => e.stopPropagation()}
           style={{ position: 'fixed', top: inlineEditor.anchor.top, left: inlineEditor.anchor.left }}
-          className="z-[95] w-56 rounded-xl border border-border bg-popover p-3 shadow-2xl space-y-2"
+          className="z-[95] w-72 rounded-2xl border border-border bg-popover p-3.5 shadow-2xl space-y-2.5 animate-in fade-in-0 zoom-in-95 duration-150"
         >
-          {inlineEditor.kind === 'date' && (
-            <>
-              <label className="text-[10px] font-bold uppercase text-muted-foreground block">
-                {inlineEditor.field === 'startDate' ? 'Start Date' : 'Due Date'}
-              </label>
-              <input
-                type="date"
-                autoFocus
-                value={inlineEditor.value}
-                onChange={e => {
-                  const val = e.target.value;
-                  onUpdateItem(inlineEditor.itemId, { [inlineEditor.field]: val || undefined });
+          {(inlineEditor.kind === 'date' || inlineEditor.kind === 'time') && (() => {
+            const editedItem = allFlatItems.find(i => i.id === inlineEditor.itemId);
+            const isStart = inlineEditor.field === 'startDate' || inlineEditor.field === 'startTime';
+            const dKey = isStart ? 'startDate' : 'dueDate';
+            const tKey = isStart ? 'startTime' : 'dueTime';
+            return (
+              <QuickEditDateTime
+                layout="popover"
+                label={isStart ? 'Start Date & Time' : 'Due Date & Time'}
+                dateValue={editedItem?.[dKey] || (inlineEditor.kind === 'date' ? inlineEditor.value : '')}
+                timeValue={editedItem?.[tKey] || (inlineEditor.kind === 'time' ? inlineEditor.value : '')}
+                onDateChange={val => onUpdateItem(inlineEditor.itemId, { [dKey]: val })}
+                onTimeChange={val => onUpdateItem(inlineEditor.itemId, { [tKey]: val })}
+                onClear={() => {
+                  onUpdateItem(inlineEditor.itemId, { [dKey]: undefined, [tKey]: undefined });
                   setInlineEditor(null);
                 }}
-                className="w-full rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs"
+                onDone={() => setInlineEditor(null)}
               />
-              {inlineEditor.value && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateItem(inlineEditor.itemId, { [inlineEditor.field]: undefined });
-                    setInlineEditor(null);
-                  }}
-                  className="text-[11px] font-semibold text-destructive hover:underline"
-                >
-                  Clear date
-                </button>
-              )}
-            </>
-          )}
-
-          {inlineEditor.kind === 'time' && (
-            <>
-              <label className="text-[10px] font-bold uppercase text-muted-foreground block">
-                {inlineEditor.field === 'startTime' ? 'Start Time' : 'Due Time'}
-              </label>
-              <input
-                type="time"
-                autoFocus
-                value={inlineEditor.value}
-                onChange={e => {
-                  const val = e.target.value;
-                  onUpdateItem(inlineEditor.itemId, { [inlineEditor.field]: val || undefined });
-                  setInlineEditor({ ...inlineEditor, value: val });
-                }}
-                className="w-full rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs"
-              />
-              <div className="flex justify-between pt-1">
-                {inlineEditor.value ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUpdateItem(inlineEditor.itemId, { [inlineEditor.field]: undefined });
-                      setInlineEditor(null);
-                    }}
-                    className="text-[11px] font-semibold text-destructive hover:underline"
-                  >
-                    Clear
-                  </button>
-                ) : <span />}
-                <button
-                  type="button"
-                  onClick={() => setInlineEditor(null)}
-                  className="text-[11px] font-semibold text-primary hover:underline"
-                >
-                  Done
-                </button>
-              </div>
-            </>
-          )}
+            );
+          })()}
 
           {inlineEditor.kind === 'duration' && (
-            <>
-              <label className="text-[10px] font-bold uppercase text-muted-foreground block">Duration (mins)</label>
-              <div className="flex flex-wrap gap-1">
-                {[15, 30, 45, 60, 90, 120].map(m => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => {
-                      onUpdateItem(inlineEditor.itemId, { duration: m });
-                      setInlineEditor(null);
-                    }}
-                    className="px-2 py-1 rounded-md border border-border bg-muted/40 text-[11px] hover:bg-muted"
-                  >
-                    {m}m
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onUpdateItem(inlineEditor.itemId, { duration: 0 });
-                  setInlineEditor(null);
-                }}
-                className="text-[11px] font-semibold text-destructive hover:underline"
-              >
-                Clear duration
-              </button>
-            </>
+            <QuickEditDuration
+              layout="popover"
+              value={Number(inlineEditor.value) || 0}
+              onChange={m => setInlineEditor({ kind: 'duration', itemId: inlineEditor.itemId, anchor: inlineEditor.anchor, value: m })}
+              onApply={(overrideMin) => {
+                const finalMin = overrideMin !== undefined ? overrideMin : (Number(inlineEditor.value) || 0);
+                onUpdateItem(inlineEditor.itemId, { duration: Math.max(0, finalMin) });
+                setInlineEditor(null);
+              }}
+              onCancel={() => setInlineEditor(null)}
+            />
           )}
 
           {inlineEditor.kind === 'priority' && (
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">Priority</label>
-              {(['urgent', 'high', 'medium', 'low', 'none'] as Priority[]).map(p => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => {
-                    onUpdateItem(inlineEditor.itemId, { priority: p });
-                    setInlineEditor(null);
-                  }}
-                  className={`w-full text-left px-2.5 py-1 rounded-lg text-xs capitalize transition-colors ${
-                    inlineEditor.value === p ? 'bg-primary/15 text-primary font-bold' : 'hover:bg-muted text-foreground'
-                  }`}
-                >
-                  {p === 'none' ? 'None' : PRIORITY_CONFIG[p].label}
-                </button>
-              ))}
-            </div>
+            <QuickEditPriority
+              value={(inlineEditor.value || 'none') as Priority}
+              onSelect={(p) => {
+                onUpdateItem(inlineEditor.itemId, { priority: p });
+                setInlineEditor(null);
+              }}
+            />
           )}
         </div>,
         document.body,
@@ -971,7 +1040,15 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
             const label = allTags.find(l => l.id === tagId) || tagModalItem.labels.find(l => l.id === tagId);
             if (label) onToggleTag(tagModalItem.id, label);
           }}
-          onCreate={onCreateTag}
+          onCreate={onCreateTag ? async (name, color) => {
+            const itemId = tagModalItem.id;
+            const created = await onCreateTag(name, color);
+            // A tag created from a row's tag editor is added to that row too.
+            if (created && typeof created === 'object' && 'id' in created) {
+              const latest = allFlatItems.find(x => x.id === itemId);
+              if (latest && !latest.labels.some(l => l.id === created.id)) onToggleTag(itemId, created);
+            }
+          } : undefined}
           onDelete={onDeleteTag}
           onRename={onRenameTag}
           onColorChange={onColorChangeTag}

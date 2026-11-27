@@ -32,7 +32,7 @@ import whiteboardsRoutes from './routes/whiteboards.js';
 import deepFocusRoutes from './routes/deepFocus.js';
 import energyRoutes from './routes/energy.js';
 import supportRoutes from './routes/support.js';
-import { getSettingBoolean, getSetting } from './lib/settings.js';
+import { getSettingBoolean, getSetting, getSettingNumber, requireFeatureEnabled } from './lib/settings.js';
 import { firewall, sanitizePrototypePollution, inspectRequestBody } from './middleware/firewall.js';
 import milestonesRoutes from './routes/milestones.js';
 import taskTemplatesRoutes from './routes/taskTemplates.js';
@@ -44,6 +44,9 @@ import dashboardRoutes from './routes/dashboard.js';
 import documentsRoutes from './routes/documents.js';
 import integrationsRoutes from './routes/integrations.js';
 import cronRoutes from './routes/cron.js';
+import pricingRoutes, { billingRouter } from './routes/pricing.js';
+import referralsRoutes from './routes/referrals.js';
+import xpRoutes from './routes/xp.js';
 import path from 'path';
 import connectPg from 'connect-pg-simple';
 import { pool } from './db.js';
@@ -111,7 +114,8 @@ app.use((req, res, next) => {
 
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 1500,
+  // Admin > Settings > Rate limits (cached 30s in lib/settings).
+  max: () => getSettingNumber('rate_limit_api_per_15min', 1500),
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => req.path === '/api/health' || req.method === 'OPTIONS',
@@ -144,7 +148,7 @@ const paymentLimiter = rateLimit({
 
 const aiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: () => getSettingNumber('rate_limit_ai_per_15min', 100),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many AI requests. Please try again later.' },
@@ -374,11 +378,12 @@ app.use('/api/auth/two-factor', twoFactorLimiter);
 app.use('/api/auth/forgot-password', twoFactorLimiter);
 app.use('/api/auth/reset-password', twoFactorLimiter);
 app.use('/api/auth', authLimiter, authRoutes);
-app.use('/api/ai', aiLimiter, aiRoutes);
+app.use('/api/ai', aiLimiter, requireFeatureEnabled('feature_ai_enabled', 'The AI assistant'), aiRoutes);
 app.use('/api/collaboration', collaborationRoutes);
 app.use('/api/organizations', orgManagementRoutes);
 app.use('/api/organizations', organizationsRoutes);
 app.use('/api/workspace', workspaceRoutes);
+app.use('/api/projects/:projectId/chat', requireFeatureEnabled('feature_project_chat_enabled', 'Project chat'));
 app.use('/api/projects', projectsRoutes);
 app.use('/api/calendar', calendarRoutes);
 app.use('/api/payment', paymentLimiter, paymentRoutes);
@@ -393,20 +398,24 @@ app.use('/api/boards', boardRoutes);
 app.use('/api/note-boards', noteBoardRoutes);
 app.use('/api/goal-boards', goalBoardRoutes);
 app.use('/api/habit-boards', habitBoardRoutes);
-app.use('/api/whiteboards', whiteboardsRoutes);
-app.use('/api/deep-focus', deepFocusRoutes);
+app.use('/api/whiteboards', requireFeatureEnabled('feature_whiteboards_enabled', 'Whiteboards'), whiteboardsRoutes);
+app.use('/api/deep-focus', requireFeatureEnabled('feature_deepfocus_enabled', 'Deep Focus'), deepFocusRoutes);
 app.use('/api/energy', energyRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/milestones', milestonesRoutes);
-app.use('/api/task-templates', taskTemplatesRoutes);
-app.use('/api/note-templates', noteTemplatesRoutes);
-app.use('/api/goal-templates', goalTemplatesRoutes);
-app.use('/api/habit-templates', habitTemplatesRoutes);
+app.use('/api/task-templates', requireFeatureEnabled('feature_templates_enabled', 'Templates'), taskTemplatesRoutes);
+app.use('/api/note-templates', requireFeatureEnabled('feature_templates_enabled', 'Templates'), noteTemplatesRoutes);
+app.use('/api/goal-templates', requireFeatureEnabled('feature_templates_enabled', 'Templates'), goalTemplatesRoutes);
+app.use('/api/habit-templates', requireFeatureEnabled('feature_templates_enabled', 'Templates'), habitTemplatesRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/documents', documentsRoutes);
 app.use('/api/integrations', integrationsRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/cron', cronRoutes);
+app.use('/api/pricing', pricingRoutes);
+app.use('/api/billing', paymentLimiter, billingRouter);
+app.use('/api/referrals', referralsRoutes);
+app.use('/api/xp', xpRoutes);
 
 app.get('/api/health', async (_req, res) => {
   try {

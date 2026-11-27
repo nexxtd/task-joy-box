@@ -13,6 +13,14 @@ import { Task } from '@/types/board';
 import { useAuth } from '@/context/AuthContext';
 import { trackUsage, trackPageVisit } from '@/lib/usage';
 import { PLAN_LIMITS, normalizePlanTier, getLimitButtonProps } from '@/lib/planLimits';
+import {
+  PLANNER_CHAT_DROP_EVENT,
+  PLANNER_DRAG_HOVER_EVENT,
+  PLANNER_DRAG_STATE_EVENT,
+  endPlannerItemDrag,
+  getActiveDraggedPlannerItem,
+  type DraggedPlannerItem,
+} from '@/lib/plannerDrag';
 import '@/styles/pagePanels.css';
 
 type EntryType = 'user' | 'result-success' | 'result-error' | 'result-info' | 'result-warning' | 'confirm' | 'ai-response';
@@ -599,6 +607,7 @@ const AIChat: React.FC = () => {
   const handleDragOver = useCallback((e: React.DragEvent) => {
     if (
       e.dataTransfer.types.includes('application/x-planner-item')
+      || Boolean(getActiveDraggedPlannerItem())
       || e.dataTransfer.types.includes('text/plain')
     ) {
       e.preventDefault();
@@ -614,29 +623,74 @@ const AIChat: React.FC = () => {
     }
   }, []);
 
+  const attachPlannerItem = useCallback((parsed: Partial<DraggedPlannerItem> & { title?: string }) => {
+    if (!parsed || (parsed.type !== 'task' && parsed.type !== 'note') || !parsed.title) return;
+    const refItem = {
+      type: parsed.type as 'task' | 'note',
+      id: String(parsed.id || ''),
+      title: String(parsed.title),
+      column: parsed.column ? String(parsed.column) : undefined,
+    };
+    setReferencedItems(prev =>
+      prev.some(it => it.type === refItem.type && it.id === refItem.id)
+        ? prev
+        : [...prev, refItem],
+    );
+    inputRef.current?.focus();
+  }, []);
+
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
+    const activeFallback = getActiveDraggedPlannerItem();
+    endPlannerItemDrag();
     const raw = e.dataTransfer.getData('application/x-planner-item') || e.dataTransfer.getData('text/plain');
-    if (!raw) return;
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && (parsed.type === 'task' || parsed.type === 'note') && parsed.title) {
-        const refItem = {
-          type: parsed.type as 'task' | 'note',
-          id: String(parsed.id || ''),
-          title: String(parsed.title),
-          column: parsed.column ? String(parsed.column) : undefined,
-        };
-        setReferencedItems(prev =>
-          prev.some(it => it.type === refItem.type && it.id === refItem.id)
-            ? prev
-            : [...prev, refItem]
-        );
-        inputRef.current?.focus();
-      }
-    } catch { /* ignore non-JSON drops */ }
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && (parsed.type === 'task' || parsed.type === 'note') && parsed.title) {
+          attachPlannerItem(parsed);
+          return;
+        }
+      } catch { /* fallback below */ }
+    }
+    if (activeFallback) {
+      attachPlannerItem(activeFallback);
+    }
+  }, [attachPlannerItem]);
+
+  const aiMainPanelRef = useRef<HTMLDivElement>(null);
+  // Outline the panel as a drop target while any task/note drag is running.
+  const [plannerDragActive, setPlannerDragActive] = useState(() => Boolean(getActiveDraggedPlannerItem()));
+  useEffect(() => {
+    const onState = (ev: Event) => {
+      const active = Boolean((ev as CustomEvent).detail?.item);
+      setPlannerDragActive(active);
+      if (!active) setIsDragOver(false);
+    };
+    window.addEventListener(PLANNER_DRAG_STATE_EVENT, onState);
+    return () => window.removeEventListener(PLANNER_DRAG_STATE_EVENT, onState);
   }, []);
+  useEffect(() => {
+    const el = aiMainPanelRef.current;
+    if (!el) return;
+    const onPointerHover = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail as { target: HTMLElement | null; item: DraggedPlannerItem | null } | undefined;
+      setIsDragOver(Boolean(detail?.item && detail?.target && detail.target === aiMainPanelRef.current));
+    };
+    const onPointerDrop = (ev: Event) => {
+      setIsDragOver(false);
+      const item = (ev as CustomEvent).detail as DraggedPlannerItem | undefined;
+      if (item) attachPlannerItem(item);
+    };
+    window.addEventListener(PLANNER_DRAG_HOVER_EVENT, onPointerHover);
+    el.addEventListener(PLANNER_CHAT_DROP_EVENT, onPointerDrop);
+    return () => {
+      window.removeEventListener(PLANNER_DRAG_HOVER_EVENT, onPointerHover);
+      el.removeEventListener(PLANNER_CHAT_DROP_EVENT, onPointerDrop);
+    };
+    // canAccessAi: the panel only mounts once the plan resolves, so re-bind then.
+  }, [attachPlannerItem, canAccessAi]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -792,10 +846,12 @@ const AIChat: React.FC = () => {
 
       {/* ── Main panel ── */}
       <div
+        ref={aiMainPanelRef}
+        data-planner-chat-dropzone="ai"
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`ai-chat-main flex-1 flex flex-col bg-background/40 relative ${isDragOver ? 'ring-2 ring-inset ring-primary/50 bg-primary/5' : ''}`}
+        className={`ai-chat-main flex-1 flex flex-col bg-background/40 relative transition-[box-shadow,background-color] duration-150 ${isDragOver ? 'ring-2 ring-inset ring-primary/60 bg-primary/5' : plannerDragActive ? 'ring-1 ring-inset ring-primary/30' : ''}`}
       >
         {/* Header */}
         <header className="px-4 sm:px-6 py-2 min-h-16 border-b border-border bg-card shrink-0 flex items-center">

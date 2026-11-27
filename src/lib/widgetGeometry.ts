@@ -4,8 +4,9 @@ export const WIDGET_GAP = 16;
 export const WIDGET_ROW_PITCH = WIDGET_ROW_HEIGHT + WIDGET_GAP;
 export const MIN_WIDGET_COLUMNS = 6;
 export const MIN_WIDGET_ROWS = 5;
-export const COMPACT_MIN_WIDGET_COLUMNS = 4;
-export const COMPACT_MIN_WIDGET_ROWS = 2;
+/** Smallest size any widget may opt into (a single KPI tile: 3 columns x 1 row). */
+export const COMPACT_MIN_WIDGET_COLUMNS = 3;
+export const COMPACT_MIN_WIDGET_ROWS = 1;
 export const MAX_WIDGET_ROWS = 30;
 
 export interface WidgetSizeLimits {
@@ -52,6 +53,23 @@ function resolveWidgetBounds(widget: WidgetRect, limits?: WidgetSizeLimits, maxC
     : MIN_WIDGET_ROWS;
   const maxH = Math.min(MAX_WIDGET_ROWS, limits?.maxH ?? widget.maxH ?? MAX_WIDGET_ROWS);
   return { minW, maxW: Math.max(minW, maxW), minH, maxH: Math.max(minH, maxH) };
+}
+
+/**
+ * How much a widget of a given box may show. Resizing only changes which
+ * density applies, never font or icon sizes:
+ * - tiny   (1 row): headline number + label + trend only
+ * - small  (2 rows or 3 columns): headline, trend, short breakdown + link
+ * - medium: headline strip + the full body
+ * - large  (8+ columns or 6+ rows): full body with extra detail
+ */
+export type WidgetDensity = 'tiny' | 'small' | 'medium' | 'large';
+
+export function widgetDensity(w: number, h: number): WidgetDensity {
+  if (h <= 1) return 'tiny';
+  if (h <= 2 || w <= 3) return 'small';
+  if (w >= 8 || h >= 6) return 'large';
+  return 'medium';
 }
 
 /** The space between column starts includes the gutter, unlike width / 12. */

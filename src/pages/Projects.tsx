@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   CircleDotDashed,
   Clock3,
   EyeOff,
@@ -16,6 +17,7 @@ import {
   GripVertical,
   LayoutDashboard,
   List,
+  Table2,
   Loader2,
   Lock,
   MessageCircle,
@@ -59,7 +61,7 @@ import { useWidgetGrid, cellStyle, type GridWidgetDef } from '@/hooks/useWidgetG
 import { WidgetCatalog } from '@/components/shared/WidgetCatalog';
 import { getTaskAssignees, stripMemberFromTask } from '@/components/shared/AssignedBadge';
 import { invalidateProjectsCache } from '@/lib/projectsCache';
-import { PROJECT_HOME_WIDGETS, PROJECT_HOME_STORAGE_KEY, defaultProjectHomeLayout, legacyDefaultProjectHomeLayout, type ProjectHomeWidgetType } from '@/components/projects/projectHomeWidgets';
+import { PROJECT_HOME_WIDGETS, PROJECT_HOME_STORAGE_KEY, defaultProjectHomeLayout, legacyDefaultProjectHomeLayout, previousDefaultProjectHomeLayout, type ProjectHomeWidgetType } from '@/components/projects/projectHomeWidgets';
 import { ProjectHomeWidgetBody } from '@/components/projects/ProjectHomeCardBody';
 import { Label, LabelColor, DEFAULT_LABELS, Task } from '@/types/board';
 import { fetchTags, createTag, deleteTag, updateTag } from '@/services/tagService';
@@ -67,11 +69,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CircleToggle } from '@/components/ToggleComponents';
 import { trackUsage, trackPageVisit } from '@/lib/usage';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useResizablePanelWidth } from '@/hooks/useResizablePanelWidth';
+import { beginPointerPlannerDrag, finishPointerPlannerDrag } from '@/lib/plannerDrag';
 import { ROLE_OPTIONS, RolePermissionSelect } from '@/components/projects/RolePermissionSelect';
+import { CustomDatePicker } from '@/components/shared/CustomPickers';
 import { writeCachedProjects } from '@/lib/projectsCache';
 import { PLAN_LIMITS as CENTRAL_PLAN_LIMITS, normalizePlanTier, getLimitButtonProps } from '@/lib/planLimits';
+import { PlannerTableView, PlannerQuickFilterBar, matchesPlannerQuickFilter, type TableQuickFilter, type TableProjectGroup } from '@/components/shared/PlannerTableView';
 
-type ProjectTab = 'home' | 'board' | 'list' | 'users' | 'milestones' | 'chat';
+type ProjectTab = 'home' | 'board' | 'list' | 'table' | 'users' | 'milestones' | 'chat';
 
 interface ProjectMember {
   id: number;
@@ -102,7 +108,7 @@ const MEMBER_LIMITS: Record<'free' | 'premium' | 'pro', number> = { free: 10, pr
 const Projects: React.FC = () => {
   // Subscribe to language changes so dates/numbers and auto-translated JSX update straight away with no refresh.
   useLanguage();
-  const { board, moveTask, reorderColumns, addColumn, ensureProjectColumns, updateTask, toggleChecklistItem, addChecklistItem, deleteChecklistItem, deleteTask } = useBoardContext();
+  const { board, moveTask, reorderColumns, addColumn, updateColumn, deleteColumn, ensureProjectColumns, updateTask, toggleChecklistItem, addChecklistItem, deleteChecklistItem, deleteTask } = useBoardContext();
   const notesCtx = useNotesContext();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -206,6 +212,7 @@ const Projects: React.FC = () => {
   // Board "Add Task" popup state
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createModalColumnId, setCreateModalColumnId] = useState<string | undefined>(undefined);
+  const [createModalVariant, setCreateModalVariant] = useState<'task' | 'note'>('task');
 
   // Unified "Add" popup (Task / Note)
   const [addPopupOpen, setAddPopupOpen] = useState(false);
@@ -334,6 +341,11 @@ const Projects: React.FC = () => {
   // a floating draggable/resizable window.
   const [chatSideOpen, setChatSideOpen] = useState(false);
   const [chatMode, setChatMode] = useState<ConversationMode>('floating');
+  const lastNonChatTabRef = useRef<ProjectTab>('board');
+  useEffect(() => {
+    if (currentTab !== 'chat') lastNonChatTabRef.current = currentTab;
+  }, [currentTab]);
+  const [chatMoveDockHint, setChatMoveDockHint] = useState<{ active: boolean; overDock: boolean }>({ active: false, overDock: false });
   // Narrow viewports have no room for a docked panel, so the conversation
   // always floats there instead.
   const isMobile = useIsMobile();
@@ -356,6 +368,38 @@ const Projects: React.FC = () => {
   const paneNarrow = Boolean(selectedProjectId) && !isMobile && workspaceWidth < 820;
   const showDockedChat = chatSurfaceOpen && chatMode === 'docked' && !paneNarrow;
   const showFloatingChat = chatSurfaceOpen && (chatMode === 'floating' || paneNarrow || isMobile);
+  const dockMaxWidth = Math.min(680, Math.max(320, workspaceWidth - 360));
+  const { width: dockedChatWidth, startResize: startDockChatResize, resetWidth: resetDockChatWidth } = useResizablePanelWidth({
+    storageKey: 'projects_docked_chat_width_v1',
+    defaultWidth: 380,
+    minWidth: 280,
+    maxWidth: dockMaxWidth,
+    side: 'right',
+  });
+
+  const handleChatMoveStateChange = useCallback((moving: boolean, point?: { x: number; y: number }) => {
+    if (!moving || paneNarrow || isMobile) {
+      setChatMoveDockHint(prev => (prev.active ? { active: false, overDock: false } : prev));
+      return;
+    }
+    const dockZone = document.querySelector<HTMLElement>('[data-chat-dock-dropzone="true"]');
+    const rect = dockZone?.getBoundingClientRect();
+    const overDock = Boolean(
+      point && rect && point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom,
+    );
+    // Called on every pointermove: skip the page re-render when nothing changed.
+    setChatMoveDockHint(prev => (prev.active && prev.overDock === overDock ? prev : { active: true, overDock }));
+  }, [paneNarrow, isMobile]);
+
+  const handlePopOutChatToSide = useCallback((targetMode: 'docked' | 'floating') => {
+    const effectiveMode = (paneNarrow || isMobile) ? 'floating' : targetMode;
+    setChatMoveDockHint({ active: false, overDock: false });
+    setChatMode(effectiveMode);
+    setChatSideOpen(true);
+    if (currentTab === 'chat') {
+      setCurrentTab(lastNonChatTabRef.current === 'chat' ? 'board' : lastNonChatTabRef.current);
+    }
+  }, [paneNarrow, isMobile, currentTab]);
 
   // Board pan/zoom state
   const [boardZoom, setBoardZoom] = useState(1);
@@ -568,12 +612,13 @@ const Projects: React.FC = () => {
     const next = !milestone.completed;
     setMilestones(prev => prev.map(m => m.id === milestone.id ? { ...m, completed: next } : m));
     try {
-      await fetch(`/api/milestones/${selectedProjectId}/${milestone.id}`, {
+      const res = await fetch(`/api/milestones/${selectedProjectId}/${milestone.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ completed: next }),
       });
+      if (!res.ok) throw new Error('Update failed');
     } catch {
       setMilestones(prev => prev.map(m => m.id === milestone.id ? { ...m, completed: !next } : m));
       toast({ title: 'Error', description: 'Failed to update milestone' });
@@ -584,12 +629,13 @@ const Projects: React.FC = () => {
     if (!selectedProjectId) return;
     setMilestones(prev => prev.map(m => m.id === id ? { ...m, name, date, description } : m));
     try {
-      await fetch(`/api/milestones/${selectedProjectId}/${id}`, {
+      const res = await fetch(`/api/milestones/${selectedProjectId}/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ name, date, description: description || null }),
       });
+      if (!res.ok) throw new Error('Update failed');
     } catch {
       toast({ title: 'Error', description: 'Failed to update milestone' });
     }
@@ -871,7 +917,7 @@ const Projects: React.FC = () => {
     defs: PROJECT_HOME_WIDGETS,
     storageKey: PROJECT_HOME_STORAGE_KEY,
     defaultLayout: defaultProjectHomeLayout,
-    legacyDefaults: [legacyDefaultProjectHomeLayout],
+    legacyDefaults: [legacyDefaultProjectHomeLayout, previousDefaultProjectHomeLayout],
     tier: 'pro',
   });
   useEffect(() => {
@@ -961,7 +1007,7 @@ const Projects: React.FC = () => {
         setSelectedProjectId(pid);
       }
     }
-    if (tabParam && ['home', 'board', 'list', 'users', 'milestones', 'chat'].includes(tabParam)) {
+    if (tabParam && ['home', 'board', 'list', 'table', 'users', 'milestones', 'chat'].includes(tabParam)) {
       setCurrentTab(tabParam);
     }
   }, [searchParams, projects]);
@@ -1107,7 +1153,14 @@ const Projects: React.FC = () => {
     if (data.project) {
       setProjects(prev => prev.map(p => (p.id === tempId ? data.project : p)));
       setSelectedProjectId(prev => (prev === tempId ? data.project.id : prev));
-      ensureProjectColumns(data.project.id);
+      // Re-key the placeholder columns created for the optimistic (negative) id
+      // so they belong to the real project instead of lingering as orphans in
+      // the saved board snapshot.
+      const realId = data.project.id as number;
+      ['to-do', 'in-progress', 'done'].forEach(slug => {
+        updateColumn(`col-proj-${tempId}-${slug}`, { id: `col-proj-${realId}-${slug}`, projectId: realId });
+      });
+      ensureProjectColumns(realId);
     }
   };
 
@@ -1139,23 +1192,76 @@ const Projects: React.FC = () => {
     }
   };
 
+  const [deletingProject, setDeletingProject] = useState(false);
+  // What happens to the project's tasks/notes: moved to the personal board
+  // (default, nothing is lost) or deleted together with the project.
+  const [deleteProjectItemsMode, setDeleteProjectItemsMode] = useState<'move' | 'delete'>('move');
+  const projectItemsFor = (projectId: number) => {
+    const colIds = new Set(board.columns.filter(c => c.projectId === projectId).map(c => c.id));
+    return {
+      colIds,
+      tasks: board.tasks.filter(t => t.projectId === projectId || colIds.has(t.columnId)),
+      notes: notesCtx.board.tasks.filter(n => n.projectId === projectId || colIds.has((n as any).columnId)),
+    };
+  };
   const handleDeleteConfirm = async () => {
-    if (projectToDelete === null) return;
-    const response = await fetch(`/api/projects/${projectToDelete}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    });
-    if (response.ok) {
-      setProjects(prev => prev.filter(project => project.id !== projectToDelete));
-      if (selectedProjectId === projectToDelete) {
-        const remaining = projects.filter(project => project.id !== projectToDelete);
-        setSelectedProjectId(remaining[0]?.id || null);
+    if (projectToDelete === null || deletingProject) return;
+    const deletingId = projectToDelete;
+    const itemsMode = deleteProjectItemsMode;
+    setDeletingProject(true);
+    try {
+      const response = await fetch(`/api/projects/${deletingId}?items=${itemsMode}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        const remaining = projects.filter(project => project.id !== deletingId);
+        setProjects(remaining);
+        if (user?.id) {
+          invalidateProjectsCache(user.id);
+          writeCachedProjects(user.id, remaining);
+        }
+        // Tasks and notes live in the user's board/notes snapshots: move them to
+        // the personal board or delete them, then drop the project's columns.
+        const { colIds, tasks: doomedTasks, notes: doomedNotes } = projectItemsFor(deletingId);
+        if (itemsMode === 'move') {
+          const personalTaskCol = board.columns.filter(c => c.projectId == null).sort((a, b) => a.order - b.order)[0];
+          const personalNoteCol = notesCtx.board.columns.filter(c => c.projectId == null).sort((a, b) => a.order - b.order)[0];
+          doomedTasks.forEach(t => updateTask(t.id, {
+            projectId: null,
+            projectName: undefined,
+            ...(colIds.has(t.columnId) && personalTaskCol ? { columnId: personalTaskCol.id } : {}),
+          }));
+          doomedNotes.forEach(n => notesCtx.updateTask(n.id, {
+            projectId: null,
+            projectName: undefined,
+            ...(colIds.has((n as any).columnId) ? { columnId: personalNoteCol?.id ?? '' } : {}),
+          } as Partial<Task>));
+        } else {
+          doomedTasks.forEach(t => deleteTask(t.id));
+          doomedNotes.forEach(n => notesCtx.deleteTask(n.id));
+        }
+        board.columns.filter(c => c.projectId === deletingId).forEach(c => deleteColumn(c.id));
+        if (selectedProjectId === deletingId) {
+          setSelectedProjectId(remaining.find(p => !p.archived && !p.completed)?.id ?? remaining[0]?.id ?? null);
+        }
+        toast({
+          title: 'Project deleted',
+          description: itemsMode === 'move'
+            ? 'Its tasks and notes were moved to your personal board.'
+            : 'The project and its tasks and notes were deleted.',
+        });
+        setProjectToDelete(null);
+        setDeleteProjectItemsMode('move');
+      } else {
+        toast({ title: 'Delete failed', description: data.message || data.error || 'Could not delete the project.' });
       }
-      toast({ title: 'Project deleted', description: 'The project was successfully deleted.' });
-    } else {
-      toast({ title: 'Delete failed', description: 'Could not delete the project.' });
+    } catch {
+      toast({ title: 'Delete failed', description: 'Network error — the project was not deleted.' });
+    } finally {
+      setDeletingProject(false);
     }
-    setProjectToDelete(null);
   };
 
   const clearMemberAssignmentsInProject = useCallback((projectId: number, memberId: number) => {
@@ -1194,6 +1300,16 @@ const Projects: React.FC = () => {
 
   const [isBoardDragging, setIsBoardDragging] = useState(false);
   const [isTaskDragging, setIsTaskDragging] = useState(false);
+  const [projectTableQuickFilter, setProjectTableQuickFilter] = useState<TableQuickFilter>('all');
+  const [tableCollapsedColumns, setTableCollapsedColumns] = useState<string[]>([]);
+  const [tableCollapsedCompleted, setTableCollapsedCompleted] = useState<Record<string, boolean>>({});
+  const projectSidebarResize = useResizablePanelWidth({
+    storageKey: `project_sidebar_width_${user?.id ?? 'guest'}`,
+    defaultWidth: 320,
+    minWidth: 210,
+    maxWidth: 480,
+    side: 'left',
+  });
 
   // Same collapse-before-lift pattern as the Tasks page: expanded task rows
   // change card heights, so they must collapse BEFORE the drag is measured
@@ -1269,6 +1385,7 @@ const Projects: React.FC = () => {
     setIsBoardDragging(false);
     setIsTaskDragging(false);
     restoreAfterDrag();
+    if (finishPointerPlannerDrag()) return;
     if (!result.destination) return;
     if (result.type === 'column') {
       reorderColumns(result.source.index, result.destination.index, selectedProject?.id);
@@ -1502,6 +1619,31 @@ const Projects: React.FC = () => {
     // the onBeforeCapture pass already did it) and raise the drag flags with
     // identical values, which changes no DOM mid-lift.
     collapseForDrag(start?.type !== 'column');
+    if (start?.type !== 'column' && start?.draggableId) {
+      const taskItem = board.tasks.find(t => t.id === start.draggableId);
+      if (taskItem) {
+        beginPointerPlannerDrag({
+          type: 'task',
+          id: taskItem.id,
+          title: taskItem.title,
+          column: board.columns.find(c => c.id === taskItem.columnId)?.title,
+          projectId: taskItem.projectId ?? selectedProject?.id ?? null,
+          projectName: taskItem.projectName ?? selectedProject?.name,
+        });
+      } else {
+        const noteItem = notesCtx.board.tasks.find(n => n.id === start.draggableId);
+        if (noteItem) {
+          beginPointerPlannerDrag({
+            type: 'note',
+            id: noteItem.id,
+            title: noteItem.title || 'Untitled note',
+            column: board.columns.find(c => c.id === (noteItem as any).columnId)?.title,
+            projectId: noteItem.projectId ?? selectedProject?.id ?? null,
+            projectName: noteItem.projectName ?? selectedProject?.name,
+          });
+        }
+      }
+    }
   };
   const handleBoardDragUpdate = () => undefined;
 
@@ -1516,10 +1658,10 @@ const Projects: React.FC = () => {
     const droppableId = `projects-${title.toLowerCase().replace(' ', '-')}`;
 
     return (
-      <div className="space-y-2">
-        <div className="mb-2 flex items-center justify-between px-2">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">{title}</h3>
-          <span className="text-xs text-muted-foreground">{items.length}</span>
+      <div className="space-y-2 min-w-0">
+        <div className="mb-2 flex items-center justify-between gap-2 px-2 min-w-0">
+          <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground truncate whitespace-nowrap min-w-0">{title}</h3>
+          <span className="text-xs text-muted-foreground shrink-0">{items.length}</span>
         </div>
         {isDraggableList ? (
           <DragDropContext
@@ -1613,10 +1755,10 @@ const Projects: React.FC = () => {
                                     className="min-w-0 flex-1 rounded-lg border border-border bg-muted/40 px-2 py-1 text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-primary/30"
                                   />
                                 ) : (
-                                  <p className="truncate text-sm font-medium text-foreground">{project.name}</p>
+                                  <p className="truncate whitespace-nowrap text-sm font-medium text-foreground min-w-0" title={project.name}>{project.name}</p>
                                 )}
-                                {project.completed && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />}
-                                {project.archived && <Lock className="h-3.5 w-3.5 text-amber-500" />}
+                                {project.completed && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 flex-shrink-0" />}
+                                {project.archived && <Lock className="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />}
                               </div>
                             </div>
                   <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
@@ -1681,10 +1823,10 @@ const Projects: React.FC = () => {
                           className="min-w-0 flex-1 rounded-lg border border-border bg-muted/40 px-2 py-1 text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-primary/30"
                         />
                       ) : (
-                        <p className="truncate text-sm font-medium text-foreground">{project.name}</p>
+                        <p className="truncate whitespace-nowrap text-sm font-medium text-foreground min-w-0" title={project.name}>{project.name}</p>
                       )}
-                      {project.completed && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />}
-                      {project.archived && <Lock className="h-3.5 w-3.5 text-amber-500" />}
+                      {project.completed && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 flex-shrink-0" />}
+                      {project.archived && <Lock className="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />}
                     </div>
                   </div>
                   <div className="flex items-center gap-1 opacity-0 transition-all group-hover:opacity-100">
@@ -1825,10 +1967,15 @@ const Projects: React.FC = () => {
                     ref={(el) => { if (el) projectHomeGrid.bodyRefs.current.set(widget.id, el); else projectHomeGrid.bodyRefs.current.delete(widget.id); }}
                     className="px-4 pb-4 overflow-y-auto min-h-0 flex-1"
                     onWheel={(e) => {
+                      // A non-scrollable body lets the wheel reach the page
+                      // natively. A scrollable body that is already at its
+                      // edge would otherwise swallow the rest of a trackpad
+                      // gesture (scroll latching), so hand that to the page.
                       const body = e.currentTarget;
+                      if (body.scrollHeight <= body.clientHeight + 1 || e.ctrlKey) return;
                       const atTop = body.scrollTop <= 0 && e.deltaY < 0;
                       const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 1 && e.deltaY > 0;
-                      if ((body.scrollHeight <= body.clientHeight + 1 || atTop || atBottom) && mainScrollRef.current) {
+                      if ((atTop || atBottom) && mainScrollRef.current) {
                         mainScrollRef.current.scrollTop += e.deltaY;
                       }
                     }}
@@ -1896,6 +2043,31 @@ const Projects: React.FC = () => {
     </div>
   );
 
+  // Board <-> Table switcher shown at the top of both views (the tab bar
+  // still has both entries too).
+  const renderBoardViewSwitcher = () => (
+    <div role="group" aria-label="Project view" className="inline-flex items-center gap-0.5 rounded-xl border border-border bg-background p-0.5">
+      {([
+        { id: 'board' as const, label: 'Board', icon: FolderKanban },
+        { id: 'table' as const, label: 'Table', icon: Table2 },
+      ]).map(view => (
+        <button
+          key={view.id}
+          type="button"
+          onClick={() => setCurrentTab(view.id)}
+          aria-pressed={currentTab === view.id}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors motion-reduce:transition-none',
+            currentTab === view.id ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+          )}
+        >
+          <view.icon className="h-3.5 w-3.5" />
+          {view.label}
+        </button>
+      ))}
+    </div>
+  );
+
   const renderBoard = () => {
     const projectColumns = [...board.columns]
       .filter(col => col.projectId === selectedProject?.id)
@@ -1904,13 +2076,16 @@ const Projects: React.FC = () => {
 
     return (
       <div className="min-w-0 flex-1 rounded-3xl border border-border bg-background shadow-sm h-full flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between border-b border-border/70 bg-card/60 px-5 py-4 backdrop-blur-sm">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">Board View</h3>
-            <p className="text-xs text-muted-foreground">Drag tasks between columns to reorganize the project.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-card/60 px-5 py-4 backdrop-blur-sm">
+          <div className="flex min-w-0 items-center gap-3">
+            {renderBoardViewSwitcher()}
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-foreground truncate">Board View</h3>
+              <p className="text-xs text-muted-foreground truncate">Drag tasks between columns to reorganize the project.</p>
+            </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="text-xs text-muted-foreground">{projectTasks.length + projectNotes.length} items · {projectColumns.length} columns</div>
+            <div className="hidden sm:block text-xs text-muted-foreground whitespace-nowrap">{projectTasks.length + projectNotes.length} items · {projectColumns.length} columns</div>
             <div className="flex items-center gap-1 bg-background border border-border rounded-xl px-1.5 py-1">
               <button onClick={() => setBoardZoom(z => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, +(z - ZOOM_STEP).toFixed(2))))} disabled={boardZoom <= MIN_ZOOM} aria-label="Zoom out" title="Zoom out" className="p-1 rounded-lg hover:bg-muted disabled:opacity-30 transition-all">
                 <ZoomOut className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
@@ -2076,6 +2251,294 @@ const Projects: React.FC = () => {
     />
   );
 
+  const renderTable = () => {
+    if (!selectedProject) return null;
+    const projectColumns = [...board.columns]
+      .filter(col => col.projectId === selectedProject.id)
+      .sort((a, b) => a.order - b.order);
+    const columnIds = new Set(projectColumns.map(c => c.id));
+    const noteIdSet = new Set(projectNotes.map(n => n.id));
+    const allItems = [...projectTasks, ...projectNotes];
+    const isCompletedItem = (item: Task) => Boolean((item as any).completed);
+
+    const activeItems = allItems
+      .filter(item => !isCompletedItem(item))
+      .filter(item => matchesPlannerQuickFilter(item, projectTableQuickFilter, false));
+    const completedItems = allItems
+      .filter(item => isCompletedItem(item))
+      .filter(item => matchesPlannerQuickFilter(item, projectTableQuickFilter, true));
+
+    const projectGroup: TableProjectGroup = {
+      project: { id: selectedProject.id, name: selectedProject.name, color: selectedProject.color },
+      tasks: activeItems,
+      columnGroups: projectColumns.map(column => ({
+        column,
+        tasks: activeItems
+          .filter(item => (item as any).columnId === column.id)
+          .sort((a, b) => (a.order || 0) - (b.order || 0)),
+        completed: completedItems
+          .filter(item => (item as any).columnId === column.id)
+          .sort((a, b) => (a.order || 0) - (b.order || 0)),
+      })),
+      uncategorized: activeItems
+        .filter(item => !columnIds.has((item as any).columnId))
+        .sort((a, b) => (a.order || 0) - (b.order || 0)),
+      uncategorizedCompleted: completedItems
+        .filter(item => !columnIds.has((item as any).columnId))
+        .sort((a, b) => (a.order || 0) - (b.order || 0)),
+    };
+
+    const renderTableClone = (cloneProvided: any, _cloneSnapshot: any, rubric: any) => {
+      const item = allItems.find(x => x.id === rubric.draggableId);
+      if (!item) return null;
+      return (
+        <CenteredDragClone
+          draggableProps={cloneProvided.draggableProps}
+          dragHandleProps={cloneProvided.dragHandleProps}
+          innerRef={cloneProvided.innerRef}
+          style={cloneProvided.draggableProps.style as any}
+        >
+          <div className="flex items-center gap-2 rounded-xl border border-primary/40 bg-card px-3 py-2 shadow-xl max-w-[300px]">
+            <span className="truncate text-xs font-semibold text-foreground">
+              {item.title || (noteIdSet.has(item.id) ? 'Untitled note' : 'Untitled task')}
+            </span>
+          </div>
+        </CenteredDragClone>
+      );
+    };
+
+    const renderTableCompleted = (sectionKey: string, items: Task[]) => {
+      if (items.length === 0 && !isTaskDragging) return null;
+      const collapsed = tableCollapsedCompleted[sectionKey] ?? false;
+      if (items.length === 0) {
+        return (
+          <Droppable droppableId={`completed-${sectionKey}`} renderClone={renderTableClone}>
+            {(dropProvided) => (
+              <div ref={dropProvided.innerRef} {...dropProvided.droppableProps} className="mt-1.5 rounded-xl border-2 border-dashed border-label-green/30 bg-label-green/5 px-3 py-1.5 text-center text-[11px] font-semibold text-label-green/70">
+                Drop here to complete
+                {dropProvided.placeholder}
+              </div>
+            )}
+          </Droppable>
+        );
+      }
+      return (
+        <Droppable droppableId={`completed-${sectionKey}`} renderClone={renderTableClone}>
+          {(dropProvided) => (
+            <div ref={dropProvided.innerRef} {...dropProvided.droppableProps} className="mt-1.5 border border-label-green/20 rounded-xl bg-label-green/5 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setTableCollapsedCompleted(prev => ({ ...prev, [sectionKey]: !collapsed }))}
+                className="w-full flex items-center justify-between px-3 py-2"
+              >
+                <span className="text-[11px] font-semibold text-label-green flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Completed ({items.length})
+                </span>
+                {collapsed ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground/60" /> : <ChevronUp className="w-3.5 h-3.5 text-muted-foreground/60" />}
+              </button>
+              {!collapsed && (
+                <div className="border-t border-label-green/15 px-2 py-2 space-y-1.5">
+                  {items.map((item, compIdx) => {
+                    const isNote = noteIdSet.has(item.id);
+                    return (
+                      <Draggable key={item.id} draggableId={item.id} index={compIdx} isDragDisabled={!canEdit}>
+                        {(compProvided) => (
+                          <div
+                            ref={compProvided.innerRef}
+                            {...compProvided.draggableProps}
+                            {...compProvided.dragHandleProps}
+                            onClick={() => {
+                              if (isNote) setSelectedNote(item);
+                              else setSelectedTask(item);
+                            }}
+                            className="flex items-center gap-2.5 rounded-lg bg-card/80 px-2.5 py-2 border border-border/60 hover:bg-card cursor-pointer transition-colors"
+                          >
+                            <div
+                              onClick={e => {
+                                e.stopPropagation();
+                                if (!canEdit) return;
+                                if (isNote) {
+                                  notesCtx.updateTask(item.id, { completed: false, completedAt: undefined, status: 'to_do' });
+                                } else {
+                                  updateTask(item.id, { completed: false, completedAt: undefined, status: 'to_do' });
+                                }
+                              }}
+                              className="shrink-0"
+                            >
+                              <CircleToggle completed={true} size="sm" onClick={() => {}} />
+                            </div>
+                            <span className="text-xs text-muted-foreground line-through truncate flex-1">
+                              {item.title || (isNote ? 'Untitled note' : 'Untitled task')}
+                            </span>
+                          </div>
+                        )}
+                      </Draggable>
+                    );
+                  })}
+                </div>
+              )}
+              {isTaskDragging && (
+                <div className="px-2 pb-2">
+                  <div className="rounded-lg border-2 border-dashed border-label-green/30 px-3 py-1.5 text-center text-[11px] font-semibold text-label-green/70">
+                    Drop here to complete
+                  </div>
+                </div>
+              )}
+              {dropProvided.placeholder}
+            </div>
+          )}
+        </Droppable>
+      );
+    };
+
+    const normalizeTableDroppable = (id: string) => {
+      if (id.startsWith('completed-col-')) return `completed-${id.slice('completed-col-'.length)}`;
+      if (id.startsWith('col-')) return id.slice('col-'.length);
+      return id;
+    };
+
+    const handleTableDragEnd = (result: DropResult) => {
+      document.body.classList.remove('is-dragging');
+      setIsBoardDragging(false);
+      setIsTaskDragging(false);
+      restoreAfterDrag();
+      if (finishPointerPlannerDrag()) return;
+      if (!result.destination || !canEdit) return;
+      const dstId = result.destination.droppableId;
+      const dstIsCompleted = dstId.startsWith('completed-');
+      const rawDst = dstIsCompleted ? dstId.slice('completed-'.length) : dstId;
+      if (rawDst.startsWith('uncat-')) {
+        const isNote = noteIdSet.has(result.draggableId);
+        const updates: Partial<Task> = {
+          columnId: '',
+          completed: dstIsCompleted,
+          completedAt: dstIsCompleted ? new Date().toISOString() : undefined,
+          status: dstIsCompleted ? 'completed' : 'to_do',
+        };
+        if (isNote) notesCtx.updateTask(result.draggableId, updates);
+        else updateTask(result.draggableId, updates);
+        return;
+      }
+      if (rawDst.startsWith('col-')) {
+        const targetColId = rawDst.slice('col-'.length);
+        setTableCollapsedColumns(prev => prev.filter(id => id !== targetColId));
+      }
+      handleDragEnd({
+        ...result,
+        source: { ...result.source, droppableId: normalizeTableDroppable(result.source.droppableId) },
+        destination: { ...result.destination, droppableId: normalizeTableDroppable(result.destination.droppableId) },
+      });
+    };
+
+    return (
+      <div className="min-w-0 flex-1 rounded-3xl border border-border bg-background shadow-sm flex flex-col overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-card/60 px-5 py-4 backdrop-blur-sm">
+          <div className="flex min-w-0 items-center gap-3">
+            {renderBoardViewSwitcher()}
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-foreground truncate">Table View</h3>
+              <p className="text-xs text-muted-foreground truncate">View and quick-edit every project task and note across columns.</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <PlannerQuickFilterBar value={projectTableQuickFilter} onChange={setProjectTableQuickFilter} />
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {allItems.length} items
+            </span>
+            {canCreateTasks && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateModalColumnId(undefined);
+                  openAddPopup();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Item
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="p-4 lg:p-5 overflow-y-auto flex-1 min-h-0">
+          <DragDropContext
+            onBeforeCapture={() => {
+              flushSync(() => {
+                collapseForDrag(true);
+              });
+            }}
+            onDragStart={handleBoardDragStart}
+            onDragEnd={handleTableDragEnd}
+          >
+            <PlannerTableView
+              mode="tasks"
+              currentUserId={user?.id}
+              allColumns={projectColumns}
+              allTags={allTags}
+              personalDroppableId={`uncat-${selectedProject.id}`}
+              personalLabel="Project"
+              personalItems={[]}
+              personalCompleted={[]}
+              personalCollapsed={true}
+              onTogglePersonalCollapse={() => {}}
+              projectGroups={[projectGroup]}
+              collapsedProjects={[]}
+              onToggleProjectCollapse={() => {}}
+              collapsedColumns={tableCollapsedColumns}
+              onToggleColumnCollapse={(colId) => setTableCollapsedColumns(prev => prev.includes(colId) ? prev.filter(id => id !== colId) : [...prev, colId])}
+              isTaskDragging={isTaskDragging}
+              isDeleteMode={false}
+              selectedDeleteIds={[]}
+              onToggleDeleteSelect={() => {}}
+              renderTaskClone={renderTableClone}
+              renderCompletedSection={renderTableCompleted}
+              onOpenItem={(id) => {
+                if (noteIdSet.has(id)) {
+                  const n = notesCtx.board.tasks.find(x => x.id === id);
+                  if (n) setSelectedNote(n);
+                } else {
+                  const t = board.tasks.find(x => x.id === id);
+                  if (t) setSelectedTask(t);
+                }
+              }}
+              onToggleComplete={(item) => {
+                if (!canEdit) return;
+                const nextCompleted = !isCompletedItem(item);
+                const patch: Partial<Task> = {
+                  completed: nextCompleted,
+                  completedAt: nextCompleted ? new Date().toISOString() : undefined,
+                  status: nextCompleted ? 'completed' : 'to_do',
+                };
+                if (noteIdSet.has(item.id)) notesCtx.updateTask(item.id, patch);
+                else updateTask(item.id, patch);
+              }}
+              onUpdateItem={(id, updates) => {
+                if (!canEdit) return;
+                if (noteIdSet.has(id)) notesCtx.updateTask(id, updates);
+                else updateTask(id, updates);
+              }}
+              onToggleTag={(itemId, label) => {
+                if (!canEdit) return;
+                if (noteIdSet.has(itemId)) toggleNoteTag(itemId, label);
+                else toggleTaskTag(itemId, label);
+              }}
+              onCreateTag={async (name, color) => { await createSharedTaskLabel(name, color); }}
+              onDeleteTag={deleteTagEverywhere}
+              onRenameTag={renameTagEverywhere}
+              onColorChangeTag={changeTagColorEverywhere}
+              isCompletedFn={isCompletedItem}
+              quickFilter={projectTableQuickFilter}
+              onQuickFilterChange={setProjectTableQuickFilter}
+              hideQuickFilterBar
+              hidePersonalSection
+            />
+          </DragDropContext>
+        </div>
+      </div>
+    );
+  };
+
 const conversationProps = {
     projectId: selectedProject?.id ?? null,
     projectName: selectedProject?.name || '',
@@ -2091,25 +2554,36 @@ const conversationProps = {
   };
 
   const renderChat = () => (
-    <ProjectConversation {...conversationProps} mode="inline" />
+    <ProjectConversation
+      {...conversationProps}
+      mode="inline"
+      onPopOutToSide={handlePopOutChatToSide}
+      onChatMoveStateChange={handleChatMoveStateChange}
+    />
   );
 
   return (
     <div className="flex h-full flex-1 min-h-0 flex-col overflow-hidden bg-muted/20 lg:flex-row">
-      <aside className={cn(
-        'flex flex-col border-b border-border/70 bg-card lg:border-b-0 lg:border-r transition-all duration-300',
-        sidebarCollapsed ? 'lg:w-16' : 'lg:w-80 w-full'
-      )}>
-        <div className="border-b border-border px-5 h-16 flex items-center justify-between flex-shrink-0">
+      <aside
+        style={{ ['--project-sidebar-width' as any]: `${projectSidebarResize.width}px` }}
+        className={cn(
+          // Below lg the sidebar stacks above the workspace: cap its height so the
+          // workspace (and Project Home) always keeps room to show and scroll.
+          'relative flex flex-col border-b border-border/70 bg-card lg:border-b-0 lg:border-r flex-shrink-0 overflow-hidden max-h-[40dvh] lg:max-h-none',
+          projectSidebarResize.isResizing ? 'transition-none select-none' : 'transition-[width] duration-200 ease-out',
+          sidebarCollapsed ? 'lg:w-16' : 'lg:w-[var(--project-sidebar-width)] w-full'
+        )}
+      >
+        <div className="border-b border-border px-5 h-16 flex items-center justify-between gap-2 flex-shrink-0 min-w-0">
           {!sidebarCollapsed && (
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0 overflow-hidden">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary flex-shrink-0">
                 <FolderKanban className="h-4 w-4" />
               </div>
-<div className="flex items-baseline gap-2 min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-muted-foreground whitespace-nowrap">Projects</p>
-              <h2 className="text-sm font-semibold text-foreground truncate">Your workspace</h2>
-            </div>
+              <div className="flex items-baseline gap-2 min-w-0 overflow-hidden">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-muted-foreground whitespace-nowrap shrink-0">Projects</p>
+                <h2 className="text-sm font-semibold text-foreground truncate whitespace-nowrap min-w-0">Your workspace</h2>
+              </div>
             </div>
           )}
           <button
@@ -2127,14 +2601,14 @@ const conversationProps = {
 
         {!sidebarCollapsed && (
           <>
-            <div className="px-4 pt-3 pb-1">
-              <div className="flex items-center gap-2 rounded-2xl border border-border bg-muted/20 px-3 py-2">
+            <div className="px-4 pt-3 pb-1 min-w-0">
+              <div className="flex items-center gap-2 rounded-2xl border border-border bg-muted/20 px-3 py-2 min-w-0">
                 <Search className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                <input type="text" placeholder="Search projects" aria-label="Search projects" className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+                <input type="text" placeholder="Search projects" aria-label="Search projects" className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
               </div>
-              <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                <span>{activeCount}/{projectLimit} projects in use</span>
-                <button className="font-medium text-primary hover:underline" onClick={() => setLimitHint(v => !v)}>Plan limits</button>
+              <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground min-w-0">
+                <span className="truncate whitespace-nowrap min-w-0">{activeCount}/{projectLimit} projects in use</span>
+                <button className="font-medium text-primary hover:underline whitespace-nowrap shrink-0" onClick={() => setLimitHint(v => !v)}>Plan limits</button>
               </div>
               {limitHint && (
                 <div className="mt-3 rounded-2xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-700">
@@ -2172,7 +2646,7 @@ const conversationProps = {
                 <div className="rounded-2xl border border-border bg-background p-4">
                   <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">New project</label>
                   <input value={newProjectName} onChange={e => setNewProjectName(e.target.value)} placeholder="Project name" className="mb-3 w-full rounded-xl border border-border bg-muted/20 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/20" />
-                  <div className="mb-3 flex items-center gap-2">
+                  <div className="mb-3 flex flex-wrap items-center gap-2">
                     {STORAGE_COLORS.map(color => (
                       <button
                         key={color}
@@ -2200,18 +2674,31 @@ const conversationProps = {
                       onNavigatePricing: () => navigate('/pricing'),
                     })}
                     className={cn(
-                      'flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-3 text-sm font-semibold transition-all',
+                      'flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-3 text-sm font-semibold transition-all whitespace-nowrap overflow-hidden',
                       canAddProject ? 'border-border text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground' : 'border-amber-400/50 text-amber-600 bg-amber-50/10 cursor-pointer',
                     )}
                     title={!canAddProject ? 'Limit reached' : 'Add Project'}
                   >
-                    <Plus className="h-4 w-4" />
-                    {!canAddProject ? 'Limit reached' : 'Add Project'}
+                    <Plus className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{!canAddProject ? 'Limit reached' : 'Add Project'}</span>
                   </button>
                 </div>
               )}
             </div>
           </>
+        )}
+        {!sidebarCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize project sidebar"
+            title="Drag to resize project panel (double-click to reset)"
+            onPointerDown={projectSidebarResize.startResize}
+            onDoubleClick={projectSidebarResize.resetWidth}
+            className="hidden lg:flex absolute top-0 bottom-0 right-0 w-2.5 cursor-col-resize z-30 items-center justify-end group/psb-resize touch-none select-none"
+          >
+            <div className={`h-full w-0.5 transition-colors ${projectSidebarResize.isResizing ? 'bg-primary' : 'bg-transparent group-hover/psb-resize:bg-primary/50'}`} />
+          </div>
         )}
 
         {sidebarCollapsed && (
@@ -2283,6 +2770,7 @@ const conversationProps = {
                     { id: 'home', label: 'Home', icon: LayoutDashboard },
                     { id: 'board', label: 'Board', icon: FolderKanban },
                     { id: 'list', label: 'List', icon: List },
+                    { id: 'table', label: 'Table', icon: Table2 },
                     { id: 'users', label: 'Users', icon: Users },
                     { id: 'milestones', label: 'Milestones', icon: Flag },
                     { id: 'chat', label: 'Chat', icon: MessageCircle },
@@ -2347,6 +2835,7 @@ const conversationProps = {
               {currentTab === 'home' && renderHome()}
               {currentTab === 'board' && renderBoard()}
               {currentTab === 'list' && renderList()}
+              {currentTab === 'table' && renderTable()}
               {currentTab === 'users' && selectedProject && (
                 <ProjectUsersTab
                   projectId={selectedProject.id}
@@ -2394,14 +2883,44 @@ const conversationProps = {
 
             {/* Docked conversation: board/list/home stays visible on the left. */}
             {showDockedChat && (
-              <aside className="w-[380px] xl:w-[440px] flex-shrink-0 min-h-0">
+              <aside
+                style={{ width: dockedChatWidth }}
+                className="relative h-full min-h-0 flex-shrink-0 flex flex-col animate-side-panel-in"
+              >
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize docked chat panel"
+                  title="Drag to resize dock (double-click to reset)"
+                  onPointerDown={startDockChatResize}
+                  onDoubleClick={resetDockChatWidth}
+                  className="group/dockresize absolute -left-1 top-0 bottom-0 z-30 w-2.5 cursor-col-resize touch-none flex items-center justify-center"
+                >
+                  <div className="h-12 w-1 rounded-full bg-border group-hover/dockresize:bg-primary group-active/dockresize:bg-primary transition-colors" />
+                </div>
                 <ProjectConversation
                   {...conversationProps}
                   mode="docked"
                   onClose={() => setChatSideOpen(false)}
                   onModeChange={setChatMode}
+                  onChatMoveStateChange={handleChatMoveStateChange}
                 />
               </aside>
+            )}
+            {chatMoveDockHint.active && !showDockedChat && !paneNarrow && !isMobile && (
+              <div
+                data-chat-dock-dropzone="true"
+                className={cn(
+                  'fixed right-3 top-20 bottom-4 z-[60] w-56 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center p-4 text-center pointer-events-none transition-all duration-150',
+                  chatMoveDockHint.overDock
+                    ? 'border-primary bg-primary/15 text-primary shadow-xl scale-[1.01]'
+                    : 'border-primary/45 bg-card/85 backdrop-blur-sm text-muted-foreground shadow-lg',
+                )}
+              >
+                <PanelRightOpen className="w-6 h-6 mb-2 text-primary" />
+                <p className="text-xs font-bold text-foreground">Dock chat here</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5">Release to snap conversation to the right side</p>
+              </div>
             )}
           </div>
         )}
@@ -2415,6 +2934,7 @@ const conversationProps = {
           mode="floating"
           onClose={() => setChatSideOpen(false)}
           onModeChange={isMobile ? undefined : setChatMode}
+          onChatMoveStateChange={handleChatMoveStateChange}
         />
       )}
 
@@ -2443,15 +2963,12 @@ const conversationProps = {
               </div>
               <div>
                 <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">Date</label>
-                <div className="relative">
-                  <input
-                    type="date"
-                    value={newMilestoneDate}
-                    onChange={e => setNewMilestoneDate(e.target.value)}
-                    className="w-full bg-muted/30 border border-border rounded-xl p-2.5 text-sm text-foreground focus:ring-2 focus:ring-primary/20 outline-none"
-                  />
-                  <Calendar className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-                </div>
+                <CustomDatePicker
+                  value={newMilestoneDate}
+                  onChange={setNewMilestoneDate}
+                  placeholder="Pick milestone date…"
+                  className="w-full"
+                />
               </div>
               <div>
                 <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">Description (optional)</label>
@@ -2501,12 +3018,59 @@ const conversationProps = {
               <Trash2 className="w-7 h-7 text-destructive" />
             </div>
             <h3 className="text-lg font-bold text-foreground mb-2">Delete Project</h3>
-            <p className="text-xs text-muted-foreground mb-6">
-              Are you sure you want to delete this project? This will permanently remove all tasks and data.
-            </p>
+            {(() => {
+              const { tasks: delTasks, notes: delNotes } = projectItemsFor(projectToDelete);
+              const total = delTasks.length + delNotes.length;
+              const options = [
+                { id: 'move' as const, title: 'Move them to my personal board', desc: 'Tasks and notes are kept and leave the project.' },
+                { id: 'delete' as const, title: 'Delete them too', desc: 'Tasks and notes are removed permanently.' },
+              ];
+              return (
+                <>
+                  <p className="text-xs text-muted-foreground mb-4">
+                    {total > 0
+                      ? `This project has ${delTasks.length} ${delTasks.length === 1 ? 'task' : 'tasks'} and ${delNotes.length} ${delNotes.length === 1 ? 'note' : 'notes'}. What should happen to them?`
+                      : 'This project has no tasks or notes. Members, milestones and chat are removed with it.'}
+                  </p>
+                  {total > 0 && (
+                    <div role="radiogroup" aria-label="Project tasks and notes" className="mb-5 space-y-2 text-left">
+                      {options.map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={deleteProjectItemsMode === opt.id}
+                          onClick={() => setDeleteProjectItemsMode(opt.id)}
+                          className={cn(
+                            'flex w-full items-start gap-3 rounded-xl border px-3 py-2.5 transition-colors motion-reduce:transition-none',
+                            deleteProjectItemsMode === opt.id
+                              ? (opt.id === 'delete' ? 'border-destructive/60 bg-destructive/5' : 'border-primary/60 bg-primary/5')
+                              : 'border-border hover:bg-muted/50',
+                          )}
+                        >
+                          <span className={cn(
+                            'mt-0.5 flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full border-2',
+                            deleteProjectItemsMode === opt.id ? (opt.id === 'delete' ? 'border-destructive' : 'border-primary') : 'border-muted-foreground/40',
+                          )}>
+                            {deleteProjectItemsMode === opt.id && <span className={cn('h-1.5 w-1.5 rounded-full', opt.id === 'delete' ? 'bg-destructive' : 'bg-primary')} />}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-xs font-semibold text-foreground">{opt.title}</span>
+                            <span className="block text-[11px] text-muted-foreground">{opt.desc}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
             <div className="flex gap-3">
-              <button onClick={() => setProjectToDelete(null)} className="flex-1 py-2.5 text-xs font-medium border rounded-xl text-muted-foreground border-border hover:bg-muted">Cancel</button>
-              <button onClick={handleDeleteConfirm} className="flex-1 py-2.5 text-xs font-bold bg-destructive text-destructive-foreground rounded-xl hover:bg-destructive/90">Delete</button>
+              <button onClick={() => { setProjectToDelete(null); setDeleteProjectItemsMode('move'); }} className="flex-1 py-2.5 text-xs font-medium border rounded-xl text-muted-foreground border-border hover:bg-muted">Cancel</button>
+              <button onClick={handleDeleteConfirm} disabled={deletingProject} className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 text-xs font-bold bg-destructive text-destructive-foreground rounded-xl hover:bg-destructive/90 transition-colors disabled:opacity-60">
+                {deletingProject && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {deletingProject ? 'Deleting…' : 'Delete'}
+              </button>
             </div>
           </div>
         </div>
@@ -2677,6 +3241,18 @@ const conversationProps = {
           onClose={() => { setShowCreateModal(false); setCreateModalColumnId(undefined); }}
           defaultColumnId={createModalColumnId}
           defaultProjectId={selectedProject?.id}
+          {...(createModalVariant === 'note' ? {
+            variant: 'note' as const,
+            hideSubtasks: true,
+            // Project columns live in the tasks board; notes share them.
+            columnsOverride: [
+              ...notesCtx.board.columns,
+              ...board.columns.filter(c => c.projectId != null && !notesCtx.board.columns.some(n => n.id === c.id)),
+            ],
+            onCreateItem: notesCtx.addTask,
+            tasksOverride: notesCtx.board.tasks,
+            onUpdateItem: notesCtx.updateTask,
+          } : {})}
         />
       )}
 
@@ -2724,15 +3300,12 @@ const conversationProps = {
                   <div className="space-y-2">
                     <button
                       onClick={() => {
-                        if (addPopupType === 'task') {
-                          trackUsage('projects', 'add-task');
-                          setShowCreateModal(true);
-                          setAddPopupOpen(false);
-                        } else {
-                          trackUsage('projects', 'add-note');
-                          const colParam = createModalColumnId ? `&column=${encodeURIComponent(createModalColumnId)}` : '';
-                          navigate(`${ADD_TYPES.find(t => t.id === addPopupType)?.path}?new=1&project=${selectedProject?.id}${colParam}`);
-                        }
+                        // Both types use the same CreateTaskModal as the Tasks/Notes
+                        // pages, in place, with project + column pre-filled.
+                        trackUsage('projects', addPopupType === 'task' ? 'add-task' : 'add-note');
+                        setCreateModalVariant(addPopupType === 'note' ? 'note' : 'task');
+                        setShowCreateModal(true);
+                        setAddPopupOpen(false);
                       }}
                       className="w-full flex items-center gap-3 p-3 rounded-xl border border-border bg-muted/30 hover:bg-muted hover:border-primary/50 transition-all text-left"
                     >
@@ -2873,7 +3446,7 @@ const conversationProps = {
                   <button
                     key={c}
                     onClick={() => {
-                      updateSelectedProject({ color: c });
+                      void persistProject(menuProject.id, { color: c }).catch(() => undefined);
                       setShowProjectColorPicker(false);
                       setShowProjectMenuId(null);
                     }}

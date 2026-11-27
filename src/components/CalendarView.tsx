@@ -77,11 +77,11 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   if (viewMode === 'day') {
     const dayTasks = getTasksForDay(selectedDate);
     return (
-      <div className="flex-1 flex flex-col h-full bg-background overflow-hidden p-8">
-        <div className="max-w-4xl mx-auto w-full flex flex-col gap-8">
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col gap-1">
-              <h2 className="text-3xl font-black text-foreground tracking-tight">
+      <div className="flex-1 flex flex-col h-full min-h-0 bg-background overflow-y-auto p-4 sm:p-8">
+        <div className="max-w-4xl mx-auto w-full flex flex-col gap-6 sm:gap-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col gap-1 min-w-0">
+              <h2 className="text-2xl sm:text-3xl font-black text-foreground tracking-tight truncate">
                 {format(selectedDate, 'EEEE')}
               </h2>
               <p className="text-muted-foreground font-medium">
@@ -90,7 +90,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
             <button
                onClick={() => setShowTaskForm(format(selectedDate, 'yyyy-MM-dd'))}
-               className="flex items-center gap-2 bg-primary text-primary-foreground px-6 py-3 rounded-2xl font-bold shadow-lg hover:opacity-90 active:scale-95 transition-all"
+               className="flex items-center gap-2 flex-shrink-0 bg-primary text-primary-foreground px-4 sm:px-6 py-3 rounded-2xl font-bold shadow-lg hover:opacity-90 active:scale-95 transition-all"
             >
               <Plus className="w-5 h-5" />
               Add Task
@@ -125,14 +125,14 @@ const CalendarView: React.FC<CalendarViewProps> = ({
                 <div 
                   key={task.id}
                   onClick={() => onTaskClick(task)}
-                  className="p-6 bg-card border border-border rounded-3xl hover:border-primary/20 hover:shadow-xl transition-all cursor-pointer group flex items-center justify-between"
+                  className="p-4 sm:p-6 bg-card border border-border rounded-3xl hover:border-primary/20 hover:shadow-xl transition-all cursor-pointer group flex items-center justify-between gap-3 min-w-0 animate-list-in"
                 >
-                  <div className="flex items-center gap-6">
+                  <div className="flex items-center gap-4 sm:gap-6 min-w-0">
                     <div 
-                      className="w-2 h-12 rounded-full" 
+                      className="w-2 h-12 rounded-full flex-shrink-0" 
                       style={{ backgroundColor: board.columns.find(c => c.id === task.columnId)?.color || 'hsl(var(--primary))' }} 
                     />
-                    <div>
+                    <div className="min-w-0">
                       <h3 className="text-lg font-bold text-foreground mb-1 group-hover:text-primary transition-colors truncate">{task.title}</h3>
                       <div className="flex items-center gap-3">
                         <span className={cn(
@@ -150,7 +150,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
                       </div>
                     </div>
                   </div>
-                  <ChevronRight className="w-6 h-6 text-muted-foreground/30 group-hover:text-primary/50 transition-colors" />
+                  <ChevronRight className="w-6 h-6 flex-shrink-0 text-muted-foreground/30 group-hover:text-primary/50 transition-colors" />
                 </div>
               ))
             ) : (
@@ -169,7 +169,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
     <div className="flex flex-col h-full bg-background overflow-hidden border border-border rounded-xl">
       <div className="grid grid-cols-7 border-b border-border bg-muted/30">
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => (
-          <div key={day} className="p-4 text-center text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+          <div key={day} className="p-2 sm:p-4 text-center text-[10px] truncate font-black text-muted-foreground uppercase tracking-widest">
             {day}
           </div>
         ))}
@@ -189,7 +189,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
               onDragLeave={handleDragLeave}
               onDrop={(e) => handleDrop(e, date)}
               className={cn(
-                "min-h-[140px] border-b border-r border-border p-3 transition-all hover:bg-muted/[0.02] flex flex-col gap-2 relative group",
+                "min-w-0 min-h-[96px] sm:min-h-[140px] border-b border-r border-border p-1.5 sm:p-3 transition-all hover:bg-muted/[0.02] flex flex-col gap-2 relative group",
                 !isCurrentMonth && "bg-muted/20 opacity-50",
                 isToday && "bg-primary/[0.02]"
               )}

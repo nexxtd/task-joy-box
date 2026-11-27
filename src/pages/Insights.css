@@ -20,6 +20,12 @@
     transition: none !important;
   }
 
+  /* KPI-sized widgets keep their compact height when stacked. */
+  .insights-widget-grid > .insights-widget[data-density="tiny"],
+  .insights-widget-grid > .insights-widget[data-density="small"] {
+    min-height: 0;
+  }
+
   .insights-widget-move,
   .insights-widget-resize {
     display: none;
@@ -55,3 +61,9 @@
     overscroll-behavior: contain;
   }
 }
+
+/* Grid moves/resizes animate briefly; never when motion is reduced. */
+@media (prefers-reduced-motion: reduce) {
+  .insights-widget { transition: none !important; }
+}
+.reduce-motion .insights-widget { transition: none !important; }

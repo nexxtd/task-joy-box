@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Battery } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { ENERGY_UPDATED_EVENT } from '@/utils/energyStats';
+import { saveEnergyLevels } from '@/utils/energyStats';
+import { toast } from '@/hooks/use-toast';
 import { deviceNotify, markAlertSent, smartAlertsEnabled, wasAlertSent } from '@/lib/notifications';
 
 type Slot = 'morning' | 'midday' | 'afternoon';
@@ -42,11 +43,6 @@ function loadHistory(): EnergyEntry[] {
   } catch {
     return [];
   }
-}
-
-function saveHistory(entries: EnergyEntry[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-  window.dispatchEvent(new Event(ENERGY_UPDATED_EVENT));
 }
 
 const isPremiumTier = (tier?: string) => tier === 'pro' || tier === 'premium';
@@ -123,28 +119,13 @@ const EnergyPopup: React.FC = () => {
   const saveAll = useCallback(() => {
     const today = localDayKey();
     if (pendingSlots.length === 0) return;
-    const entries = loadHistory();
-    const existing = entries.find(e => e.date === today);
-    const updated: EnergyEntry = {
-      date: today,
-      morning: existing?.morning,
-      midday: existing?.midday,
-      afternoon: existing?.afternoon,
-      evening: existing?.evening,
-      note: existing?.note,
-    };
-    pendingSlots.forEach(slot => { updated[slot] = levels[slot]; });
-    const next = [...entries.filter(e => e.date !== today), updated].sort((a, b) => a.date.localeCompare(b.date));
-    saveHistory(next);
-    pendingSlots.forEach(slot => {
-      const lvl = levels[slot];
-      if (!lvl) return;
-      fetch('/api/energy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ date: today, timeSlot: slot, energyLevel: lvl }),
-      }).catch(() => {});
+    const chosen: Partial<Record<Slot, Level>> = {};
+    pendingSlots.forEach(slot => { if (levels[slot]) chosen[slot] = levels[slot]; });
+    // Shared write path: local copy + ENERGY_UPDATED_EVENT now, server upsert
+    // with retry-on-failure (pending queue) right after.
+    void saveEnergyLevels(today, chosen).then(ok => {
+      if (ok) toast({ title: 'Saved', description: 'Energy check-in saved.', duration: 1600 });
+      else toast({ title: "Couldn't reach the server", description: 'Your check-in is saved on this device and will upload automatically.', variant: 'destructive' });
     });
     setPendingSlots([]);
   }, [pendingSlots, levels]);

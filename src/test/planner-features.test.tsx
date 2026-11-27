@@ -26,13 +26,15 @@ vi.mock('@/context/LanguageContext', () => ({
   }),
 }));
 
-import { PlannerTableView, PlannerViewToggle } from '@/components/shared/PlannerTableView';
+import { PlannerTableView, PlannerViewToggle, PlannerQuickFilterBar, matchesPlannerQuickFilter } from '@/components/shared/PlannerTableView';
+import { WidgetMetricHeader } from '@/components/shared/WidgetMetricHeader';
+import { CustomSelect, CustomDatePicker } from '@/components/shared/CustomPickers';
 import { AssignedBadge, stripMemberFromTask } from '@/components/shared/AssignedBadge';
 import ProjectConversation from '@/components/ProjectConversation';
 import { ProjectHomeWidgetBody } from '@/components/projects/ProjectHomeCardBody';
 import { ProjectUsersTab } from '@/components/projects/ProjectUsersTab';
 import { invalidateProjectsCache } from '@/lib/projectsCache';
-import { setActiveDraggedPlannerItem } from '@/lib/plannerDrag';
+import { beginPointerPlannerDrag, finishPointerPlannerDrag, PLANNER_CHAT_DROP_EVENT, setActiveDraggedPlannerItem } from '@/lib/plannerDrag';
 
 function makeTask(overrides: Partial<Task> = {}): Task {
   return {
@@ -204,11 +206,55 @@ describe('Planner Table View, Assigned Members, Project Home Widgets, and Chat D
       );
     });
 
-    // Completed-only column mounts an active drop zone with min-h-[48px] above Completed section
-    const droppables = Array.from(container.querySelectorAll('.min-h-\\[48px\\]'));
-    expect(droppables.length).toBeGreaterThanOrEqual(2);
+    // Completed-only column hides empty active gap when idle so Completed sits directly below header
     const doneSection = container.querySelector('[data-testid="completed-col-col-completed-only"]');
     expect(doneSection?.textContent).toContain('Completed (1)');
+    expect(container.textContent).not.toContain('Drop here to keep uncompleted');
+    expect(container.textContent).not.toContain('Has Due Date');
+
+    // During drag, BOTH active (uncompleted) and completed drop previews appear even on completed-only / empty sections
+    act(() => {
+      root.render(
+        <DragDropContext onDragEnd={() => {}}>
+          <PlannerTableView
+            mode="tasks"
+            currentUserId={1}
+            allColumns={[
+              { id: 'col-active', title: 'To Do' },
+              { id: 'col-completed-only', title: 'Done Only Col' },
+            ]}
+            allTags={tags}
+            personalDroppableId="my-tasks"
+            personalLabel="My Tasks"
+            personalItems={[]}
+            personalCompleted={[]}
+            personalCollapsed={false}
+            onTogglePersonalCollapse={vi.fn()}
+            projectGroups={projectGroups}
+            collapsedProjects={[]}
+            onToggleProjectCollapse={vi.fn()}
+            collapsedColumns={[]}
+            onToggleColumnCollapse={vi.fn()}
+            isTaskDragging={true}
+            isDeleteMode={false}
+            selectedDeleteIds={[]}
+            onToggleDeleteSelect={vi.fn()}
+            renderTaskClone={() => null}
+            renderCompletedSection={(sectionKey, items) => (
+              <div data-testid={`completed-${sectionKey}`}>Completed ({items.length})</div>
+            )}
+            onOpenItem={onOpenItem}
+            onToggleComplete={vi.fn()}
+            onUpdateItem={onUpdateItem}
+            onToggleTag={vi.fn()}
+            isCompletedFn={t => Boolean(t.completed)}
+          />
+        </DragDropContext>,
+      );
+    });
+    const droppables = Array.from(container.querySelectorAll('.min-h-\\[48px\\]'));
+    expect(droppables.length).toBeGreaterThanOrEqual(2);
+    expect(container.textContent).toContain('Drop here to keep uncompleted');
 
     // Subtask summary renders '1/2' and missing fields render '—'
     expect(container.textContent).toContain('1/2');
@@ -685,5 +731,116 @@ describe('Planner Table View, Assigned Members, Project Home Widgets, and Chat D
     );
     expect(postCalls).toHaveLength(0);
     setActiveDraggedPlannerItem(null);
+  });
+
+  it('filters All/Assigned/Unassigned/Overdue without Has Due Date and keeps WidgetMetricHeader font fixed when compact', () => {
+    const overdueTask = makeTask({
+      id: 't-over',
+      title: 'Past due',
+      dueDate: '2020-01-01',
+      completed: false,
+      assignedToUsers: [{ id: 2, name: 'Dana' }],
+      assignedToUserIds: [2],
+    });
+    const unassignedTask = makeTask({
+      id: 't-unassigned',
+      title: 'Free item',
+      dueDate: '2099-01-01',
+      completed: false,
+    });
+
+    expect(matchesPlannerQuickFilter(overdueTask, 'all', false)).toBe(true);
+    expect(matchesPlannerQuickFilter(overdueTask, 'assigned', false)).toBe(true);
+    expect(matchesPlannerQuickFilter(overdueTask, 'unassigned', false)).toBe(false);
+    expect(matchesPlannerQuickFilter(overdueTask, 'overdue', false)).toBe(true);
+    expect(matchesPlannerQuickFilter(unassignedTask, 'unassigned', false)).toBe(true);
+    expect(matchesPlannerQuickFilter(unassignedTask, 'overdue', false)).toBe(false);
+
+    const onFilterChange = vi.fn();
+    act(() => {
+      root.render(
+        <div>
+          <PlannerQuickFilterBar value="all" onChange={onFilterChange} />
+          <WidgetMetricHeader headline="75%" compact={false} />
+          <WidgetMetricHeader headline="42%" compact={true} />
+        </div>,
+      );
+    });
+    expect(container.textContent).toContain('All');
+    expect(container.textContent).toContain('Assigned');
+    expect(container.textContent).toContain('Unassigned');
+    expect(container.textContent).toContain('Overdue');
+    expect(container.textContent).not.toContain('Has Due Date');
+
+    const h75 = findByText(container, '75%')!;
+    const h42 = findByText(container, '42%')!;
+    expect(h75.className).toBe(h42.className);
+    expect(h42.className).toContain('text-2xl');
+
+    act(() => {
+      findByText(container, 'Overdue')!.click();
+    });
+    expect(onFilterChange).toHaveBeenCalledWith('overdue');
+  });
+
+  it('dispatches pointer planner-drag drops onto hovered chat dropzone and renders custom select/date pickers', () => {
+    const onSelectChange = vi.fn();
+    const onDateChange = vi.fn();
+    const dropListener = vi.fn();
+    let dropZoneEl: HTMLDivElement | null = null;
+
+    act(() => {
+      root.render(
+        <div>
+          <div ref={el => { dropZoneEl = el; }} data-planner-chat-dropzone="project" />
+          <CustomSelect
+            value="medium"
+            onChange={onSelectChange}
+            options={[
+              { value: 'low', label: 'Low' },
+              { value: 'medium', label: 'Medium' },
+              { value: 'high', label: 'High' },
+            ]}
+          />
+          <CustomDatePicker value="2026-11-23" onChange={onDateChange} />
+        </div>,
+      );
+    });
+
+    // No native selects or date inputs rendered
+    expect(container.querySelector('select')).toBeNull();
+    expect(container.querySelector('input[type="date"]')).toBeNull();
+
+    // Pointer planner drag bridge detects hovered [data-planner-chat-dropzone]
+    dropZoneEl!.addEventListener(PLANNER_CHAT_DROP_EVENT, dropListener);
+    const origElementsFromPoint = (document as any).elementsFromPoint;
+    (document as any).elementsFromPoint = vi.fn(() => [dropZoneEl]);
+    try {
+      beginPointerPlannerDrag({
+        type: 'task',
+        id: 'task-drag-1',
+        title: 'Pointer Dragged Task',
+        projectId: 42,
+      });
+      window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 500, clientY: 300 }));
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 500, clientY: 300 }));
+      const handled = finishPointerPlannerDrag();
+      expect(handled).toBe(true);
+      expect(dropListener).toHaveBeenCalledTimes(1);
+    } finally {
+      (document as any).elementsFromPoint = origElementsFromPoint;
+    }
+
+    // CustomSelect opens custom menu and updates value
+    const selectTrigger = container.querySelector('button[aria-haspopup="listbox"]') as HTMLButtonElement;
+    expect(selectTrigger).not.toBeNull();
+    act(() => {
+      selectTrigger.click();
+    });
+    const highOption = findByText(document.body, 'High')!;
+    act(() => {
+      highOption.closest('button')!.click();
+    });
+    expect(onSelectChange).toHaveBeenCalledWith('high');
   });
 });

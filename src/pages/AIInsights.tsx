@@ -353,10 +353,10 @@ const AIInsights = () => {
   };
 
   return (
-    <div className="container mx-auto py-6 px-4">
+    <div className="container mx-auto py-6 px-4 min-w-0">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">AI Insights & Task Management</h1>
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold break-words">AI Insights & Task Management</h1>
           <p className="text-muted-foreground mt-2">
             Advanced AI-powered productivity tools with full access to your tasks and data
           </p>
@@ -376,44 +376,44 @@ const AIInsights = () => {
           </div>
           <h2 className="text-base font-semibold text-foreground">Pro Plan Features</h2>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="stagger-in grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/30">
-            <TargetIcon className="w-5 h-5 text-primary mt-0.5" />
+            <TargetIcon className="w-5 h-5 text-primary mt-0.5 flex-shrink-0" />
             <div>
             <h3 className="font-semibold text-foreground">AI-Powered Scheduling</h3>
               <p className="text-sm text-muted-foreground">Automatically builds your schedule using priority, time, and dates</p>
             </div>
           </div>
           <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/30">
-            <CalendarIcon className="w-5 h-5 text-primary mt-0.5" />
+            <CalendarIcon className="w-5 h-5 text-primary mt-0.5 flex-shrink-0" />
             <div>
               <h3 className="font-semibold text-foreground">Weekly Schedule</h3>
               <p className="text-sm text-muted-foreground">Full AI-generated weekly schedule optimized for your productivity</p>
             </div>
           </div>
           <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/30">
-            <TimerIcon className="w-5 h-5 text-primary mt-0.5" />
+            <TimerIcon className="w-5 h-5 text-primary mt-0.5 flex-shrink-0" />
             <div>
               <h3 className="font-semibold text-foreground">Dynamic Rescheduling</h3>
               <p className="text-sm text-muted-foreground">AI adapts when plans change to maintain optimal workflow</p>
             </div>
           </div>
           <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/30">
-            <BarChartIcon className="w-5 h-5 text-primary mt-0.5" />
+            <BarChartIcon className="w-5 h-5 text-primary mt-0.5 flex-shrink-0" />
             <div>
               <h3 className="font-semibold text-foreground">Insights & Tracking</h3>
               <p className="text-sm text-muted-foreground">Weekly & monthly insights + time tracking for productivity</p>
             </div>
           </div>
           <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/30">
-            <CheckCircleIcon className="w-5 h-5 text-primary mt-0.5" />
+            <CheckCircleIcon className="w-5 h-5 text-primary mt-0.5 flex-shrink-0" />
             <div>
               <h3 className="font-semibold text-foreground">Task Bundling</h3>
               <p className="text-sm text-muted-foreground">AI groups similar tasks to reduce context switching</p>
             </div>
           </div>
           <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/30">
-            <TrendingUpIcon className="w-5 h-5 text-primary mt-0.5" />
+            <TrendingUpIcon className="w-5 h-5 text-primary mt-0.5 flex-shrink-0" />
             <div>
               <h3 className="font-semibold text-foreground">Goal Tracking</h3>
               <p className="text-sm text-muted-foreground">Visualize progress with charts and predictive analytics</p>
@@ -439,13 +439,18 @@ const AIInsights = () => {
       </div>
 
       {/* Loading State */}
-      {isLoading && (
-        <div className="flex justify-center items-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500"></div>
+      {/* Placeholders only on a cold load; existing results stay visible while refreshing. */}
+      {isLoading && !userData && !insights && !schedule && !bundledTasks && (
+        <div className="space-y-4" aria-busy="true">
+          <div className="h-10 w-full rounded-lg bg-muted animate-pulse motion-reduce:animate-none" />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {[0, 1, 2].map(i => <div key={i} className="h-28 rounded-xl bg-muted animate-pulse motion-reduce:animate-none" />)}
+          </div>
+          <div className="h-48 w-full rounded-xl bg-muted animate-pulse motion-reduce:animate-none" />
         </div>
       )}
 
-      {!isLoading && (
+      {(!isLoading || userData || insights || schedule || bundledTasks) && (
         <Tabs defaultValue="overview" className="space-y-6">
           <TabsList className="grid w-full grid-cols-2 sm:grid-cols-5 gap-1 h-auto">
             <TabsTrigger value="overview">Overview</TabsTrigger>

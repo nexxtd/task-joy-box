@@ -1,4 +1,5 @@
 import { useLanguage } from '@/context/LanguageContext';
+import { WeeklyXpFocusCard } from '@/components/mascot/XpWidgets';
 import { tt } from '@/i18n/translations';
 import { dateLocale } from '@/i18n/format';
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
@@ -13,8 +14,11 @@ import { useNotesContext } from '@/context/NotesContext';
 import { useAuth } from '@/context/AuthContext';
 import { WidgetMetricHeader } from '@/components/shared/WidgetMetricHeader';
 import { WidgetSizeProvider } from '@/components/shared/WidgetSizeContext';
+import { widgetDensity } from '@/lib/widgetGeometry';
+import { useEnergyAnalysis } from '@/utils/energyStats';
+import { buildEnergyWidgetHeader, revalidateEnergyHistory } from '@/components/insights/energySummary';
 import { buildAnalyticsWidgetHeader } from '@/lib/analyticsWidgetHeaders';
-import { readCachedDeepFocusToday } from '@/lib/insightsCache';
+import { fetchDeepFocusTodayCached, readCachedDeepFocusToday } from '@/lib/insightsCache';
 import { toast } from '@/hooks/use-toast';
 import { DoneCtx, buildAiScoreFallback } from '@/components/insights/insightData';
 import TagsModal from '@/components/shared/TagsModal';
@@ -66,22 +70,22 @@ const sharedTagToLabel = (tag: SharedTag): Label => ({
 });
 
 const WIDGET_DEFS: GridWidgetDef<InsightWidgetType>[] = [
-  { type: 'completion-overview', title: 'Completion Overview', desc: 'Total, completed & active tasks with what drives the rate', icon: Target, accent: 'label-green', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 7 },
-  { type: 'active-vs-overdue', title: 'Active vs Overdue', desc: 'Every overdue task, how far past due, and why it matters', icon: AlertTriangle, accent: 'label-red', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'tasks-by-priority', title: 'Tasks by Priority', desc: 'Active tasks grouped by urgent, high, medium and low', icon: Layers, accent: 'label-orange', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 10, maxH: 7 },
-  { type: 'weekly-activity', title: 'Weekly Activity', desc: 'What you completed on each day of the current week', icon: CalendarDays, accent: 'label-blue', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 7 },
-  { type: 'project-breakdown', title: 'Project Breakdown', desc: 'Per-project completion, status and overdue items', icon: FolderOpen, accent: 'label-purple', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 9 },
-  { type: 'tags-overview', title: 'Tags Overview', desc: 'Every tag with the tasks carrying it', icon: Tag, accent: 'label-yellow', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'notes-overview', title: 'Notes Overview', desc: 'Total notes and recent notes activity', icon: FileText, accent: 'label-orange', w: 6, h: 5, tier: 'free', minW: 6, minH: 5, maxW: 10, maxH: 7 },
-  { type: 'completion-trend', title: 'Completion Trend', desc: '30-day trend with per-day explanations for every rise and dip', icon: TrendingUp, accent: 'label-green', w: 12, h: 6, tier: 'premium', minW: 8, minH: 6, maxW: 12, maxH: 9 },
-  { type: 'avg-completion-time', title: 'Average Completion Time', desc: 'Actual vs estimated completion time grouped by priority', icon: Clock, accent: 'label-blue', w: 6, h: 5, tier: 'premium', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'busiest-days-times', title: 'Busiest Days & Times', desc: 'When you finish the most work, day by day', icon: CalendarClock, accent: 'label-orange', w: 6, h: 5, tier: 'premium', minW: 6, minH: 5, maxW: 12, maxH: 8 },
-  { type: 'multi-project-comparison', title: 'Multi-Project Comparison', desc: 'Completion %, speed and health across your projects', icon: GitCompare, accent: 'label-purple', w: 12, h: 6, tier: 'premium', minW: 8, minH: 6, maxW: 12, maxH: 9 },
-  { type: 'subtask-checklist-health', title: 'Sub-task & Checklist Health', desc: 'Breakdown progress, stalled tasks and suggested next steps', icon: ListChecks, accent: 'label-yellow', w: 6, h: 6, tier: 'premium', minW: 6, minH: 6, maxW: 12, maxH: 9 },
-  { type: 'custom-report', title: 'Custom Report Builder', desc: 'Build your own report from a metric and a date range', icon: FileText, accent: 'label-red', w: 6, h: 5, tier: 'premium', minW: 6, minH: 5, maxW: 12, maxH: 9 },
-  { type: 'energy-insights', title: 'Energy Insights', desc: 'Peak hours, consistency and what to change — analysed from your logged energy', icon: Battery, accent: 'label-orange', w: 12, h: 6, tier: 'premium', minW: 8, minH: 6, maxW: 12, maxH: 9 },
-  { type: 'ai-bottlenecks', title: 'AI Bottleneck Detector', desc: 'AI-flagged stalling tasks with reasoning and next steps', icon: Bot, accent: 'label-purple', w: 6, h: 6, tier: 'pro', minW: 6, minH: 6, maxW: 12, maxH: 9 },
-  { type: 'ai-score', title: 'AI Productivity Score', desc: 'Live AI score with what is helping and what is dragging you down', icon: Gauge, accent: 'label-blue', w: 6, h: 6, tier: 'pro', minW: 6, minH: 6, maxW: 12, maxH: 8 },
+  { type: 'completion-overview', title: 'Completion Overview', desc: 'Total, completed & active tasks with what drives the rate', icon: Target, accent: 'label-green', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 7 },
+  { type: 'active-vs-overdue', title: 'Active vs Overdue', desc: 'Every overdue task, how far past due, and why it matters', icon: AlertTriangle, accent: 'label-red', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'tasks-by-priority', title: 'Tasks by Priority', desc: 'Active tasks grouped by urgent, high, medium and low', icon: Layers, accent: 'label-orange', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 10, maxH: 7 },
+  { type: 'weekly-activity', title: 'Weekly Activity', desc: 'What you completed on each day of the current week', icon: CalendarDays, accent: 'label-blue', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 7 },
+  { type: 'project-breakdown', title: 'Project Breakdown', desc: 'Per-project completion, status and overdue items', icon: FolderOpen, accent: 'label-purple', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'tags-overview', title: 'Tags Overview', desc: 'Every tag with the tasks carrying it', icon: Tag, accent: 'label-yellow', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'notes-overview', title: 'Notes Overview', desc: 'Total notes and recent notes activity', icon: FileText, accent: 'label-orange', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 10, maxH: 7 },
+  { type: 'completion-trend', title: 'Completion Trend', desc: '30-day trend with per-day explanations for every rise and dip', icon: TrendingUp, accent: 'label-green', w: 12, h: 4, tier: 'premium', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'avg-completion-time', title: 'Average Completion Time', desc: 'Actual vs estimated completion time grouped by priority', icon: Clock, accent: 'label-blue', w: 6, h: 4, tier: 'premium', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'busiest-days-times', title: 'Busiest Days & Times', desc: 'When you finish the most work, day by day', icon: CalendarClock, accent: 'label-orange', w: 6, h: 4, tier: 'premium', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'multi-project-comparison', title: 'Multi-Project Comparison', desc: 'Completion %, speed and health across your projects', icon: GitCompare, accent: 'label-purple', w: 12, h: 4, tier: 'premium', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'subtask-checklist-health', title: 'Sub-task & Checklist Health', desc: 'Breakdown progress, stalled tasks and suggested next steps', icon: ListChecks, accent: 'label-yellow', w: 6, h: 4, tier: 'premium', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'custom-report', title: 'Custom Report Builder', desc: 'Build your own report from a metric and a date range', icon: FileText, accent: 'label-red', w: 6, h: 4, tier: 'premium', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'energy-insights', title: 'Energy Insights', desc: 'Peak hours, consistency and what to change — analysed from your logged energy', icon: Battery, accent: 'label-orange', w: 12, h: 4, tier: 'premium', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'ai-bottlenecks', title: 'AI Bottleneck Detector', desc: 'AI-flagged stalling tasks with reasoning and next steps', icon: Bot, accent: 'label-purple', w: 6, h: 4, tier: 'pro', minW: 3, minH: 1, maxW: 12, maxH: 9 },
+  { type: 'ai-score', title: 'AI Productivity Score', desc: 'Live AI score with what is helping and what is dragging you down', icon: Gauge, accent: 'label-blue', w: 6, h: 4, tier: 'pro', minW: 3, minH: 1, maxW: 12, maxH: 8 },
 ];
 
 const w = (id: string, type: InsightWidgetType, title: string, col: number, row: number, ww: number, hh: number): InsightWidget =>
@@ -97,7 +101,7 @@ const legacyDefaultLayout = (): InsightWidget[] => [
   w('w7', 'notes-overview', 'Notes Overview', 1, 16, 6, 5),
 ];
 
-const defaultLayout = (): InsightWidget[] => [
+const legacyDefaultLayoutV2 = (): InsightWidget[] => [
   w('w1', 'completion-overview', 'Completion Overview', 1, 1, 6, 5),
   w('w2', 'weekly-activity', 'Weekly Activity', 7, 1, 6, 5),
   w('w3', 'active-vs-overdue', 'Active vs Overdue', 1, 6, 6, 5),
@@ -105,6 +109,29 @@ const defaultLayout = (): InsightWidget[] => [
   w('w5', 'project-breakdown', 'Project Breakdown', 1, 11, 12, 5),
   w('w6', 'tags-overview', 'Tags Overview', 1, 16, 6, 5),
   w('w7', 'notes-overview', 'Notes Overview', 7, 16, 6, 5),
+];
+
+// Previous compact default — kept so users who never customized get the new mix.
+const legacyDefaultLayoutV3 = (): InsightWidget[] => [
+  w('w1', 'completion-overview', 'Completion Overview', 1, 1, 6, 3),
+  w('w2', 'weekly-activity', 'Weekly Activity', 7, 1, 6, 3),
+  w('w3', 'active-vs-overdue', 'Active vs Overdue', 1, 4, 6, 4),
+  w('w4', 'tasks-by-priority', 'Tasks by Priority', 7, 4, 6, 4),
+  w('w5', 'project-breakdown', 'Project Breakdown', 1, 8, 12, 4),
+  w('w6', 'tags-overview', 'Tags Overview', 1, 12, 6, 3),
+  w('w7', 'notes-overview', 'Notes Overview', 7, 12, 6, 3),
+];
+
+// Default mix: a thin row of KPI tiles, then thicker chart/list widgets.
+// Every widget can shrink to a 3x1 KPI tile.
+const defaultLayout = (): InsightWidget[] => [
+  w('w1', 'completion-overview', 'Completion Overview', 1, 1, 4, 1),
+  w('w2', 'active-vs-overdue', 'Active vs Overdue', 5, 1, 4, 1),
+  w('w3', 'notes-overview', 'Notes Overview', 9, 1, 4, 1),
+  w('w4', 'weekly-activity', 'Weekly Activity', 1, 2, 8, 4),
+  w('w5', 'tasks-by-priority', 'Tasks by Priority', 9, 2, 4, 4),
+  w('w6', 'project-breakdown', 'Project Breakdown', 1, 6, 7, 4),
+  w('w7', 'tags-overview', 'Tags Overview', 8, 6, 5, 4),
 ];
 
 
@@ -260,11 +287,23 @@ const Insights: React.FC = () => {
     defs: WIDGET_DEFS,
     storageKey: 'insights-grid-v1',
     defaultLayout,
-    legacyDefaults: [legacyDefaultLayout],
+    legacyDefaults: [legacyDefaultLayout, legacyDefaultLayoutV2, legacyDefaultLayoutV3],
     tier,
+    serverKey: 'insights-grid',
   });
 
   const isWidgetLimitReached = layout.length >= maxWidgets;
+  // Re-renders on every energy log (ENERGY_UPDATED_EVENT) so the energy KPI is instant.
+  const energyAnalysis = useEnergyAnalysis();
+  // Stale-while-revalidate: cached numbers render immediately, fresh ones
+  // replace them in the background (no spinners).
+  const [, setRevalidated] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    void fetchDeepFocusTodayCached(false).then(() => { if (!cancelled) setRevalidated(n => n + 1); }).catch(() => {});
+    void revalidateEnergyHistory();
+    return () => { cancelled = true; };
+  }, []);
 
   // ---- AI widget data (Pro) ----
   const [aiLoading, setAiLoading] = useState(false);
@@ -527,12 +566,14 @@ const Insights: React.FC = () => {
     onRetry: runAi,
   }), [aiLoading, scoreError, scoreData, runAi]);
 
-  const renderBody = (widget: InsightWidget) => {
+  const renderBody = (widget: InsightWidget, stacked = false) => {
     const definition = WIDGET_DEFS.find(def => def.type === widget.type);
     if (definition && !canAccessTier(definition.tier)) {
       return <LockedAiWidget label={t(definition.tier === 'pro' ? 'Pro' : 'Premium')} onUpgrade={() => navigate('/pricing')} />;
     }
-    const header = buildAnalyticsWidgetHeader({
+    const header = widget.type === 'energy-insights'
+      ? buildEnergyWidgetHeader(energyAnalysis, t, navigate, 'settings')
+      : buildAnalyticsWidgetHeader({
       type: widget.type,
       tasks,
       columns,
@@ -597,13 +638,33 @@ const Insights: React.FC = () => {
         content = <Suspense fallback={<WidgetBodySkeleton />}><AiScoreBody scoreData={aiScoreData} /></Suspense>;
         break;
     }
+    // Small boxes show only the key numbers; the full body appears from a
+    // medium size up (and always in the stacked phone/narrow layout).
+    const density = stacked ? 'medium' : widgetDensity(widget.w, widget.h);
+    const headerOnly = Boolean(header) && (density === 'tiny' || density === 'small');
     return (
-      <WidgetSizeProvider w={widget.w} h={widget.h}>
-        {header && <WidgetMetricHeader compact={widget.w <= 6 && widget.h <= 5} {...header} />}
-        {content}
+      <WidgetSizeProvider w={stacked ? 12 : widget.w} h={stacked ? Math.max(widget.h, 4) : widget.h}>
+        {header && <WidgetMetricHeader density={density} compact={density === 'small'} {...header} />}
+        {!headerOnly && content}
       </WidgetSizeProvider>
     );
   };
+
+  // Warm the lazy premium/energy chunks while idle so placing or scrolling to
+  // those widgets never shows a loading state.
+  useEffect(() => {
+    const warm = () => {
+      void import('@/components/insights/InsightPremiumWidgets');
+      void import('@/components/insights/EnergyInsightsWidget');
+    };
+    const w = window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warm, { timeout: 2000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(warm, 600);
+    return () => window.clearTimeout(t);
+  }, []);
 
   return (
     <div ref={scrollElRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto" style={{ background: 'hsl(var(--background))' }}>
@@ -698,6 +759,7 @@ const Insights: React.FC = () => {
       )}
 
       <div className="insights-widgets p-4 sm:p-6">
+        <WeeklyXpFocusCard className="mb-4" />
         {layout.length === 0 && !previewLayout ? (
           <div ref={gridRef} className="relative text-center py-20" style={{ height: Math.max(gridHeight, 320) }}>
             <Sparkles className="w-10 h-10 mx-auto mb-3" style={{ color: 'hsl(var(--label-orange))' }} />
@@ -729,6 +791,7 @@ const Insights: React.FC = () => {
               return (
                 <div
                   key={widget.id}
+                  data-density={widgetDensity(widget.w, widget.h)}
                   className={`insights-widget relative group/widget rounded-2xl overflow-hidden flex flex-col ${isDisplaced ? 'animate-widget-flash' : ''} ${activeDragId === widget.id ? 'z-10' : ''}`}
                   style={{
                     position: 'absolute',
@@ -789,7 +852,7 @@ const Insights: React.FC = () => {
                         el.scrollBy({ top: e.deltaY, behavior: 'auto' });
                       }
                     }}
-                    className="insights-widget-body px-4 pb-4 overflow-y-auto min-h-0 flex-1"
+                    className={`insights-widget-body px-4 overflow-y-auto min-h-0 flex-1 ${widget.h <= 1 ? 'pb-2' : 'pb-4'}`}
                   >
                     {renderBody(widget as InsightWidget)}
                   </div>
@@ -830,7 +893,7 @@ const Insights: React.FC = () => {
                     </button>
                   </div>
                   <div className="px-4 pb-4 pt-1">
-                    {renderBody(widget as InsightWidget)}
+                    {renderBody(widget as InsightWidget, true)}
                   </div>
                 </section>
               );

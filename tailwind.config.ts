@@ -119,6 +119,18 @@ export default {
           from: { opacity: "0", transform: "translateY(6px)" },
           to: { opacity: "1", transform: "translateY(0)" },
         },
+        "collapsible-down": {
+          from: { height: "0", opacity: "0" },
+          to: { height: "var(--radix-collapsible-content-height)", opacity: "1" },
+        },
+        "collapsible-up": {
+          from: { height: "var(--radix-collapsible-content-height)", opacity: "1" },
+          to: { height: "0", opacity: "0" },
+        },
+        "list-in": {
+          from: { opacity: "0", transform: "translateY(4px)" },
+          to: { opacity: "1", transform: "none" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -129,6 +141,9 @@ export default {
         "side-panel-in": "side-panel-in 0.24s cubic-bezier(0.16, 1, 0.3, 1)",
         "pop-in": "pop-in 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
         "page-in": "page-in 0.22s cubic-bezier(0.16, 1, 0.3, 1)",
+        "collapsible-down": "collapsible-down 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
+        "collapsible-up": "collapsible-up 0.16s ease-in",
+        "list-in": "list-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both",
       },
     },
   },

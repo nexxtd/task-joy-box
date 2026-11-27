@@ -9,7 +9,10 @@ import { useAuth } from '@/context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { useDeepFocus } from '@/hooks/useDeepFocus';
 import { CircleToggle } from '@/components/ToggleComponents';
-import { Select as RadixSelect, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { CustomDatePicker, CustomTimePicker, CustomSelect } from '@/components/shared/CustomPickers';
+import { QUICK_EDIT_PRIORITY_OPTIONS, QUICK_EDIT_STATUS_OPTIONS } from '@/components/shared/QuickEditControls';
+import { CustomColorPicker } from '@/components/shared/CustomColorPicker';
+import { ConfirmModal } from '@/components/shared/AppModal';
 
 const formatDuration = (minutes: number) => {
   if (!minutes || minutes <= 0) return null;
@@ -45,6 +48,7 @@ const ProjectBoard = () => {
   const [newSubtaskText, setNewSubtaskText] = useState('');
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [showRowUpgradePrompt, setShowRowUpgradePrompt] = useState(false);
+  const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
 
   const isPremium = user?.subscriptionTier === 'pro' || user?.subscriptionTier === 'premium';
   const isFree = !user?.subscriptionTier || user.subscriptionTier === 'free';
@@ -359,54 +363,45 @@ const ProjectBoard = () => {
               <div className="grid md:grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-semibold uppercase text-muted-foreground">Status</label>
-                  <RadixSelect value={newTaskStatus} onValueChange={(value) => setNewTaskStatus(value as TaskStatus)}>
-                    <SelectTrigger className="mt-1 w-full bg-muted/30 border border-border rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring h-9">
-                      <SelectValue placeholder="Select status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="to_do">To Do</SelectItem>
-                      <SelectItem value="in_progress">In Progress</SelectItem>
-                      <SelectItem value="review">Review</SelectItem>
-                      <SelectItem value="completed">Completed</SelectItem>
-                    </SelectContent>
-                  </RadixSelect>
+                  <CustomSelect
+                    ariaLabel="Status"
+                    value={newTaskStatus}
+                    options={QUICK_EDIT_STATUS_OPTIONS}
+                    onChange={value => setNewTaskStatus(value as TaskStatus)}
+                    className="mt-1 w-full"
+                  />
                 </div>
                 
                 <div>
                   <label className="text-xs font-semibold uppercase text-muted-foreground">Priority</label>
-                  <RadixSelect value={newTaskPriority} onValueChange={(value) => setNewTaskPriority(value as any)}>
-                    <SelectTrigger className="mt-1 w-full bg-muted/30 border border-border rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring h-9">
-                      <SelectValue placeholder="Select priority" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">None</SelectItem>
-                      <SelectItem value="low">Low</SelectItem>
-                      <SelectItem value="medium">Medium</SelectItem>
-                      <SelectItem value="high">High</SelectItem>
-                      <SelectItem value="urgent">Urgent</SelectItem>
-                    </SelectContent>
-                  </RadixSelect>
+                  <CustomSelect
+                    ariaLabel="Priority"
+                    value={newTaskPriority}
+                    options={QUICK_EDIT_PRIORITY_OPTIONS}
+                    onChange={value => setNewTaskPriority(value as typeof newTaskPriority)}
+                    className="mt-1 w-full"
+                  />
                 </div>
               </div>
               
               <div className="grid md:grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-semibold uppercase text-muted-foreground">Due Date</label>
-                  <input
-                    type="date"
+                  <CustomDatePicker
                     value={newTaskDueDate}
-                    onChange={e => setNewTaskDueDate(e.target.value)}
-                    className="mt-1 w-full bg-muted/30 border border-border rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                    onChange={setNewTaskDueDate}
+                    placeholder="Due date…"
+                    className="mt-1 w-full"
                   />
                 </div>
                 
                 <div>
                   <label className="text-xs font-semibold uppercase text-muted-foreground">Due Time</label>
-                  <input
-                    type="time"
+                  <CustomTimePicker
                     value={newTaskDueTime}
-                    onChange={e => setNewTaskDueTime(e.target.value)}
-                    className="mt-1 w-full bg-muted/30 border border-border rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                    onChange={setNewTaskDueTime}
+                    placeholder="Due time…"
+                    className="mt-1 w-full"
                   />
                 </div>
               </div>
@@ -441,11 +436,11 @@ const ProjectBoard = () => {
                 <div>
                   <label className="text-xs font-semibold uppercase text-muted-foreground">Color & Icon</label>
                   <div className="flex gap-1">
-                    <input
-                      type="color"
+                    <CustomColorPicker
+                      variant="swatch"
+                      label="Task colour"
                       value={newTaskColor}
-                      onChange={e => setNewTaskColor(e.target.value)}
-                      className="w-8 h-8 rounded bg-muted/30 border border-border p-0.5 cursor-pointer"
+                      onChange={setNewTaskColor}
                     />
                     <input
                       type="text"
@@ -605,7 +600,13 @@ const ProjectBoard = () => {
                   <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5 mb-2">
                     Status
                   </h4>
-                  <RadixSelect value={selectedTask.status || 'to_do'} onValueChange={(value) => {
+                  <CustomSelect
+                    ariaLabel="Status"
+                    size="sm"
+                    className="w-full"
+                    value={selectedTask.status || 'to_do'}
+                    options={QUICK_EDIT_STATUS_OPTIONS}
+                    onChange={(value) => {
                       const newStatus = value as TaskStatus;
                       const updatedTask = { ...selectedTask, status: newStatus };
                       
@@ -617,17 +618,8 @@ const ProjectBoard = () => {
                       
                       setSelectedTask(updatedTask);
                       updateTask(updatedTask.id, { status: newStatus, columnId: newColumnId });
-                    }}>
-                    <SelectTrigger className="w-full bg-muted/30 border border-border rounded-md px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-blue-500 h-9">
-                      <SelectValue placeholder="Select status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="to_do">To Do</SelectItem>
-                      <SelectItem value="in_progress">In Progress</SelectItem>
-                      <SelectItem value="review">Review</SelectItem>
-                      <SelectItem value="completed">Completed</SelectItem>
-                    </SelectContent>
-                  </RadixSelect>
+                    }}
+                  />
                 </div>
 
                 {/* Priority */}
@@ -668,34 +660,24 @@ const ProjectBoard = () => {
                   <CalendarIcon className="w-3.5 h-3.5" /> Date & Time
                 </h4>
                 <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <CalendarIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                    <input
-                      type="date"
-                      value={selectedTask.dueDate || ''}
-                      onChange={e => {
-                        const updatedTask = { ...selectedTask, dueDate: e.target.value || undefined };
-                        setSelectedTask(updatedTask);
-                        updateTask(updatedTask.id, { dueDate: e.target.value || undefined });
-                      }}
-                      className="w-full bg-muted/30 border border-border rounded-lg pl-8 pr-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-400 transition-all"
-                    />
-                  </div>
-                  <div className="relative w-[130px]">
-                    <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <input
-                      type="time"
-                      value={selectedTask.dueTime || ''}
-                      onChange={e => {
-                        const updatedTask = { ...selectedTask, dueTime: e.target.value || undefined };
-                        setSelectedTask(updatedTask);
-                        updateTask(updatedTask.id, { dueTime: e.target.value || undefined });
-                      }}
-                      className="w-full bg-muted/30 border border-border rounded-lg pl-8 pr-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-400 transition-all"
-                    />
-                  </div>
+                  <CustomDatePicker
+                    value={selectedTask.dueDate || ''}
+                    onChange={val => {
+                      const updatedTask = { ...selectedTask, dueDate: val || undefined };
+                      setSelectedTask(updatedTask);
+                      updateTask(updatedTask.id, { dueDate: val || undefined });
+                    }}
+                    className="flex-1"
+                  />
+                  <CustomTimePicker
+                    value={selectedTask.dueTime || ''}
+                    onChange={val => {
+                      const updatedTask = { ...selectedTask, dueTime: val || undefined };
+                      setSelectedTask(updatedTask);
+                      updateTask(updatedTask.id, { dueTime: val || undefined });
+                    }}
+                    className="w-[136px]"
+                  />
                 </div>
               </div>
 
@@ -724,15 +706,16 @@ const ProjectBoard = () => {
                     Color & Icon
                   </h4>
                   <div className="flex gap-2">
-                    <input
-                      type="color"
-                      value={selectedTask.color || '#000000'}
-                      onChange={e => {
-                        const updatedTask = { ...selectedTask, color: e.target.value };
-                        setSelectedTask(updatedTask);
-                        updateTask(updatedTask.id, { color: e.target.value });
+                    <CustomColorPicker
+                      variant="swatch"
+                      label="Task colour"
+                      className="w-10 h-10"
+                      value={selectedTask.color || ''}
+                      onChange={hex => setSelectedTask(prev => (prev ? { ...prev, color: hex } : prev))}
+                      onChangeComplete={hex => {
+                        setSelectedTask(prev => (prev ? { ...prev, color: hex } : prev));
+                        updateTask(selectedTask.id, { color: hex });
                       }}
-                      className="w-10 h-10 rounded-md bg-muted/30 border border-border p-1 cursor-pointer"
                     />
                     <input
                       type="text"
@@ -826,12 +809,7 @@ const ProjectBoard = () => {
               {/* Delete */}
               <div className="pt-4 border-t border-border flex justify-end">
                 <button
-                  onClick={() => {
-                    if (window.confirm('Are you sure you want to delete this task? This action cannot be undone.')) {
-                      deleteTask(selectedTask.id);
-                      handleTaskDetailClose();
-                    }
-                  }}
+                  onClick={() => setConfirmDeleteTaskId(selectedTask.id)}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-lg transition-all"
                 >
                   <DeleteOutlined />
@@ -875,6 +853,21 @@ const ProjectBoard = () => {
           </div>
         </div>
       )}
+      <ConfirmModal
+        open={!!confirmDeleteTaskId}
+        title="Delete task?"
+        description="This action cannot be undone."
+        confirmLabel="Delete"
+        onCancel={() => setConfirmDeleteTaskId(null)}
+        onConfirm={() => {
+          const id = confirmDeleteTaskId;
+          setConfirmDeleteTaskId(null);
+          if (id) {
+            deleteTask(id);
+            handleTaskDetailClose();
+          }
+        }}
+      />
     </div>
   );
 };

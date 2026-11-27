@@ -61,7 +61,7 @@ export async function fetchEnergyRemoteCached(force = false): Promise<any[] | nu
   if (!force && memEnergyRemote && Date.now() - memEnergyRemote.ts < TTL_MS) {
     return memEnergyRemote.grouped;
   }
-  if (energyInFlight) return energyInFlight;
+  if (energyInFlight && !force) return energyInFlight;
 
   const req = (async () => {
     try {
@@ -84,6 +84,13 @@ export async function fetchEnergyRemoteCached(force = false): Promise<any[] | nu
 
   energyInFlight = req;
   return req;
+}
+
+/** Drops cached/in-flight remote energy logs so the next read sees a fresh save. */
+export function invalidateEnergyRemoteCache(): void {
+  memEnergyRemote = null;
+  energyInFlight = null;
+  try { sessionStorage.removeItem(ENERGY_REMOTE_KEY); } catch { /* ignore */ }
 }
 
 /** Synchronously reads today's deep focus stats cache if available. */

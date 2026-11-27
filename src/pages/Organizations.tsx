@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { confirmDialog } from '@/components/shared/confirmDialog';
 import { useSearchParams } from 'react-router-dom';
+import { CustomDateTimePicker, CustomSelect } from '@/components/shared/CustomPickers';
 import {
   Building2,
   Users,
@@ -529,7 +531,7 @@ const Organizations: React.FC = () => {
   // Kick member action
   const handleKickMember = async (targetUserId: number, targetName: string) => {
     if (!selectedOrgId) return;
-    if (!confirm(`Are you sure you want to kick ${targetName} from the organization? Their plan access will immediately end.`)) {
+    if (!(await confirmDialog(`Are you sure you want to kick ${targetName} from the organization? Their plan access will immediately end.`))) {
       return;
     }
     try {
@@ -697,7 +699,7 @@ const Organizations: React.FC = () => {
   // Regenerate Join Code
   const handleRegenerateCode = async (groupId: number) => {
     if (!selectedOrgId) return;
-    if (!confirm('Regenerate join code? Existing members will stay in the group, but future users will need the new code.')) {
+    if (!(await confirmDialog('Regenerate join code? Existing members will stay in the group, but future users will need the new code.'))) {
       return;
     }
     try {
@@ -741,7 +743,7 @@ const Organizations: React.FC = () => {
   // Delete Group or Subgroup
   const handleDeleteGroup = async (groupId: number, groupName: string) => {
     if (!selectedOrgId) return;
-    if (!confirm(`Are you sure you want to delete ${groupName}? Any sub-groups and group codes will also be removed.`)) {
+    if (!(await confirmDialog(`Are you sure you want to delete ${groupName}? Any sub-groups and group codes will also be removed.`))) {
       return;
     }
     try {
@@ -923,7 +925,7 @@ const Organizations: React.FC = () => {
   // Transfer Ownership
   const handleTransferOwnership = async () => {
     if (!selectedOrgId || !transferOwnerUserId) return;
-    if (!confirm('Transfer ownership? You will lose billing and delete permissions and become an administrator.')) {
+    if (!(await confirmDialog('Transfer ownership? You will lose billing and delete permissions and become an administrator.'))) {
       return;
     }
     try {
@@ -984,7 +986,7 @@ const Organizations: React.FC = () => {
   const renderCreateOrgModal = () =>
     createModalOpen ? (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-        <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl text-left space-y-4">
+        <div className="bg-card border border-border rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl text-left space-y-4 animate-in fade-in-0 zoom-in-95 duration-200">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-foreground">New Organization</h3>
             <button onClick={() => setCreateModalOpen(false)} className="p-1 rounded-lg hover:bg-muted text-muted-foreground">
@@ -1252,17 +1254,13 @@ const Organizations: React.FC = () => {
       <header className="px-4 sm:px-6 py-3 border-b border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-card flex-shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           {organizations.length > 1 && (
-            <select
-              value={selectedOrgId || ''}
-              onChange={e => setSelectedOrgId(parseInt(e.target.value))}
-              className="text-xs bg-muted border border-border rounded-lg px-2.5 py-1.5 font-bold text-foreground outline-none cursor-pointer"
-            >
-              {organizations.map(o => (
-                <option key={o.id} value={o.id}>
-                  {o.name} ({o.role})
-                </option>
-              ))}
-            </select>
+            <CustomSelect
+              ariaLabel="Select organization"
+              size="sm"
+              value={selectedOrgId ? String(selectedOrgId) : ''}
+              onChange={v => setSelectedOrgId(parseInt(v, 10))}
+              options={organizations.map(o => ({ value: String(o.id), label: `${o.name} (${o.role})` }))}
+            />
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -2556,20 +2554,20 @@ const Organizations: React.FC = () => {
 
                     {/* Add Admin Selector */}
                     <div className="flex items-center gap-2 pt-2">
-                      <select
-                        value={newAdminUserId}
-                        onChange={e => setNewAdminUserId(e.target.value ? parseInt(e.target.value) : '')}
-                        className="flex-1 px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground outline-none cursor-pointer"
-                      >
-                        <option value="">Select a member to make administrator…</option>
-                        {members
-                          .filter(m => !m.isAdmin)
-                          .map(m => (
-                            <option key={m.id} value={m.id}>
-                              {m.name} ({m.email})
-                            </option>
-                          ))}
-                      </select>
+                      <CustomSelect
+                        ariaLabel="Select member to make administrator"
+                        size="sm"
+                        className="flex-1"
+                        value={newAdminUserId === '' ? '' : String(newAdminUserId)}
+                        onChange={v => setNewAdminUserId(v ? parseInt(v, 10) : '')}
+                        placeholder="Select a member to make administrator…"
+                        options={[
+                          { value: '', label: 'Select a member to make administrator…' },
+                          ...members
+                            .filter(m => !m.isAdmin)
+                            .map(m => ({ value: String(m.id), label: `${m.name} (${m.email})` })),
+                        ]}
+                      />
                       <button
                         onClick={handleAddAdmin}
                         disabled={!newAdminUserId}
@@ -2589,20 +2587,20 @@ const Organizations: React.FC = () => {
                       Transfer full ownership and billing control to another member of this organization. You will remain an administrator.
                     </p>
                     <div className="flex items-center gap-2">
-                      <select
-                        value={transferOwnerUserId}
-                        onChange={e => setTransferOwnerUserId(e.target.value ? parseInt(e.target.value) : '')}
-                        className="flex-1 px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground outline-none cursor-pointer"
-                      >
-                        <option value="">Select new owner…</option>
-                        {members
-                          .filter(m => !m.isOwner)
-                          .map(m => (
-                            <option key={m.id} value={m.id}>
-                              {m.name} ({m.email})
-                            </option>
-                          ))}
-                      </select>
+                      <CustomSelect
+                        ariaLabel="Select new owner"
+                        size="sm"
+                        className="flex-1"
+                        value={transferOwnerUserId === '' ? '' : String(transferOwnerUserId)}
+                        onChange={v => setTransferOwnerUserId(v ? parseInt(v, 10) : '')}
+                        placeholder="Select new owner…"
+                        options={[
+                          { value: '', label: 'Select new owner…' },
+                          ...members
+                            .filter(m => !m.isOwner)
+                            .map(m => ({ value: String(m.id), label: `${m.name} (${m.email})` })),
+                        ]}
+                      />
                       <button
                         onClick={handleTransferOwnership}
                         disabled={!transferOwnerUserId}
@@ -2625,8 +2623,8 @@ const Organizations: React.FC = () => {
                       Permanently delete this organization, along with all its groups, codes, and member seat allocations.
                     </p>
                     <button
-                      onClick={() => {
-                        if (confirm(`Permanently delete "${orgDetail?.name}"? All members will immediately lose access to this organization's plan.`)) {
+                      onClick={async () => {
+                        if (await confirmDialog(`Permanently delete "${orgDetail?.name}"? All members will immediately lose access to this organization's plan.`)) {
                           handleDeleteOrg();
                         }
                       }}
@@ -2645,7 +2643,7 @@ const Organizations: React.FC = () => {
       {/* Edit Column Style Popup for Group & Sub-group */}
       {groupModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-card border border-border rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4">
+          <div className="bg-card border border-border rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 shadow-2xl space-y-4 animate-in fade-in-0 zoom-in-95 duration-200">
             <div className="flex items-center justify-between">
               <span className="text-base font-bold text-foreground">
                 {groupModalMode === 'create-group'
@@ -2778,11 +2776,9 @@ const Organizations: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[11px] font-semibold text-muted-foreground block mb-1">Code Expiry (optional)</label>
-                    <input
-                      type="datetime-local"
+                    <CustomDateTimePicker
                       value={groupEditCodeExpiresAt}
-                      onChange={e => setGroupEditCodeExpiresAt(e.target.value)}
-                      className="w-full bg-muted/30 border border-border rounded-xl px-2.5 py-2 text-xs text-foreground outline-none"
+                      onChange={setGroupEditCodeExpiresAt}
                     />
                   </div>
                   <div>

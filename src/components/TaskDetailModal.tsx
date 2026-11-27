@@ -14,6 +14,19 @@ import AutoGrowTextarea from '@/components/shared/AutoGrowTextarea';
 import ExpandableRowText from '@/components/shared/ExpandableRowText';
 import { useDelayedUploading } from '@/hooks/useDelayedUploading';
 import { uploadTaskMediaBatch } from '@/lib/attachmentUpload';
+import { CustomDatePicker, CustomTimePicker } from '@/components/shared/CustomPickers';
+import { CustomColorPicker } from '@/components/shared/CustomColorPicker';
+import { ConfirmModal } from '@/components/shared/AppModal';
+import { toast } from '@/hooks/use-toast';
+
+const reportTagError = (action: string, error: unknown) => {
+  console.error(`Failed to ${action}:`, error);
+  toast({
+    title: `Couldn't ${action}`,
+    description: error instanceof Error && error.message ? error.message : 'Please try again.',
+    variant: 'destructive',
+  });
+};
 
 const SHARED_TAG_PREFIX = 'shared-tag-';
 
@@ -36,6 +49,8 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [showLabelPicker, setShowLabelPicker] = useState(false);
+  const [colorDraft, setColorDraft] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{ kind: 'checklist'; id: string } | { kind: 'task' } | null>(null);
   const [newChecklistTitle, setNewChecklistTitle] = useState('');
   const [addingChecklist, setAddingChecklist] = useState(false);
   const [newItemTexts, setNewItemTexts] = useState<Record<string, string>>({});
@@ -73,8 +88,9 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
       if (!Number.isNaN(sharedTagId)) {
         try {
           await deleteTag(sharedTagId);
+          setSharedTags(prev => prev.filter(tag => tag.id !== sharedTagId));
         } catch (error) {
-          console.error('Failed to delete shared tag:', error);
+          reportTagError('delete tag', error);
           return;
         }
       }
@@ -98,7 +114,7 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
           const updated = await updateTag(sharedTagId, { name });
           setSharedTags(prev => prev.map(tag => tag.id === sharedTagId ? { ...tag, name: updated.name } : tag));
         } catch (error) {
-          console.error('Failed to rename shared tag:', error);
+          reportTagError('rename tag', error);
           return;
         }
       }
@@ -119,7 +135,7 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
           const updated = await updateTag(sharedTagId, { color });
           setSharedTags(prev => prev.map(tag => tag.id === sharedTagId ? { ...tag, color: updated.color } : tag));
         } catch (error) {
-          console.error('Failed to update tag color:', error);
+          reportTagError('update tag colour', error);
           return;
         }
       }
@@ -189,9 +205,19 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
   };
 
   const handleDeleteChecklist = (checklistId: string) => {
-    if (window.confirm('Are you sure you want to delete this checklist?')) {
-      const updatedChecklists = task.checklists.filter(cl => cl.id !== checklistId);
-      updateTask(task.id, { checklists: updatedChecklists });
+    setPendingConfirm({ kind: 'checklist', id: checklistId });
+  };
+
+  const handleConfirmPending = () => {
+    const pending = pendingConfirm;
+    setPendingConfirm(null);
+    if (!pending) return;
+    if (pending.kind === 'checklist') {
+      const current = taskRef.current;
+      updateTask(current.id, { checklists: current.checklists.filter(cl => cl.id !== pending.id) });
+    } else {
+      deleteTask(task.id);
+      onClose();
     }
   };
 
@@ -220,10 +246,7 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
   }, [task, updateTask]);
 
   const handleDelete = () => {
-    if (window.confirm('Are you sure you want to delete this task? This action cannot be undone.')) {
-      deleteTask(task.id);
-      onClose();
-    }
+    setPendingConfirm({ kind: 'task' });
   };
 
   const taskRef = useRef(task);
@@ -268,6 +291,7 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
 
   
   return (
+    <>
     <div className="fixed inset-0 z-50 flex items-end sm:items-start justify-center sm:pt-16 sm:px-4" onClick={onClose}>
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
       <div className="relative bg-card border border-border rounded-t-2xl sm:rounded-xl shadow-2xl w-full max-w-2xl max-h-[92dvh] sm:max-h-[80vh] overflow-y-auto animate-fade-in" onClick={e => e.stopPropagation()}>
@@ -331,10 +355,18 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
                   if (label) toggleLabel(label);
                 }}
                 onCreate={async (name, color) => {
-                  const tag = await createTag({ name, color });
-                  setSharedTags(prev => prev.some(t => t.id === tag.id) ? prev : [...prev, tag]);
-                  const label = sharedTagToLabel(tag);
-                  updateTask(task.id, { labels: [...task.labels, label] });
+                  try {
+                    const tag = await createTag({ name, color });
+                    setSharedTags(prev => prev.some(t => t.id === tag.id) ? prev : [...prev, tag]);
+                    const label = sharedTagToLabel(tag);
+                    // Read the latest task after the await so concurrent label edits aren't overwritten.
+                    const latest = taskRef.current;
+                    if (latest.labels.some(l => l.id === label.id)) return;
+                    updateTask(latest.id, { labels: [...latest.labels, label] });
+                  } catch (error) {
+                    reportTagError('create tag', error);
+                    throw error; // TagsModal drops its optimistic chip + shows the inline error
+                  }
                 }}
                 onDelete={deleteTagEverywhere}
                 onRename={renameTagEverywhere}
@@ -380,26 +412,18 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
                 <Calendar className="w-3.5 h-3.5" /> Start
               </h4>
               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <div className="relative flex-1">
-                  <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                  <input
-                    type="date"
-                    value={task.startDate || ''}
-                    onChange={e => canEdit && updateTask(task.id, { startDate: e.target.value || undefined })}
-                    disabled={!canEdit}
-                    className="w-full bg-muted/40 border border-border rounded-lg pl-8 pr-3 py-2.5 min-h-[44px] text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/40 transition-all disabled:opacity-60 disabled:cursor-not-allowed [color-scheme:var(--color-scheme)]"
-                  />
-                </div>
-                <div className="relative w-full sm:w-[130px]">
-                  <Clock3 className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                  <input
-                    type="time"
-                    value={task.startTime || ''}
-                    onChange={e => canEdit && updateTask(task.id, { startTime: e.target.value || undefined })}
-                    disabled={!canEdit}
-                    className="w-full bg-muted/40 border border-border rounded-lg pl-8 pr-3 py-2.5 min-h-[44px] text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/40 transition-all disabled:opacity-60 disabled:cursor-not-allowed [color-scheme:var(--color-scheme)]"
-                  />
-                </div>
+                <CustomDatePicker
+                  value={task.startDate || ''}
+                  onChange={v => canEdit && updateTask(task.id, { startDate: v || undefined })}
+                  disabled={!canEdit}
+                  className="flex-1 min-h-[44px]"
+                />
+                <CustomTimePicker
+                  value={task.startTime || ''}
+                  onChange={v => canEdit && updateTask(task.id, { startTime: v || undefined })}
+                  disabled={!canEdit}
+                  className="w-full sm:w-[136px] min-h-[44px]"
+                />
               </div>
             </div>
           </div>
@@ -412,26 +436,18 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
                 <Calendar className="w-3.5 h-3.5" /> End
               </h4>
               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <div className="relative flex-1">
-                  <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                  <input
-                    type="date"
-                    value={task.dueDate || ''}
-                    onChange={e => canEdit && updateTask(task.id, { dueDate: e.target.value || undefined })}
-                    disabled={!canEdit}
-                    className="w-full bg-muted/40 border border-border rounded-lg pl-8 pr-3 py-2.5 min-h-[44px] text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/40 transition-all disabled:opacity-60 disabled:cursor-not-allowed [color-scheme:var(--color-scheme)]"
-                  />
-                </div>
-                <div className="relative w-full sm:w-[130px]">
-                  <Clock3 className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                  <input
-                    type="time"
-                    value={task.dueTime || ''}
-                    onChange={e => canEdit && updateTask(task.id, { dueTime: e.target.value || undefined })}
-                    disabled={!canEdit}
-                    className="w-full bg-muted/40 border border-border rounded-lg pl-8 pr-3 py-2.5 min-h-[44px] text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/40 transition-all disabled:opacity-60 disabled:cursor-not-allowed [color-scheme:var(--color-scheme)]"
-                  />
-                </div>
+                <CustomDatePicker
+                  value={task.dueDate || ''}
+                  onChange={v => canEdit && updateTask(task.id, { dueDate: v || undefined })}
+                  disabled={!canEdit}
+                  className="flex-1 min-h-[44px]"
+                />
+                <CustomTimePicker
+                  value={task.dueTime || ''}
+                  onChange={v => canEdit && updateTask(task.id, { dueTime: v || undefined })}
+                  disabled={!canEdit}
+                  className="w-full sm:w-[136px] min-h-[44px]"
+                />
               </div>
             </div>
           </div>
@@ -457,11 +473,16 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
                 Color & Icon
               </h4>
               <div className="flex gap-2">
-                <input
-                  type="color"
-                  value={task.color || '#000000'}
-                  onChange={e => updateTask(task.id, { color: e.target.value })}
-                  className="w-10 h-10 rounded-md bg-muted border border-border p-1 cursor-pointer"
+                <CustomColorPicker
+                  variant="swatch"
+                  label="Task colour"
+                  className="w-10 h-10"
+                  value={colorDraft ?? task.color ?? ''}
+                  onChange={setColorDraft}
+                  onChangeComplete={hex => {
+                    setColorDraft(null);
+                    updateTask(task.id, { color: hex });
+                  }}
                 />
                 <input
                   type="text"
@@ -707,6 +728,15 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, onClose, canEdi
         </div>
       </div>
     </div>
+    <ConfirmModal
+      open={!!pendingConfirm}
+      title={pendingConfirm?.kind === 'checklist' ? 'Delete checklist?' : 'Delete task?'}
+      description={pendingConfirm?.kind === 'checklist' ? 'This checklist and its items will be removed.' : 'This action cannot be undone.'}
+      confirmLabel="Delete"
+      onCancel={() => setPendingConfirm(null)}
+      onConfirm={handleConfirmPending}
+    />
+    </>
   );
 };
 

@@ -1,4 +1,7 @@
 import { tt } from '@/i18n/translations';
+import { confirmDialog } from '@/components/shared/confirmDialog';
+import { toast as appToast } from '@/hooks/use-toast';
+import NoteFinishButton from '@/components/mascot/NoteFinishButton';
 import { useLanguage } from '@/context/LanguageContext';
 import { dateLocale } from '@/i18n/format';
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
@@ -18,8 +21,10 @@ import { convertDraftImagesBatch } from '@/lib/attachmentUpload';
 import { readTaskSections, writeTaskSections, readExpandedLists, readDraftSections, writeDraftSections } from '@/lib/taskSectionState';
 import TaskSideViewPanel from '@/components/shared/TaskSideViewPanel';
 import { AssignedBadge } from '@/components/shared/AssignedBadge';
-import { PlannerTableView, PlannerViewToggle, type PlannerViewMode } from '@/components/shared/PlannerTableView';
-import { startPlannerItemDrag, endPlannerItemDrag } from '@/lib/plannerDrag';
+import { PlannerTableView, PlannerViewToggle, PlannerQuickFilterBar, matchesPlannerQuickFilter, type PlannerViewMode, type TableQuickFilter } from '@/components/shared/PlannerTableView';
+import { CustomDatePicker, CustomTimePicker } from '@/components/shared/CustomPickers';
+import { QuickEditPriorityBadge, QuickEditSelect } from '@/components/shared/QuickEditControls';
+import { startPlannerItemDrag, endPlannerItemDrag, beginPointerPlannerDrag, finishPointerPlannerDrag } from '@/lib/plannerDrag';
 import { DEFAULT_TEMPLATE_TAGS } from '../../shared/defaultTemplates';
 import {
   ArrowDown,
@@ -34,6 +39,8 @@ import {
   Clock3,
   Compass,
   Edit3,
+  Eye,
+  EyeOff,
   Globe,
   GripVertical,
   Image as ImageIcon,
@@ -517,58 +524,8 @@ const PRIORITY_COLORS: Record<string, { bg: string; label: string }> = {
   none: { bg: '#9ca3af', label: 'None' },
 };
 
-export const PriorityBadge: React.FC<{
-  task: Task;
-  onUpdate: (priority: Priority) => void;
-  isOpen: boolean;
-  onToggle: () => void;
-}> = ({ task, onUpdate, isOpen, onToggle }) => {
-  const ref = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const handler = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onToggle(); };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [isOpen, onToggle]);
-  const pc = PRIORITY_COLORS[task.priority];
-  return (
-    <div className="relative flex-shrink-0 flex items-center" ref={ref}>
-      {task.priority !== 'none' ? (
-        <button
-          onClick={e => { e.stopPropagation(); onToggle(); }}
-          style={{ backgroundColor: pc?.bg }}
-          className="text-[11px] px-2 py-0.5 rounded-full font-medium flex-shrink-0 text-white inline-flex items-center"
-        >
-          {pc?.label}
-        </button>
-      ) : isOpen ? (
-        <button
-          onClick={e => { e.stopPropagation(); onToggle(); }}
-          className="text-[11px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 border border-border text-muted-foreground"
-        >
-          Priority
-        </button>
-      ) : null}
-      {isOpen && (
-        <div className="absolute top-full left-0 mt-1 z-50 w-36 bg-card border border-border rounded-xl shadow-xl p-1.5 space-y-0.5">
-          {(['urgent', 'high', 'medium', 'low', 'none'] as const).map(p => {
-            const c = PRIORITY_COLORS[p];
-            return (
-              <button
-                key={p}
-                onClick={e => { e.stopPropagation(); onUpdate(p); }}
-                className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-xs rounded-lg transition-all ${task.priority === p ? 'bg-primary/10 font-bold' : 'hover:bg-muted'}`}
-              >
-                <span className="inline-block w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: c.bg }} />
-                {c.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-};
+// Shared quick-edit priority pill + menu: identical on every row/card/table.
+export const PriorityBadge = QuickEditPriorityBadge;
 
 const PremiumGate: React.FC<{
   title: string;
@@ -680,7 +637,7 @@ const Tasks: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'urgent' | 'high' | 'medium' | 'low'>('all');
-  const [groupFilterId, setGroupFilterId] = useState<string | null>(null);
+  const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
   const [sortByDueDate, setSortByDueDate] = useState(false);
   const [sortDueDateDesc, setSortDueDateDesc] = useState(false);
   const [viewMode, setViewMode] = useState<PlannerViewMode>(() => {
@@ -812,6 +769,33 @@ const Tasks: React.FC = () => {
     try { const v = localStorage.getItem('notes-collapsed-columns'); return v ? JSON.parse(v) : []; } catch { return []; }
   });
 
+  // Projects the user hid from this page (per user, persisted). Hidden
+  // projects stay out of both List and Table views until shown again from the
+  // Project Filter menu. Selecting a hidden project in the filter still shows it.
+  const hiddenProjectsKey = `notes-hidden-projects-${user?.id ?? 'anon'}`;
+  const readHiddenProjects = (key: string): number[] => {
+    try {
+      const v = localStorage.getItem(key);
+      const parsed = v ? JSON.parse(v) : [];
+      return Array.isArray(parsed) ? parsed.map(Number).filter(n => !Number.isNaN(n)) : [];
+    } catch { return []; }
+  };
+  const [hiddenProjects, setHiddenProjects] = useState<number[]>(() => readHiddenProjects(hiddenProjectsKey));
+  useEffect(() => { setHiddenProjects(readHiddenProjects(hiddenProjectsKey)); }, [hiddenProjectsKey]);
+  const setProjectHidden = useCallback((projectId: number, hidden: boolean) => {
+    setHiddenProjects(prev => {
+      const next = hidden
+        ? (prev.includes(projectId) ? prev : [...prev, projectId])
+        : prev.filter(id => id !== projectId);
+      try { localStorage.setItem(hiddenProjectsKey, JSON.stringify(next)); } catch { /* quota */ }
+      return next;
+    });
+  }, [hiddenProjectsKey]);
+  const showAllHiddenProjects = useCallback(() => {
+    setHiddenProjects([]);
+    try { localStorage.setItem(hiddenProjectsKey, '[]'); } catch { /* quota */ }
+  }, [hiddenProjectsKey]);
+
   useEffect(() => { localStorage.setItem('notes-mynotes-collapsed', String(myTasksCollapsed)); }, [myTasksCollapsed]);
   useEffect(() => { localStorage.setItem('notes-collapsed-projects', JSON.stringify(collapsedProjects)); }, [collapsedProjects]);
   useEffect(() => { localStorage.setItem('notes-collapsed-columns', JSON.stringify(collapsedColumns)); }, [collapsedColumns]);
@@ -822,7 +806,6 @@ const Tasks: React.FC = () => {
     try { const v = localStorage.getItem('notes-collapsed-completed'); return v ? JSON.parse(v) : {}; } catch { return {}; }
   });
   useEffect(() => { try { localStorage.setItem('notes-collapsed-completed', JSON.stringify(collapsedCompletedSections)); } catch {} }, [collapsedCompletedSections]);
-  const [groupDropdownOpen, setGroupDropdownOpen] = useState(false);
   const [isDeleteMode, setIsDeleteMode] = useState(false);
   const [isTaskDragging, setIsTaskDragging] = useState(false);
   const [preDragExpanded, setPreDragExpanded] = useState<string[] | null>(null);
@@ -958,12 +941,12 @@ const Tasks: React.FC = () => {
   }, [board.tasks, priorityFilter, projectFilterId, search, tagFilterIds]);
 
   const filtered = useMemo(() => {
-    const byGroup = filteredTasksByBase.filter(task =>
-      !groupFilterId ? true : task.columnId === groupFilterId
+    const byQuickFilter = filteredTasksByBase.filter(task =>
+      matchesPlannerQuickFilter(task, quickFilter, isTaskCompleted(task))
     );
 
-    const active = byGroup.filter(task => !isTaskCompleted(task));
-    const completed = byGroup.filter(task => isTaskCompleted(task));
+    const active = byQuickFilter.filter(task => !isTaskCompleted(task));
+    const completed = byQuickFilter.filter(task => isTaskCompleted(task));
 
     const sortByDue = (a: Task, b: Task) => {
       const aDate = a.dueDate ? new Date(`${a.dueDate}T${a.dueTime || '23:59'}`) : null;
@@ -1004,7 +987,7 @@ const Tasks: React.FC = () => {
     });
 
     return { active: activeSorted, completed: completedSorted };
-  }, [filteredTasksByBase, groupFilterId, sortByDueDate, sortDueDateDesc, orderedActiveIds]);
+  }, [filteredTasksByBase, quickFilter, sortByDueDate, sortDueDateDesc, orderedActiveIds]);
 
   const myTasksGroup = useMemo(() =>
     filtered.active.filter(t => !t.projectId),
@@ -1019,7 +1002,7 @@ const Tasks: React.FC = () => {
   );
 
   const projectTaskGroups = useMemo(() => {
-    return effectiveProjects.map(project => {
+    return effectiveProjects.filter(project => !hiddenProjects.includes(project.id) || projectFilterId === project.id).map(project => {
       const tasks = filtered.active.filter(t => t.projectId === project.id);
       // Project columns live in the tasks board — include them so notes
       // assigned to any project column group under that column the same
@@ -1039,7 +1022,7 @@ const Tasks: React.FC = () => {
       if (tasks.length === 0 && columnGroups.length === 0 && uncategorizedCompleted.length === 0 && projectFilterId !== project.id) return null;
       return { project, tasks, columnGroups, uncategorized, uncategorizedCompleted };
     }).filter(Boolean) as Array<{ project: ProjectMeta; tasks: Task[]; columnGroups: Array<{ column: any; tasks: Task[]; completed: Task[] }>; uncategorized: Task[]; uncategorizedCompleted: Task[] }>;
-  }, [filtered.active, filtered.completed, effectiveProjects, modalColumns, projectFilterId]);
+  }, [filtered.active, filtered.completed, effectiveProjects, modalColumns, projectFilterId, hiddenProjects]);
 
   React.useEffect(() => {
     if (openTaskId) {
@@ -1350,8 +1333,21 @@ const Tasks: React.FC = () => {
     }
     setIsTaskDragging(true);
   };
-  const handleDragStart = () => {
+  const handleDragStart = (start?: any) => {
     collapseForDrag();
+    if (start?.draggableId) {
+      const n = board.tasks.find(x => x.id === start.draggableId);
+      if (n) {
+        beginPointerPlannerDrag({
+          type: 'note',
+          id: n.id,
+          title: n.title || 'Untitled note',
+          column: modalColumns.find(c => c.id === n.columnId)?.title,
+          projectId: n.projectId ?? null,
+          projectName: n.projectName,
+        });
+      }
+    }
   };
   const handleBeforeCapture = () => {
     flushSync(() => collapseForDrag());
@@ -1380,6 +1376,7 @@ const Tasks: React.FC = () => {
     }
     preDragExpandedRef.current = null;
     setPreDragExpanded(null);
+    if (finishPointerPlannerDrag()) return;
     if (!result.destination || sortByDueDate) return;
 
     const srcId = result.source.droppableId;
@@ -1921,6 +1918,24 @@ const Tasks: React.FC = () => {
     return sharedTagToLabel(tag);
   };
 
+  // Always read the latest board when applying a label after an await, so labels added
+  // (or removed) while the tag request was in flight are not overwritten by a stale copy.
+  const latestBoardRef = useRef(board);
+  latestBoardRef.current = board;
+  const appendLabelToTask = (taskId: string, label: Label) => {
+    const latest = latestBoardRef.current.tasks.find(item => item.id === taskId);
+    if (!latest || latest.labels.some(item => item.id === label.id)) return;
+    updateTask(taskId, { labels: [...latest.labels, label] });
+  };
+  const reportTagError = (action: string, error: unknown) => {
+    console.error(`Failed to ${action}:`, error);
+    appToast({
+      title: `Couldn't ${action}`,
+      description: error instanceof Error && error.message ? error.message : 'Please try again.',
+      variant: 'destructive',
+    });
+  };
+
   const createTaskTag = async (taskId: string) => {
     const task = board.tasks.find(item => item.id === taskId);
     if (!task) return;
@@ -1930,12 +1945,12 @@ const Tasks: React.FC = () => {
 
     try {
       const newLabel = await createSharedTaskLabel(name, newTagColor);
-      updateTask(taskId, { labels: [...task.labels, newLabel] });
+      appendLabelToTask(taskId, newLabel);
       setNewTagName('');
       setNewTagColor(randomTagColor());
       setTagPickerOpen(false);
     } catch (error) {
-      console.error('Failed to create task tag:', error);
+      reportTagError('create tag', error);
     }
   };
 
@@ -1947,7 +1962,7 @@ const Tasks: React.FC = () => {
           await deleteTag(sharedTagId);
           setSharedTags(prev => prev.filter(t => t.id !== sharedTagId));
         } catch (error) {
-          console.error('Failed to delete shared tag:', error);
+          reportTagError('delete tag', error);
           return;
         }
       }
@@ -1972,7 +1987,7 @@ const Tasks: React.FC = () => {
           const updated = await updateTag(sharedTagId, { name });
           setSharedTags(prev => prev.map(tag => tag.id === sharedTagId ? { ...tag, name: updated.name } : tag));
         } catch (error) {
-          console.error('Failed to rename shared tag:', error);
+          reportTagError('rename tag', error);
           return;
         }
       }
@@ -1993,7 +2008,7 @@ const Tasks: React.FC = () => {
           const updated = await updateTag(sharedTagId, { color });
           setSharedTags(prev => prev.map(tag => tag.id === sharedTagId ? { ...tag, color: updated.color } : tag));
         } catch (error) {
-          console.error('Failed to update tag color:', error);
+          reportTagError('update tag colour', error);
           return;
         }
       }
@@ -2130,23 +2145,14 @@ const Tasks: React.FC = () => {
           )}
         </div>
         {quickEditTaskId === task.id && quickEditField === 'project' && (
-          <div onClick={e => e.stopPropagation()} className="border-t border-border px-4 py-3 bg-muted/20 rounded-b-xl">
-            <div className="flex flex-wrap items-center gap-2">
-              {quickEditField === 'project' && (
-                <Select value={quickEditProjectId === '' ? 'my-notes' : String(quickEditProjectId)} onValueChange={val => setQuickEditProjectId(val === 'my-notes' ? '' : Number(val))}>
-                  <SelectTrigger className="w-40 rounded-lg border border-border bg-background px-3 py-2 text-sm h-9">
-                    <SelectValue placeholder="My Notes" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="my-notes">My Notes</SelectItem>
-                    {projects.map(project => (<SelectItem key={project.id} value={String(project.id)}>{project.name}</SelectItem>))}
-                  </SelectContent>
-                </Select>
-              )}
-              <button onClick={() => applyQuickEdit(task)} className="ml-auto rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Save</button>
-              <button onClick={closeQuickEdit} className="rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">Cancel</button>
-            </div>
-          </div>
+          <QuickEditSelect
+            label="Project"
+            value={quickEditProjectId === '' ? 'my-notes' : String(quickEditProjectId)}
+            options={[{ value: 'my-notes', label: 'My Notes' }, ...projects.map(project => ({ value: String(project.id), label: project.name, dotColor: project.color }))]}
+            onChange={val => setQuickEditProjectId(val === 'my-notes' ? '' : Number(val))}
+            onSave={() => applyQuickEdit(task)}
+            onCancel={closeQuickEdit}
+          />
         )}
         {isExpanded && !isDeleteMode && !isTaskDragging && (
           <div onClick={e => e.stopPropagation()} className="border-t border-border px-4 py-3 bg-muted/10 rounded-b-xl">
@@ -2163,9 +2169,10 @@ const Tasks: React.FC = () => {
               onCreateTag={async (name, color) => {
                 try {
                   const newLabel = await createSharedTaskLabel(name, color);
-                  updateTask(task.id, { labels: [...task.labels, newLabel] });
+                  appendLabelToTask(task.id, newLabel);
                 } catch (error) {
-                  console.error('Failed to create note tag:', error);
+                  reportTagError('create tag', error);
+                  throw error; // TagsModal drops its optimistic chip + shows the inline error
                 }
               }}
               onDeleteTag={tagId => deleteTagEverywhere(tagId)}
@@ -2264,9 +2271,9 @@ const Tasks: React.FC = () => {
     if (tasks.length === 0) {
       return (
         <Droppable droppableId={'completed-' + sectionKey} renderClone={renderTaskClone}>
-          {(dropProvided) => (
-            <div ref={dropProvided.innerRef} {...dropProvided.droppableProps} className="mt-1.5 rounded-xl border-2 border-dashed border-label-green/30 bg-label-green/5 px-3 py-1.5 text-center text-[11px] font-semibold text-label-green/70">
-              Drop here to complete
+          {(dropProvided, dropSnapshot) => (
+            <div ref={dropProvided.innerRef} {...dropProvided.droppableProps} className={`mt-1.5 min-h-[40px] rounded-xl border-2 border-dashed px-3 py-2 text-center text-[11px] font-semibold transition-colors ${dropSnapshot.isDraggingOver ? 'border-label-green bg-label-green/15 text-label-green' : 'border-label-green/30 bg-label-green/5 text-label-green/70'}`}>
+              Drop here as completed
               {dropProvided.placeholder}
             </div>
           )}
@@ -2419,7 +2426,7 @@ const Tasks: React.FC = () => {
                           </button>
                           <button
                             onClick={async () => {
-                              if (!window.confirm(`Delete template "${tmpl.name}"?`)) return;
+                              if (!(await confirmDialog(`Delete template "${tmpl.name}"?`))) return;
                               try {
                                 await deleteTemplateApi(tmpl.id);
                                 setMainTemplates(await fetchTemplates());
@@ -2482,6 +2489,8 @@ const Tasks: React.FC = () => {
             />
           </div>
 
+          <PlannerQuickFilterBar value={quickFilter} onChange={setQuickFilter} />
+
           <div className="flex flex-wrap gap-2 min-w-0">
             {tagFilterIds.length > 0 && (
               <button
@@ -2512,7 +2521,8 @@ const Tasks: React.FC = () => {
                 try {
                   await createSharedTaskLabel(name, color);
                 } catch (error) {
-                  console.error('Failed to create task tag:', error);
+                  reportTagError('create tag', error);
+                  throw error; // let TagsModal drop its optimistic chip + show the inline error
                 }
               }}
               onDelete={tagId => deleteTagEverywhere(tagId)}
@@ -2550,19 +2560,45 @@ const Tasks: React.FC = () => {
                   All projects
                 </button>
                 <div className="space-y-1 max-h-52 overflow-y-auto">
-                  {projects.map(project => (
-                    <button
+                  {projects.map(project => {
+                    const isHidden = hiddenProjects.includes(project.id);
+                    return (
+                    <div
                       key={project.id}
-                      onClick={() => { setProjectFilterId(project.id); setProjectDropdownOpen(false); }}
-                      className={`w-full text-left px-3 py-2 text-xs rounded-lg hover:bg-muted flex items-center gap-2 ${
+                      className={`flex items-center gap-1 rounded-lg hover:bg-muted transition-colors ${
                         projectFilterId === project.id ? 'bg-primary/10 text-primary' : ''
                       }`}
                     >
-                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: project.color }} />
-                      <span className="flex-1 truncate">{project.name}</span>
-                    </button>
-                  ))}
+                      <button
+                        onClick={() => { setProjectFilterId(project.id); setProjectDropdownOpen(false); }}
+                        className={`flex-1 min-w-0 text-left px-3 py-2 text-xs flex items-center gap-2 ${isHidden ? 'text-muted-foreground' : ''}`}
+                      >
+                        <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${isHidden ? 'opacity-40' : ''}`} style={{ backgroundColor: project.color }} />
+                        <span className={`flex-1 truncate ${isHidden ? 'line-through' : ''}`}>{project.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProjectHidden(project.id, !isHidden)}
+                        title={isHidden ? 'Show project on this page' : 'Hide project from this page'}
+                        aria-label={isHidden ? `Show ${project.name}` : `Hide ${project.name}`}
+                        className="flex-shrink-0 mr-1 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-background/60 transition-colors"
+                      >
+                        {isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    );
+                  })}
                 </div>
+                {hiddenProjects.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={showAllHiddenProjects}
+                    className="mt-1 w-full flex items-center gap-2 px-3 py-2 text-xs rounded-lg border-t border-border text-primary font-semibold hover:bg-primary/10 transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Show all hidden ({hiddenProjects.length})
+                  </button>
+                )}
               </div>
               </>
             )}
@@ -2615,6 +2651,7 @@ const Tasks: React.FC = () => {
               projectGroups={projectTaskGroups}
               collapsedProjects={collapsedProjects}
               onToggleProjectCollapse={(projectId) => setCollapsedProjects(prev => prev.includes(projectId) ? prev.filter(id => id !== projectId) : [...prev, projectId])}
+              onHideProject={(projectId) => setProjectHidden(projectId, true)}
               collapsedColumns={collapsedColumns}
               onToggleColumnCollapse={(columnId) => setCollapsedColumns(prev => prev.includes(columnId) ? prev.filter(id => id !== columnId) : [...prev, columnId])}
               isTaskDragging={isTaskDragging}
@@ -2628,22 +2665,32 @@ const Tasks: React.FC = () => {
               onUpdateItem={updateTask}
               onToggleTag={(itemId, label) => toggleTaskTag(itemId, label)}
               onCreateTag={async (name, color) => {
-                await createSharedTaskLabel(name, color);
+                try {
+                  return await createSharedTaskLabel(name, color);
+                } catch (error) {
+                  reportTagError('create tag', error);
+                  throw error; // TagsModal drops its optimistic chip + shows the inline error
+                }
               }}
               onDeleteTag={deleteTagEverywhere}
               onRenameTag={renameTagEverywhere}
               onColorChangeTag={changeTagColorEverywhere}
               isCompletedFn={isTaskCompleted}
+              quickFilter={quickFilter}
+              onQuickFilterChange={setQuickFilter}
+              hideQuickFilterBar
             />
           ) : (
             <>
-          {/* MY NOTES section — always mounted (even when empty) so dropping
-              into an empty My Notes works reliably without mid-drag mounting. */}
-          {(
-            <div className="mb-3">
+          {/* MY NOTES section — always mounted so active & completed drops work cleanly */}
+          {(() => {
+            const hideIdleActiveGap =
+              !isTaskDragging && (myTasksCollapsed || (myTasksGroup.length === 0 && myNotesCompleted.length > 0));
+            return (
+            <div className={myTasksCollapsed && !isTaskDragging ? 'mb-1' : 'mb-3'}>
               <button
                 onClick={() => setMyTasksCollapsed(prev => !prev)}
-                className="flex items-center gap-2 w-full px-2 py-2 text-left hover:bg-muted/30 rounded-lg transition-all mb-1"
+                className={`flex items-center gap-2 w-full px-2 py-2 text-left hover:bg-muted/30 rounded-lg transition-all ${myTasksCollapsed && !isTaskDragging ? 'mb-0' : 'mb-1'}`}
               >
                 {myTasksCollapsed
                   ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
@@ -2653,7 +2700,15 @@ const Tasks: React.FC = () => {
               </button>
               <Droppable droppableId="my-notes" renderClone={renderTaskClone}>
                 {(dropProvided, snapshot) => (
-                  <div ref={dropProvided.innerRef} {...dropProvided.droppableProps} className="space-y-1.5 min-h-[48px]">
+                  <div
+                    ref={dropProvided.innerRef}
+                    {...dropProvided.droppableProps}
+                    className={
+                      hideIdleActiveGap
+                        ? 'h-0 min-h-0 overflow-hidden'
+                        : `space-y-1.5 min-h-[48px] rounded-lg transition-colors ${snapshot.isDraggingOver ? 'bg-primary/5 ring-1 ring-primary/25' : ''}`
+                    }
+                  >
                     {!myTasksCollapsed && myTasksGroup.map((task, index) => (
                       <Draggable key={task.id} draggableId={task.id} index={index} isDragDisabled={sortByDueDate}>
                         {(taskProvided, taskSnapshot) => (
@@ -2663,7 +2718,7 @@ const Tasks: React.FC = () => {
                         )}
                       </Draggable>
                     ))}
-                    {myTasksGroup.length === 0 && !isTaskDragging && !myTasksCollapsed && (
+                    {myTasksGroup.length === 0 && myNotesCompleted.length === 0 && !isTaskDragging && !myTasksCollapsed && (
                       <div className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-[11px] text-muted-foreground/60">
                         No notes — drag here to move into My Notes
                       </div>
@@ -2677,9 +2732,10 @@ const Tasks: React.FC = () => {
                   </div>
                 )}
               </Droppable>
-              {!myTasksCollapsed && renderCompletedSection('my-notes', myNotesCompleted)}
+              {(!myTasksCollapsed || isTaskDragging) && renderCompletedSection('my-notes', myNotesCompleted)}
             </div>
-          )}
+            );
+          })()}
 
           {myTasksGroup.length > 0 && projectTaskGroups.length > 0 && <div className="w-full h-0.5 bg-border/40 my-4" />}
 
@@ -2687,27 +2743,59 @@ const Tasks: React.FC = () => {
           {projectTaskGroups.map(({ project, tasks, columnGroups, uncategorized, uncategorizedCompleted }, idx) => {
             const isProjectCollapsed = collapsedProjects.includes(project.id);
             return (
-              <div key={project.id} className="mb-3">
-                {idx > 0 && <div className="w-full h-0.5 bg-border/40 my-4" />}
+              <div key={project.id} className={isProjectCollapsed && !isTaskDragging ? 'mb-1' : 'mb-3'}>
+                {idx > 0 && <div className="w-full h-0.5 bg-border/40 my-3" />}
+                <div className={`group/project flex items-center gap-1 w-full ${isProjectCollapsed && !isTaskDragging ? 'mb-0' : 'mb-1'}`}>
                 <button
                   onClick={() => setCollapsedProjects(prev =>
                     prev.includes(project.id) ? prev.filter(id => id !== project.id) : [...prev, project.id]
                   )}
-                  className="flex items-center gap-2 w-full px-2 py-2 text-left hover:bg-muted/30 rounded-lg transition-all mb-1"
+                  className="flex items-center gap-2 flex-1 min-w-0 px-2 py-2 text-left hover:bg-muted/30 rounded-lg transition-all"
                 >
                   {isProjectCollapsed
-                    ? <ChevronDown className="w-3.5 h-3.5" style={{ color: project.color }} />
-                    : <ChevronUp className="w-3.5 h-3.5" style={{ color: project.color }} />}
+                    ? <ChevronDown className="w-3.5 h-3.5 flex-shrink-0" style={{ color: project.color }} />
+                    : <ChevronUp className="w-3.5 h-3.5 flex-shrink-0" style={{ color: project.color }} />}
                   <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: project.color }} />
-                  <span className="text-xs font-bold tracking-wider text-foreground">{project.name}</span>
-                  <span className="text-[10px] text-muted-foreground/50 ml-1">({tasks.length})</span>
+                  <span className="text-xs font-bold tracking-wider text-foreground truncate min-w-0">{project.name}</span>
+                  <span className="text-[10px] text-muted-foreground/50 ml-1 flex-shrink-0">({tasks.length})</span>
                 </button>
-                <div className="pl-4 space-y-2">
-                    {columnGroups.map(({ column, tasks: colTasks, completed: colCompleted }, colIdx) => {
+                <button
+                  type="button"
+                  onClick={() => setProjectHidden(project.id, true)}
+                  title="Hide project from this page"
+                  aria-label={`Hide ${project.name}`}
+                  className="flex-shrink-0 p-1.5 rounded-lg text-muted-foreground/60 hover:text-foreground hover:bg-muted/50 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 transition-all"
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
+                </button>
+                </div>
+                {(!isProjectCollapsed || isTaskDragging) && (
+                <div className="pl-4 space-y-1.5">
+                  {isProjectCollapsed ? (
+                    <div className="space-y-1.5">
+                      <Droppable droppableId={"uncat-" + project.id} renderClone={renderTaskClone}>
+                        {(dropProvided) => (
+                          <div ref={dropProvided.innerRef} {...dropProvided.droppableProps} className="pl-3 space-y-1.5">
+                            <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-center text-[11px] font-semibold text-primary/70">
+                              Drop here to move into {project.name}
+                            </div>
+                            {dropProvided.placeholder}
+                          </div>
+                        )}
+                      </Droppable>
+                      <div className="pl-3">
+                        {renderCompletedSection('uncat-' + project.id, uncategorizedCompleted)}
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                    {columnGroups.map(({ column, tasks: colTasks, completed: colCompleted }) => {
                       const isColumnCollapsed = collapsedColumns.includes(column.id);
+                      const hideColActiveGap =
+                        !isTaskDragging && (isColumnCollapsed || (colTasks.length === 0 && colCompleted.length > 0));
                       return (
                         <div key={column.id}>
-                          <div className="column-header-row flex items-center gap-1 w-full px-1 py-1.5 mb-1 group">
+                          <div className={`column-header-row flex items-center gap-1 w-full px-1 py-1.5 ${isColumnCollapsed && !isTaskDragging ? 'mb-0' : 'mb-0.5'} group`}>
                             <button
                               onClick={() => setCollapsedColumns(prev =>
                                 prev.includes(column.id) ? prev.filter(id => id !== column.id) : [...prev, column.id]
@@ -2733,7 +2821,11 @@ const Tasks: React.FC = () => {
                               <div
                                 ref={dropProvided.innerRef}
                                 {...dropProvided.droppableProps}
-                                className={`pl-3 space-y-1.5 min-h-[48px] py-1 rounded-lg transition-colors ${snapshot.isDraggingOver ? 'bg-primary/5 ring-1 ring-primary/25' : ''}`}
+                                className={
+                                  hideColActiveGap
+                                    ? 'h-0 min-h-0 overflow-hidden'
+                                    : `pl-3 space-y-1.5 min-h-[48px] py-1 rounded-lg transition-colors ${snapshot.isDraggingOver ? 'bg-primary/5 ring-1 ring-primary/25' : ''}`
+                                }
                               >
                                 {!isColumnCollapsed && colTasks.map((task, index) => (
                                   <Draggable key={task.id} draggableId={task.id} index={index} isDragDisabled={sortByDueDate}>
@@ -2744,7 +2836,7 @@ const Tasks: React.FC = () => {
                                     )}
                                   </Draggable>
                                 ))}
-                                {isColumnCollapsed && isTaskDragging && (
+                                {(isColumnCollapsed || colTasks.length === 0) && isTaskDragging && (
                                   <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-center text-[11px] font-semibold text-primary/70">
                                     Drop here to move into {column.title}
                                   </div>
@@ -2753,7 +2845,7 @@ const Tasks: React.FC = () => {
                               </div>
                             )}
                           </Droppable>
-                          {!isColumnCollapsed && (
+                          {(!isColumnCollapsed || isTaskDragging) && (
                             <div className="pl-3">
                               {renderCompletedSection('col-' + column.id, colCompleted)}
                             </div>
@@ -2761,30 +2853,40 @@ const Tasks: React.FC = () => {
                         </div>
                       );
                     })}
-                    {uncategorized.length > 0 && (
-                      <Droppable droppableId={"uncat-" + project.id} renderClone={renderTaskClone}>
-                        {(dropProvided, snapshot) => (
-                          <div ref={dropProvided.innerRef} {...dropProvided.droppableProps} className={`pl-3 space-y-1.5 min-h-[48px] py-1 rounded-lg transition-colors ${snapshot.isDraggingOver ? 'bg-primary/5 ring-1 ring-primary/25' : ''}`}>
-                            {!isProjectCollapsed && uncategorized.map((task, index) => (
-                              <Draggable key={task.id} draggableId={task.id} index={index} isDragDisabled={sortByDueDate}>
-                                {(taskProvided, taskSnapshot) => (
-                                  <div ref={taskProvided.innerRef} {...taskProvided.draggableProps}>
-                                    {renderTaskRow(task, taskProvided.dragHandleProps, taskSnapshot.isDragging)}
+                    {(uncategorized.length > 0 || uncategorizedCompleted.length > 0) && (
+                      <>
+                        {(uncategorized.length > 0 || isTaskDragging) && (
+                          <Droppable droppableId={"uncat-" + project.id} renderClone={renderTaskClone}>
+                            {(dropProvided, snapshot) => (
+                              <div ref={dropProvided.innerRef} {...dropProvided.droppableProps} className={`pl-3 space-y-1.5 min-h-[48px] py-1 rounded-lg transition-colors ${snapshot.isDraggingOver ? 'bg-primary/5 ring-1 ring-primary/25' : ''}`}>
+                                {uncategorized.map((task, index) => (
+                                  <Draggable key={task.id} draggableId={task.id} index={index} isDragDisabled={sortByDueDate}>
+                                    {(taskProvided, taskSnapshot) => (
+                                      <div ref={taskProvided.innerRef} {...taskProvided.draggableProps}>
+                                        {renderTaskRow(task, taskProvided.dragHandleProps, taskSnapshot.isDragging)}
+                                      </div>
+                                    )}
+                                  </Draggable>
+                                ))}
+                                {uncategorized.length === 0 && isTaskDragging && (
+                                  <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-center text-[11px] font-semibold text-primary/70">
+                                    Drop here to move into {project.name}
                                   </div>
                                 )}
-                              </Draggable>
-                            ))}
-                            {isProjectCollapsed && isTaskDragging && (
-                              <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-center text-[11px] font-semibold text-primary/70">
-                                Drop here to move into {project.name}
+                                {dropProvided.placeholder}
                               </div>
                             )}
-                            {dropProvided.placeholder}
-                          </div>
+                          </Droppable>
                         )}
-                      </Droppable>
+                        <div className="pl-3">
+                          {renderCompletedSection('uncat-' + project.id, uncategorizedCompleted)}
+                        </div>
+                      </>
                     )}
-                  </div>
+                    </>
+                  )}
+                </div>
+                )}
               </div>
             );
           })}
@@ -2901,20 +3003,20 @@ const Tasks: React.FC = () => {
           <div className="grid md:grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-semibold text-muted-foreground mb-1 block">Start Date</label>
-              <input
-                type="date"
+              <CustomDatePicker
                 value={newTaskStartDate}
-                onChange={e => setNewTaskStartDate(e.target.value)}
-                className="mt-1 w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm"
+                onChange={setNewTaskStartDate}
+                placeholder="Start date…"
+                className="mt-1 w-full"
               />
             </div>
             <div>
               <label className="text-xs font-semibold text-muted-foreground mb-1 block">Start Time</label>
-              <input
-                type="time"
+              <CustomTimePicker
                 value={newTaskStartTime}
-                onChange={e => setNewTaskStartTime(e.target.value)}
-                className="mt-1 w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm"
+                onChange={setNewTaskStartTime}
+                placeholder="Start time…"
+                className="mt-1 w-full"
               />
             </div>
           </div>
@@ -2923,20 +3025,20 @@ const Tasks: React.FC = () => {
           <div className="grid md:grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-semibold text-muted-foreground mb-1 block">Due Date</label>
-              <input
-                type="date"
+              <CustomDatePicker
                 value={newTaskDueDate}
-                onChange={e => setNewTaskDueDate(e.target.value)}
-                className="mt-1 w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm"
+                onChange={setNewTaskDueDate}
+                placeholder="Due date…"
+                className="mt-1 w-full"
               />
             </div>
             <div>
               <label className="text-xs font-semibold text-muted-foreground mb-1 block">Due Time</label>
-              <input
-                type="time"
+              <CustomTimePicker
                 value={newTaskDueTime}
-                onChange={e => setNewTaskDueTime(e.target.value)}
-                className="mt-1 w-full bg-muted/40 border border-border rounded-xl px-3 py-2.5 text-sm"
+                onChange={setNewTaskDueTime}
+                placeholder="Due time…"
+                className="mt-1 w-full"
               />
             </div>
           </div>
@@ -3012,11 +3114,11 @@ const Tasks: React.FC = () => {
                                 if (!name) return;
                                 try {
                                   const newLabel = await createSharedTaskLabel(name, newTagColor);
-                                  setNewTaskLabels(prev => [...prev, newLabel]);
+                                  setNewTaskLabels(prev => (prev.some(l => l.id === newLabel.id) ? prev : [...prev, newLabel]));
                                   setNewTagName('');
                                   setNewTagColor(randomTagColor());
                                 } catch (error) {
-                                  console.error('Failed to create task tag:', error);
+                                  reportTagError('create tag', error);
                                 }
                               }}
                               disabled={!newTagName.trim()}
@@ -3635,7 +3737,7 @@ const Tasks: React.FC = () => {
                         </button>
                         <button
                           onClick={async () => {
-                            if (!window.confirm(`Delete template "${tmpl.name}"?`)) return;
+                            if (!(await confirmDialog(`Delete template "${tmpl.name}"?`))) return;
                             try {
                               await deleteTemplateApi(tmpl.id);
                               setTemplates(await fetchTemplates());
@@ -3916,12 +4018,10 @@ const Tasks: React.FC = () => {
               if (taskId.startsWith('template-edit-')) {
                 wrappedUpdateTask(taskId, { labels: [...((templateEditTask?.labels || []) as Label[]), label] });
               } else {
-                const task = board.tasks.find(item => item.id === taskId);
-                if (!task) return;
-                updateTask(taskId, { labels: [...task.labels, label] });
+                appendLabelToTask(taskId, label);
               }
             } catch (error) {
-              console.error('Failed to create task tag:', error);
+              reportTagError('create tag', error);
             }
           }}
           onDeleteTagEverywhere={deleteTagEverywhere}
@@ -4336,9 +4436,10 @@ const Tasks: React.FC = () => {
             onCreate={async (name, color) => {
               try {
                 const newLabel = await createSharedTaskLabel(name, color);
-                updateTask(popupTask.id, { labels: [...popupTask.labels, newLabel] });
+                appendLabelToTask(popupTask.id, newLabel);
               } catch (error) {
-                console.error('Failed to create task tag:', error);
+                reportTagError('create tag', error);
+                throw error; // TagsModal drops its optimistic chip + shows the inline error
               }
             }}
             onDelete={tagId => deleteTagEverywhere(tagId)}
@@ -4864,6 +4965,7 @@ export const TaskFullView: React.FC<TaskFullViewProps> = ({
                 <span className="hidden sm:inline">Side view</span>
               </button>
             )}
+            <NoteFinishButton note={task as any} onUpdate={patch => onUpdateTask(task.id, patch as Partial<Task>)} />
             <button onClick={onClose} className="p-2 rounded-lg hover:bg-muted text-muted-foreground">
               <X className="w-4 h-4" />
             </button>
@@ -5537,7 +5639,7 @@ export const TaskFullView: React.FC<TaskFullViewProps> = ({
                         </button>
                         <button
                           onClick={async () => {
-                            if (!window.confirm(`Delete template "${tmpl.name}"?`)) return;
+                            if (!(await confirmDialog(`Delete template "${tmpl.name}"?`))) return;
                             try {
                               await deleteTemplateApi(tmpl.id);
                               setFullViewLoadTemplates(await fetchTemplates());

@@ -35,7 +35,10 @@ router.get('/snapshot', requireAuth, async (req: AuthRequest, res: Response) => 
 router.post('/snapshot', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { boardData } = req.body;
-    
+    if (!boardData || typeof boardData !== 'object') {
+      return res.status(400).json({ error: 'Invalid board data' });
+    }
+
     // Save as JSON string
     const snapshotString = JSON.stringify(boardData);
     

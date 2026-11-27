@@ -4,11 +4,79 @@ import { users, userSettings, type UpdateUserSettings } from '../../shared/schem
 import { eq } from 'drizzle-orm';
 import { requireAuth } from '../middleware/auth.js';
 import { normalizeLanguageCode } from '../lib/language.js';
+import { getSetting, getSettingBoolean, getSettingNumber, getNewUserAppearanceDefaults } from '../lib/settings.js';
 
 const router = Router();
 
 // Booleans may arrive as true/false, 'true'/'false' or 0/1 — Boolean('false') would be true.
 const toBool = (v: unknown): boolean => v === true || v === 'true' || v === 1 || v === '1';
+
+// Public, unauthenticated app configuration driven by Admin > Settings.
+// Consumed by the client for banners, feature toggles and sign-up rules.
+// Never put secrets here.
+router.get('/public', async (_req, res) => {
+  try {
+    const [
+      maintenanceMode, maintenanceMessage, signupOpen, announcementOn, announcementMessage,
+      announcementTone, announcementLink, supportEmail, maxAttachmentMb, minPasswordLength,
+      requireUpper, requireNumber, requireSymbol, defaultTheme, defaultAccent,
+      fAi, fChat, fTemplates, fIntegrations, fWhiteboards, fDeepFocus, publicTemplates, allowGoogle,
+    ] = await Promise.all([
+      getSettingBoolean('maintenance_mode', false),
+      getSetting('maintenance_message', 'We are currently performing scheduled maintenance. Please check back shortly.'),
+      getSettingBoolean('signup_open', true),
+      getSettingBoolean('announcement_banner', false),
+      getSetting('announcement_banner_message', ''),
+      getSetting('announcement_banner_tone', 'info'),
+      getSetting('announcement_banner_link', ''),
+      getSetting('support_contact_email', 'support@myplanner.app'),
+      getSettingNumber('max_attachment_mb', 25),
+      getSettingNumber('min_password_length', 8),
+      getSettingBoolean('password_require_uppercase', false),
+      getSettingBoolean('password_require_number', false),
+      getSettingBoolean('password_require_symbol', false),
+      getSetting('default_theme', 'system'),
+      getSetting('default_accent_color', '#000000'),
+      getSettingBoolean('feature_ai_enabled', true),
+      getSettingBoolean('feature_project_chat_enabled', true),
+      getSettingBoolean('feature_templates_enabled', true),
+      getSettingBoolean('feature_integrations_enabled', true),
+      getSettingBoolean('feature_whiteboards_enabled', true),
+      getSettingBoolean('feature_deepfocus_enabled', true),
+      getSettingBoolean('enable_public_templates', true),
+      getSettingBoolean('allow_google_auth', true),
+    ]);
+    const tone = ['info', 'success', 'warning', 'critical'].includes(announcementTone) ? announcementTone : 'info';
+    const link = /^https?:\/\//i.test(announcementLink.trim()) || announcementLink.trim().startsWith('/') ? announcementLink.trim() : '';
+    res.set('Cache-Control', 'public, max-age=30');
+    res.json({
+      maintenance: { enabled: maintenanceMode, message: maintenanceMode ? maintenanceMessage : null },
+      announcement: {
+        enabled: announcementOn && announcementMessage.trim().length > 0,
+        message: announcementOn ? announcementMessage.trim() : '',
+        tone,
+        link,
+      },
+      signup: { open: signupOpen, googleEnabled: allowGoogle },
+      passwordPolicy: { minLength: minPasswordLength, requireUppercase: requireUpper, requireNumber, requireSymbol },
+      uploads: { maxAttachmentMb },
+      appearance: { defaultTheme, defaultAccentColor: defaultAccent },
+      supportEmail,
+      features: {
+        ai: fAi,
+        projectChat: fChat,
+        templates: fTemplates,
+        publicTemplates: fTemplates && publicTemplates,
+        integrations: fIntegrations,
+        whiteboards: fWhiteboards,
+        deepFocus: fDeepFocus,
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching public settings:', error);
+    res.status(500).json({ error: 'Failed to fetch public settings' });
+  }
+});
 
 // Get user settings
 router.get('/', requireAuth, async (req, res) => {
@@ -17,9 +85,10 @@ router.get('/', requireAuth, async (req, res) => {
     let [settings] = await db.select().from(userSettings).where(eq(userSettings.userId, userId)).limit(1);
 
     if (!settings) {
-      // Create default settings if they don't exist
+      // Create default settings if they don't exist (honoring admin appearance defaults)
       const [newSettings] = await db.insert(userSettings).values({
         userId,
+        ...(await getNewUserAppearanceDefaults()),
       }).returning();
       settings = newSettings;
     }
@@ -36,7 +105,7 @@ router.get('/', requireAuth, async (req, res) => {
 router.patch('/', requireAuth, async (req, res) => {
   try {
     const userId = (req as any).userId;
-    const { theme, fontFamily, accentColor, accentHsl, language, dashboardShortcut, normalAlerts, smartAlerts, emailNotifs, weeklyAiSummary, energyMorning, energyAfternoon, energyEvening, energyTrackerEnabled, tutorialCompleted } = req.body;
+    const { theme, fontFamily, accentColor, accentHsl, language, dashboardShortcut, normalAlerts, smartAlerts, emailNotifs, weeklyAiSummary, energyMorning, energyAfternoon, energyEvening, energyTrackerEnabled, tutorialCompleted, reduceMotion } = req.body;
 
     // Only language CODES (en, zh, ...) are stored on the account — never
     // display names ("中文"), which broke non-Latin locales client-side.
@@ -75,6 +144,7 @@ router.patch('/', requireAuth, async (req, res) => {
         ...(energyEvening !== undefined ? { energyEvening } : {}),
         ...(energyTrackerEnabled !== undefined ? { energyTrackerEnabled } : {}),
         ...(tutorialCompleted === true ? { tutorialCompleted: true } : {}),
+        ...(reduceMotion !== undefined ? { reduceMotion: toBool(reduceMotion) } : {}),
         updatedAt: new Date().toISOString(),
       } as UpdateUserSettings as any);
 
@@ -116,6 +186,7 @@ router.patch('/', requireAuth, async (req, res) => {
           ...(energyEvening !== undefined ? { energyEvening } : {}),
           ...(energyTrackerEnabled !== undefined ? { energyTrackerEnabled } : {}),
           ...(tutorialCompleted === true ? { tutorialCompleted: true } : {}),
+          ...(reduceMotion !== undefined ? { reduceMotion: toBool(reduceMotion) } : {}),
         } as any).returning();
         return res.json(created);
       } catch (e: any) {

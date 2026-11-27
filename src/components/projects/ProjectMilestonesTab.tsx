@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { confirmDialog } from '@/components/shared/confirmDialog';
 import {
   AlertTriangle,
   Calendar,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CircleToggle } from '@/components/ToggleComponents';
 import { dateLocale } from '@/i18n/format';
+import { CustomDatePicker } from '@/components/shared/CustomPickers';
 
 export interface MilestoneItem {
   id: number;
@@ -329,13 +331,14 @@ export const ProjectMilestonesTab: React.FC<ProjectMilestonesTabProps> = ({
               <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                 Target Date *
               </label>
-              <input
-                type="date"
-                required
-                value={newDate}
-                onChange={e => setNewDate(e.target.value)}
-                className="w-full mt-1 bg-background border border-border rounded-xl px-3.5 py-2 text-xs text-foreground outline-none focus:border-primary"
-              />
+              <div className="mt-1">
+                <CustomDatePicker
+                  value={newDate}
+                  onChange={setNewDate}
+                  placeholder="Pick target date…"
+                  className="w-full"
+                />
+              </div>
             </div>
           </div>
           <div>
@@ -468,12 +471,11 @@ export const ProjectMilestonesTab: React.FC<ProjectMilestonesTabProps> = ({
                         onChange={e => setEditName(e.target.value)}
                         className="sm:col-span-2 bg-background border border-primary/40 rounded-xl px-3 py-2 text-xs font-bold text-foreground outline-none"
                       />
-                      <input
-                        type="date"
-                        required
+                      <CustomDatePicker
                         value={editDate}
-                        onChange={e => setEditDate(e.target.value)}
-                        className="bg-background border border-primary/40 rounded-xl px-3 py-2 text-xs text-foreground outline-none"
+                        onChange={setEditDate}
+                        compact
+                        className="w-full"
                       />
                     </div>
                     <textarea
@@ -559,8 +561,8 @@ export const ProjectMilestonesTab: React.FC<ProjectMilestonesTabProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            if (window.confirm(`Delete milestone "${milestone.name}"?`)) {
+                          onClick={async () => {
+                            if (await confirmDialog(`Delete milestone "${milestone.name}"?`)) {
                               void onDeleteMilestone(milestone.id);
                             }
                           }}

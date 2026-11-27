@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../db.js';
 import { users, workspaces, workspaceMembers, tasks, sharedTasks, chatMessages, groups, groupMembers, type InsertChatMessage } from '../../shared/schema.js';
-import { eq, and, desc, or } from 'drizzle-orm';
+import { eq, and, desc, or, isNull } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
 import { encrypt, decrypt } from '../lib/encryption.js';
 import { resolveEffectiveUserPlan } from '../lib/orgLifecycle.js';
@@ -197,7 +197,8 @@ router.get('/workspace/:workspaceId/chat', requireAuth, async (req: AuthRequest,
         .innerJoin(users, eq(users.id, chatMessages.userId))
         .where(and(
           eq(chatMessages.workspaceId, parseInt(workspaceId)),
-          or(eq(chatMessages.groupId, -1), eq(chatMessages.userId, req.userId!))
+          // Workspace-wide messages are stored with a NULL group (legacy rows used -1).
+          or(isNull(chatMessages.groupId), eq(chatMessages.groupId, -1))
         ))
         .orderBy(chatMessages.createdAt);
     }
