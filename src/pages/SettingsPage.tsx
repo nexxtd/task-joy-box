@@ -31,9 +31,8 @@ import ReferralsSection, { ReferralNotificationSettings } from '@/components/set
 import CreatorSection from '@/components/settings/CreatorSection';
 import { Gift, Megaphone } from 'lucide-react';
 import MascotSection from '@/components/settings/MascotSection';
-import MascotNudgeSetting from '@/components/mascot/MascotNudgeSetting';
 import { XpProfileBadge } from '@/components/mascot/XpWidgets';
-import { PawPrint } from 'lucide-react';
+import { Smile } from 'lucide-react';
 import { TemplatesBrowser } from '@/pages/Templates';
 import { notificationsSupported, notificationPermission, requestNotificationPermission, deviceNotify, sendTestNotification, setSmartAlertsEnabled } from '@/lib/notifications';
 import TicketConversation, { TicketData, TicketMessage } from '@/components/TicketConversation';
@@ -287,22 +286,34 @@ const SettingsPage: React.FC = () => {
     };
   }, [capturingNewKeys]);
 
-  const sections = [
-    { id: 'appearance', label: 'Appearance', icon: Palette },
-    { id: 'notifications', label: 'Notifications', icon: Bell },
-    { id: 'mascot', label: 'Mascot', icon: PawPrint },
-    { id: 'energy', label: 'Energy Levels', icon: Battery },
-    { id: 'history', label: 'History', icon: History },
-    { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
-    { id: 'templates', label: 'Templates', icon: LayoutTemplate },
-    { id: 'account', label: 'Account', icon: User },
-    { id: 'security', label: 'Privacy', icon: Shield },
-    { id: 'billing', label: 'Billing', icon: CreditCard },
-    { id: 'organization', label: 'Organization', icon: Building2 },
-    { id: 'tickets', label: 'Tickets', icon: MessageSquare },
-    { id: 'referrals', label: 'Referrals', icon: Gift },
-    { id: 'creator', label: 'Creator', icon: Megaphone },
+  // Tabs grouped into categories so the sidebar is easy to scan.
+  const sectionGroups: Array<{ label: string; items: Array<{ id: string; label: string; icon: typeof Palette }> }> = [
+    { label: 'Account', items: [
+      { id: 'account', label: 'Profile & integrations', icon: User },
+      { id: 'security', label: 'Privacy & security', icon: Shield },
+      { id: 'organization', label: 'Organization', icon: Building2 },
+    ] },
+    { label: 'Preferences', items: [
+      { id: 'appearance', label: 'Appearance', icon: Palette },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
+      { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
+      { id: 'templates', label: 'Templates', icon: LayoutTemplate },
+    ] },
+    { label: 'Progress', items: [
+      { id: 'mascot', label: 'Mascot', icon: Smile },
+      { id: 'energy', label: 'Energy levels', icon: Battery },
+      { id: 'history', label: 'Focus history', icon: History },
+    ] },
+    { label: 'Plan & rewards', items: [
+      { id: 'billing', label: 'Billing', icon: CreditCard },
+      { id: 'referrals', label: 'Referrals', icon: Gift },
+      { id: 'creator', label: 'Creator program', icon: Megaphone },
+    ] },
+    { label: 'Help', items: [
+      { id: 'tickets', label: 'Support tickets', icon: MessageSquare },
+    ] },
   ];
+  const sections = sectionGroups.flatMap(g => g.items);
 
   const location = useLocation();
   useEffect(() => {
@@ -971,7 +982,10 @@ const SettingsPage: React.FC = () => {
       <div className="settings-panel-layout flex flex-1 min-h-0 overflow-hidden">
         {/* Section tabs — horizontal scroll chips on phones, sidebar on desktop */}
         <div className="settings-section-chips min-w-0 flex-shrink-0 border-b border-border px-3 py-2 gap-1.5 overflow-x-auto overscroll-contain">
-          {sections.map(s => (
+          {sectionGroups.map((g, gi) => (
+            <React.Fragment key={g.label}>
+              {gi > 0 && <span aria-hidden="true" className="self-center flex-shrink-0 w-px h-6 bg-border mx-1" />}
+              {g.items.map(s => (
             <button
               key={s.id}
               onClick={() => setActiveSection(s.id)}
@@ -985,25 +999,35 @@ const SettingsPage: React.FC = () => {
               <s.icon className="w-4 h-4" />
               {s.label}
             </button>
+              ))}
+            </React.Fragment>
           ))}
         </div>
-        <div className="settings-section-sidebar min-h-0 w-48 border-r border-border p-4 space-y-0.5 flex-shrink-0 overflow-y-auto">
-          {sections.map(s => (
-            <button
-              key={s.id}
-              onClick={() => setActiveSection(s.id)}
-              data-testid={`settings-nav-${s.id}`}
-              className={`w-full flex items-center gap-2 px-3 py-2 text-sm rounded-lg transition-all duration-200 ${
-                activeSection === s.id
-                  ? 'bg-primary/10 text-primary font-medium'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-              }`}
-            >
-              <s.icon className="w-4 h-4" />
-              {s.label}
-            </button>
+        <nav aria-label="Settings sections" className="settings-section-sidebar min-h-0 w-56 border-r border-border p-3 flex-shrink-0 overflow-y-auto">
+          {sectionGroups.map((g, gi) => (
+            <div key={g.label} className={gi > 0 ? 'mt-4' : ''}>
+              <p className="px-3 pb-1 text-[11px] font-semibold text-muted-foreground/80">{g.label}</p>
+              <div className="space-y-0.5">
+                {g.items.map(s => (
+                  <button
+                    key={s.id}
+                    onClick={() => setActiveSection(s.id)}
+                    data-testid={`settings-nav-${s.id}`}
+                    aria-current={activeSection === s.id ? 'page' : undefined}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm rounded-lg transition-all duration-200 text-left ${
+                      activeSection === s.id
+                        ? 'bg-primary/10 text-primary font-medium'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                    }`}
+                  >
+                    <s.icon className="w-4 h-4 flex-shrink-0" />
+                    <span className="truncate">{s.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
-        </div>
+        </nav>
 
         <div className="settings-panel-content flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
           <div className="w-full">
@@ -1374,14 +1398,15 @@ const SettingsPage: React.FC = () => {
             </div>
           )}
 
-          {activeSection === 'notifications' && (
-            <div className="mt-4 space-y-2">
-              <h3 className="text-sm font-semibold text-foreground">Referral notifications</h3>
-              <ReferralNotificationSettings isAdmin={!!(user as any)?.isAdmin} />
+          {activeSection === 'referrals' && (
+            <div className="space-y-6">
+              <ReferralsSection />
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-foreground">Referral notifications</h3>
+                <ReferralNotificationSettings isAdmin={!!(user as any)?.isAdmin} />
+              </div>
             </div>
           )}
-
-          {activeSection === 'referrals' && <ReferralsSection />}
 
           {activeSection === 'creator' && <CreatorSection />}
 
@@ -1776,12 +1801,11 @@ const SettingsPage: React.FC = () => {
             <div className="animate-fade-in space-y-4">
               <div>
                 <h2 className="text-base font-bold text-foreground">Mascot</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">Name, colour and look of your companion. Levelling up unlocks more.</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Your character, its wardrobe and reminders. Every item unlocks as you level up.</p>
               </div>
               <MascotSection />
             </div>
           )}
-          {activeSection === 'notifications' && <div className="mt-4"><MascotNudgeSetting /></div>}
           {activeSection === 'account' && <XpProfileBadge className="mb-4" />}
 
           {activeSection === 'templates' && (

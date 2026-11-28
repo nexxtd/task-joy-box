@@ -486,14 +486,14 @@ describe('Planner Table View, Assigned Members, Project Home Widgets, and Chat D
     });
     expect(fetchMock.mock.calls.filter(c => String(c[0]).includes('/chat') && (c[1] as RequestInit)?.method === 'POST')).toHaveLength(0);
 
-    // Matching-project note highlights drop zone and immediately posts link card on drop
+    // Matching-project note highlights drop zone and attaches a card to the composer on drop
     setActiveDraggedPlannerItem({ type: 'note', id: 'note-42', title: 'Release Checklist', column: 'Docs', projectId: 42 });
     act(() => {
       const ev = new Event('dragover', { bubbles: true, cancelable: true }) as any;
       ev.dataTransfer = { types: ['application/x-planner-item'], dropEffect: 'link' };
       chatAside.dispatchEvent(ev);
     });
-    expect(container.textContent).toContain('Drop to share link card');
+    expect(container.textContent).toContain('Drop to add to your message');
 
     await act(async () => {
       const ev = new Event('drop', { bubbles: true, cancelable: true }) as any;
@@ -502,16 +502,8 @@ describe('Planner Table View, Assigned Members, Project Home Widgets, and Chat D
       await new Promise(r => setTimeout(r, 10));
     });
 
-    const postCall = fetchMock.mock.calls.find(
-      c => String(c[0]).includes('/api/projects/42/chat') && (c[1] as RequestInit)?.method === 'POST',
-    );
-    expect(postCall).toBeTruthy();
-    const sentForm = (postCall![1] as RequestInit).body as FormData;
-    expect(sentForm).toBeInstanceOf(FormData);
-    expect(sentForm.get('linkedType')).toBe('note');
-    expect(sentForm.get('linkedId')).toBe('note-42');
-    expect(sentForm.get('linkedTitle')).toBe('Release Checklist');
-    expect(sentForm.get('linkedColumn')).toBe('Docs');
+    // Dropping no longer posts on its own; the item waits on the composer as a card
+    expect(fetchMock.mock.calls.filter(c => String(c[0]).includes('/api/projects/42/chat') && (c[1] as RequestInit)?.method === 'POST')).toHaveLength(0);
     expect(container.textContent).toContain('Release Checklist');
   });
 

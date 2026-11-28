@@ -3,7 +3,7 @@ import { db } from '../db.js';
 import { users, workspaces, transactions, coupons, couponGroups, couponRedemptions, systemSettings, tasks, goals, boards, habits, labels, taskAttachments, deepFocusSessions, whiteboards, whiteboardItems, aiRequests, checklists, supportTickets, ticketMessages, boardSnapshots, noteSnapshots, goalSnapshots, habitSnapshots, dashboardWidgetUsage, dashboardUsageEvents, userSettings, milestones, pendingUserChanges, userNotifications, emailBroadcasts, projects, projectMembers } from '../../shared/schema.js';
 import { eq, sql, desc, and, inArray, count, gte } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
-import { requireAdmin } from '../middleware/admin.js';
+import { isAdmin as isAdminEmail } from '../lib/adminUtils.js';
 import { invalidateSettingCache, getSettingNumber } from '../lib/settings.js';
 import { SETTINGS_KEYS } from '../../shared/settingsKeys.js';
 import { normalizeLanguageCode } from '../lib/language.js';
@@ -15,9 +15,32 @@ import fs from 'fs';
 
 const router = Router();
 
-// Apply admin protection to all routes in this file
+// Apply admin protection to all routes in this file.
+// The admin check uses the account's CURRENT email from the database (same as
+// /api/auth/me, which decides whether the Admin Panel link shows). Checking only
+// the email baked into the session JWT made the page answer "Access denied" for
+// admins whose session predates an email change or used a different casing.
 router.use(requireAuth);
-router.use(requireAdmin);
+router.use(async (req: AuthRequest, res: Response, next) => {
+  try {
+    if (!(process.env.ADMIN_EMAILS || '').trim()) {
+      console.error('CRITICAL: ADMIN_EMAILS not configured');
+      return res.status(403).json({ error: 'No administrators are configured on this server (ADMIN_EMAILS is empty).' });
+    }
+    let email = req.userEmail || '';
+    if (req.userId) {
+      const [row] = await db.select({ email: users.email }).from(users).where(eq(users.id, req.userId)).limit(1);
+      if (row?.email) email = row.email;
+    }
+    if (!isAdminEmail(email) && !isAdminEmail(req.userEmail || '')) {
+      return res.status(403).json({ error: 'Access denied: Admin privileges required' });
+    }
+    next();
+  } catch (error) {
+    console.error('Admin check failed:', error);
+    res.status(500).json({ error: 'Could not verify admin access' });
+  }
+});
 
 const ALLOWED_TICKET_MIMES = [
   'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml',
@@ -74,47 +97,52 @@ async function deleteTicketContent(ticketId: number) {
 
 // Dashboard Statistics
 router.get('/stats', async (req: AuthRequest, res: Response) => {
+  // Each query falls back to an empty result so one failing metric (e.g. a
+  // missing column on an older database) can't stop the whole Admin page.
+  const safe = async <T,>(run: () => PromiseLike<T>, fallback: T): Promise<T> => {
+    try { return await run(); } catch (e) { console.warn('Admin stats query failed:', (e as any)?.message || e); return fallback; }
+  };
   try {
     // Total Users
-    const [userCount] = await db.select({ count: sql<number>`count(*)` }).from(users);
+    const [userCount] = await safe(() => db.select({ count: sql<number>`count(*)` }).from(users), [] as any[]);
 
     // Total Earnings
-    const [earnings] = await db.select({
+    const [earnings] = await safe(() => db.select({
       total: sql<number>`sum(amount)`
-    }).from(transactions).where(eq(transactions.status, 'completed'));
+    }).from(transactions).where(eq(transactions.status, 'completed')), [] as any[]);
 
     // Earnings this month
-    const [monthEarnings] = await db.select({
+    const [monthEarnings] = await safe(() => db.select({
       total: sql<number>`sum(amount)`
-    }).from(transactions).where(and(eq(transactions.status, 'completed'), sql`created_at >= date_trunc('month', NOW())`));
+    }).from(transactions).where(and(eq(transactions.status, 'completed'), sql`created_at >= date_trunc('month', NOW())`)), [] as any[]);
 
     // Active Subscriptions
-    const [activeSubs] = await db.select({
+    const [activeSubs] = await safe(() => db.select({
       count: sql<number>`count(*)`
-    }).from(users).where(eq(users.subscriptionStatus, 'active'));
+    }).from(users).where(eq(users.subscriptionStatus, 'active')), [] as any[]);
 
     // Coupon Usage
-    const [couponUses] = await db.select({
+    const [couponUses] = await safe(() => db.select({
       total: sql<number>`sum(used_count)`
-    }).from(coupons);
+    }).from(coupons), [] as any[]);
 
     // New users this week / month
-    const [newWeek] = await db.select({ count: sql<number>`count(*)` }).from(users).where(sql`created_at >= NOW() - INTERVAL '7 days'`);
-    const [newMonth] = await db.select({ count: sql<number>`count(*)` }).from(users).where(sql`created_at >= date_trunc('month', NOW())`);
+    const [newWeek] = await safe(() => db.select({ count: sql<number>`count(*)` }).from(users).where(sql`created_at >= NOW() - INTERVAL '7 days'`), [] as any[]);
+    const [newMonth] = await safe(() => db.select({ count: sql<number>`count(*)` }).from(users).where(sql`created_at >= date_trunc('month', NOW())`), [] as any[]);
 
     // Active users in the last 7 days
-    const [active7d] = await db.select({ count: sql<number>`count(*)` }).from(users).where(sql`last_active_at >= NOW() - INTERVAL '7 days'`);
+    const [active7d] = await safe(() => db.select({ count: sql<number>`count(*)` }).from(users).where(sql`last_active_at >= NOW() - INTERVAL '7 days'`), [] as any[]);
 
     // Ticket stats
-    const [openTickets] = await db.select({ count: sql<number>`count(*)` }).from(supportTickets).where(sql`status != 'closed'`);
-    const [totalTickets] = await db.select({ count: sql<number>`count(*)` }).from(supportTickets);
-    const [unreadMessages] = await db.select({ count: sql<number>`count(*)` }).from(ticketMessages).where(and(eq(ticketMessages.senderType, 'user'), eq(ticketMessages.readByStaff, false)));
+    const [openTickets] = await safe(() => db.select({ count: sql<number>`count(*)` }).from(supportTickets).where(sql`status != 'closed'`), [] as any[]);
+    const [totalTickets] = await safe(() => db.select({ count: sql<number>`count(*)` }).from(supportTickets), [] as any[]);
+    const [unreadMessages] = await safe(() => db.select({ count: sql<number>`count(*)` }).from(ticketMessages).where(and(eq(ticketMessages.senderType, 'user'), eq(ticketMessages.readByStaff, false))), [] as any[]);
 
     // Coupons created
-    const [couponsCreated] = await db.select({ count: sql<number>`count(*)` }).from(coupons);
+    const [couponsCreated] = await safe(() => db.select({ count: sql<number>`count(*)` }).from(coupons), [] as any[]);
 
     // Recent Transactions (with user names)
-    const recentTransactions = await db.select({
+    const recentTransactions = await safe(() => db.select({
       id: transactions.id,
       userId: transactions.userId,
       amount: transactions.amount,
@@ -129,41 +157,41 @@ router.get('/stats', async (req: AuthRequest, res: Response) => {
       .from(transactions)
       .leftJoin(users, eq(transactions.userId, users.id))
       .orderBy(desc(transactions.createdAt))
-      .limit(8);
+      .limit(8), [] as any[]);
 
     // Recent registrations
-    const recentRegistrations = await db.select({
+    const recentRegistrations = await safe(() => db.select({
       id: users.id,
       name: users.name,
       email: users.email,
       tier: users.subscriptionTier,
       createdAt: users.createdAt,
-    }).from(users).orderBy(desc(users.createdAt)).limit(6);
+    }).from(users).orderBy(desc(users.createdAt)).limit(6), [] as any[]);
 
     // Top coupons by usage
-    const topCoupons = await db.select({
+    const topCoupons = await safe(() => db.select({
       id: coupons.id,
       code: coupons.code,
       discountType: coupons.discountType,
       discountValue: coupons.discountValue,
       usedCount: coupons.usedCount,
       maxUses: coupons.maxUses,
-    }).from(coupons).orderBy(desc(coupons.usedCount)).limit(5);
+    }).from(coupons).orderBy(desc(coupons.usedCount)).limit(5), [] as any[]);
 
     res.json({
       summary: {
-        totalUsers: userCount.count,
+        totalUsers: userCount?.count ?? 0,
         totalEarnings: (earnings?.total || 0) / 100, // Assuming cents to dollars
-        activeSubscriptions: activeSubs.count,
+        activeSubscriptions: activeSubs?.count ?? 0,
         totalCouponsUsed: couponUses?.total || 0,
         revenueThisMonth: (monthEarnings?.total || 0) / 100,
-        newUsersThisWeek: newWeek.count,
-        newUsersThisMonth: newMonth.count,
-        activeUsers7d: active7d.count,
-        openTickets: openTickets.count,
-        totalTickets: totalTickets.count,
-        unreadMessages: unreadMessages.count,
-        couponsCreated: couponsCreated.count,
+        newUsersThisWeek: newWeek?.count ?? 0,
+        newUsersThisMonth: newMonth?.count ?? 0,
+        activeUsers7d: active7d?.count ?? 0,
+        openTickets: openTickets?.count ?? 0,
+        totalTickets: totalTickets?.count ?? 0,
+        unreadMessages: unreadMessages?.count ?? 0,
+        couponsCreated: couponsCreated?.count ?? 0,
       },
       recentTransactions,
       recentRegistrations,

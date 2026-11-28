@@ -75,14 +75,41 @@ export function startPlannerItemDrag(
     const clearIfStale = () => {
       if (activeDraggedItem === payload) setActiveDraggedPlannerItem(null);
     };
-    window.setTimeout(() => {
-      if (native?.defaultPrevented) clearIfStale();
-    }, 0);
-    const onEnd = () => {
+    // Track the cursor during the native drag so dragend can hit-test chat
+    // drop zones (Firefox reports 0,0 on dragend).
+    let lastNativePoint: { x: number; y: number } | null = null;
+    const onOver = (ev: DragEvent) => {
+      if (ev.clientX || ev.clientY) lastNativePoint = { x: ev.clientX, y: ev.clientY };
+    };
+    const onEnd = (ev: Event) => {
       window.removeEventListener('dragend', onEnd, true);
+      window.removeEventListener('dragover', onOver, true);
+      // Fallback: the drag ended over a chat but no chat drop handler ran
+      // (they clear the payload). Drop it on the zone under the cursor so the
+      // item still lands in the composer.
+      if (activeDraggedItem === payload) {
+        const de = ev as DragEvent;
+        const point = lastNativePoint ?? (de.clientX || de.clientY ? { x: de.clientX, y: de.clientY } : null);
+        if (point) {
+          const dropzone = findDropzoneAtPoint(point.x, point.y);
+          if (dropzone) {
+            setActiveDraggedPlannerItem(null);
+            dropzone.dispatchEvent(new CustomEvent(PLANNER_CHAT_DROP_EVENT, { detail: payload, bubbles: true }));
+          }
+        }
+      }
       window.setTimeout(clearIfStale, 0);
     };
+    window.addEventListener('dragover', onOver, true);
     window.addEventListener('dragend', onEnd, true);
+    window.setTimeout(() => {
+      if (native?.defaultPrevented) {
+        // No dragend will follow a cancelled native drag.
+        window.removeEventListener('dragend', onEnd, true);
+        window.removeEventListener('dragover', onOver, true);
+        clearIfStale();
+      }
+    }, 0);
   }
   return true;
 }

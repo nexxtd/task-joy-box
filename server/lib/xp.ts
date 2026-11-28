@@ -7,7 +7,7 @@ import {
 } from './xpRules.js';
 import {
   DEFAULT_MASCOT, MascotConfig, MascotTier, NudgeFrequency, NUDGE_DAILY_LIMIT, NUDGE_FREQUENCIES,
-  normalizeMascotTier, sanitizeMascotConfig, effectiveMascot,
+  normalizeMascotTier, sanitizeMascotConfig, effectiveMascot, mascotName, isMascotSpecies, wearableById,
 } from '../../shared/mascots.js';
 
 // ---------- Tables (created lazily so no migration step is needed) ----------
@@ -322,6 +322,35 @@ function normalizeNudge(raw: unknown): NudgeFrequency {
   return NUDGE_FREQUENCIES.includes(raw as NudgeFrequency) ? (raw as NudgeFrequency) : 'normal';
 }
 
+// ---------- History (trends on the mascot page) ----------
+
+/** Daily XP for the last `days` days (oldest first) plus a per-source split of the period. */
+export async function getXpHistory(userId: number, daysIn: unknown, tzOverride?: number | null) {
+  await ensureXpTables();
+  const days = Math.max(7, Math.min(365, Math.round(Number(daysIn) || 30)));
+  const tz = await userTz(userId, tzOverride ?? null);
+  const today = localDayKey(Date.now(), tz);
+  const start = shiftDay(today, -(days - 1));
+  const { rows } = await pool.query(
+    'SELECT day, source_type, COALESCE(SUM(amount), 0)::int AS xp, COUNT(*)::int AS n FROM xp_ledger WHERE user_id = $1 AND day >= $2 GROUP BY day, source_type',
+    [userId, start],
+  );
+  const byDay = new Map<string, number>();
+  const bySource: Record<string, { xp: number; count: number }> = { tasks: { xp: 0, count: 0 }, notes: { xp: 0, count: 0 }, checklists: { xp: 0, count: 0 }, focus: { xp: 0, count: 0 } };
+  const bucket = (t: string) => (t === 'task' || t === 'subtask' ? 'tasks' : t === 'note' ? 'notes' : t === 'checklist' ? 'checklists' : t === 'focus' ? 'focus' : null);
+  for (const r of rows) {
+    const xpv = Number(r.xp) || 0;
+    byDay.set(String(r.day), (byDay.get(String(r.day)) || 0) + xpv);
+    const b = bucket(String(r.source_type));
+    if (b) { bySource[b].xp += xpv; bySource[b].count += Number(r.n) || 0; }
+  }
+  const daily = Array.from({ length: days }, (_, i) => {
+    const date = shiftDay(start, i);
+    return { date, xp: byDay.get(date) || 0 };
+  });
+  return { days, today, daily, bySource };
+}
+
 // ---------- Mascot ----------
 
 export async function getMascotState(userId: number) {
@@ -341,12 +370,24 @@ export async function saveMascot(userId: number, body: unknown): Promise<{ ok: t
   const state = await getMascotState(userId);
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   const update: Record<string, unknown> = {};
-  if (b.mascot !== undefined || b.name !== undefined || b.species !== undefined || b.color !== undefined || b.look !== undefined || b.mood !== undefined) {
-    const src = (b.mascot && typeof b.mascot === 'object' ? b.mascot : b) as Record<string, unknown>;
+  const MASCOT_KEYS = ['species', 'hat', 'top', 'bottom', 'feet', 'accessory'] as const;
+  if (b.mascot !== undefined || MASCOT_KEYS.some(k => b[k] !== undefined)) {
+    const raw = (b.mascot && typeof b.mascot === 'object' ? b.mascot : b) as Record<string, unknown>;
+    const src: Record<string, unknown> = {};
+    for (const k of MASCOT_KEYS) if (raw[k] !== undefined) src[k] = raw[k];
+    // Reject ids that don't exist (stored legacy ids are migrated by sanitizeMascotConfig instead).
+    if (src.species !== undefined && src.species !== state.stored.species && !isMascotSpecies(src.species)) {
+      return { ok: false, status: 400, error: 'Unknown mascot character' };
+    }
+    for (const k of MASCOT_KEYS) {
+      if (k === 'species' || src[k] === undefined || src[k] === null) continue;
+      const item = typeof src[k] === 'string' ? wearableById(src[k] as string) : undefined;
+      if (!item || item.slot !== k) return { ok: false, status: 400, error: 'Unknown wardrobe item' };
+    }
     const next: MascotConfig = sanitizeMascotConfig({ ...state.stored, ...src });
     const eff = effectiveMascot(next, state.tier, state.level);
     // Only validate what changed: a choice that got locked when a plan ended may stay stored.
-    const lockedChange = (['species', 'look', 'mood'] as const).some(k => next[k] !== state.stored[k] && eff[k] !== next[k]);
+    const lockedChange = MASCOT_KEYS.some(k => next[k] !== state.stored[k] && eff[k] !== next[k]);
     if (lockedChange) {
       return { ok: false, status: 403, error: 'That choice is locked. Level up or upgrade your plan to unlock it.' };
     }
@@ -410,7 +451,7 @@ export async function checkNudge(userId: number, tzOverride?: number | null): Pr
   );
   await pool.query(
     'INSERT INTO user_notifications (user_id, type, title, message, data) VALUES ($1, $2, $3, $4, $5)',
-    [userId, 'mascot', summary.mascot.name, pick.message, JSON.stringify({ kind: pick.kind })],
+    [userId, 'mascot', mascotName(summary.mascot), pick.message, JSON.stringify({ kind: pick.kind })],
   ).catch(err => console.error('mascot nudge notification failed', err));
   return { nudge: { kind: pick.kind, message: pick.message } };
 }

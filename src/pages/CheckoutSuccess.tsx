@@ -34,17 +34,19 @@ const CheckoutSuccess: React.FC = () => {
   return (
     <div className="flex-1 overflow-y-auto bg-background/50">
       <div className="mx-auto max-w-lg px-4 py-10 sm:py-16">
-        <div className="rounded-2xl border border-border bg-card p-6 text-center shadow-sm animate-in fade-in zoom-in-95 duration-200 motion-reduce:animate-none sm:p-8">
+        <div className="rounded-[2rem] border-2 border-border bg-card p-6 text-center shadow-sm animate-in fade-in zoom-in-95 duration-200 motion-reduce:animate-none sm:p-8">
           <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" />
-          <h1 className="mt-4 text-xl font-bold text-foreground">You're all set</h1>
+          <h1 className="mt-4 text-2xl font-black text-foreground">You're all set</h1>
           {loading ? (
             <Loader2 className="mx-auto mt-6 h-5 w-5 animate-spin text-muted-foreground" />
           ) : receipt ? (
             <>
               <p className="mt-2 text-sm text-muted-foreground">{receipt.description} is active.</p>
               <div className="mt-6 space-y-2 rounded-xl border border-border bg-background p-4 text-left text-sm">
+                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Plan</span><span className="font-semibold capitalize">{receipt.tier} ({receipt.period})</span></div>
                 <div className="flex justify-between gap-3"><span className="text-muted-foreground">Receipt</span><span className="font-mono text-xs">{receipt.number}</span></div>
                 <div className="flex justify-between gap-3"><span className="text-muted-foreground">Date</span><span>{formatDate(receipt.createdAt)}</span></div>
+                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Subtotal</span><span>{money(receipt.subtotal, receipt.currency)}</span></div>
                 {receipt.credit > 0 && <div className="flex justify-between gap-3"><span className="text-muted-foreground">Credit</span><span>-{money(receipt.credit, receipt.currency)}</span></div>}
                 {receipt.discount > 0 && <div className="flex justify-between gap-3"><span className="text-muted-foreground">{receipt.codeLabel || 'Discount'}</span><span>-{money(receipt.discount, receipt.currency)}</span></div>}
                 <div className="flex justify-between gap-3 border-t border-border pt-2 font-semibold"><span>Paid</span><span>{money(receipt.amount, receipt.currency)}</span></div>

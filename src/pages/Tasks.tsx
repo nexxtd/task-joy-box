@@ -25,6 +25,7 @@ import TaskSideViewPanel from '@/components/shared/TaskSideViewPanel';
 import { AssignedBadge } from '@/components/shared/AssignedBadge';
 import { PlannerTableView, PlannerViewToggle, PlannerQuickFilterBar, matchesPlannerQuickFilter, type PlannerViewMode, type TableQuickFilter } from '@/components/shared/PlannerTableView';
 import { CustomDatePicker, CustomTimePicker } from '@/components/shared/CustomPickers';
+import { CustomColorPicker } from '@/components/shared/CustomColorPicker';
 import { QuickEditDateTime, QuickEditDuration, QuickEditPriorityBadge, QuickEditSelect } from '@/components/shared/QuickEditControls';
 import { startPlannerItemDrag, endPlannerItemDrag, beginPointerPlannerDrag, finishPointerPlannerDrag } from '@/lib/plannerDrag';
 import { DEFAULT_TEMPLATE_TAGS } from '../../shared/defaultTemplates';
@@ -65,6 +66,7 @@ import {
 } from 'lucide-react';
 import { useDeepFocus } from '@/hooks/useDeepFocus';
 import { useAnchoredPopup } from '@/hooks/useAnchoredPopup';
+import { useHiddenProjects } from '@/hooks/useHiddenProjects';
 import CreateTaskModal, { type CreateTaskInitialValues } from '@/components/CreateTaskModal';
 import TagsModal from '@/components/shared/TagsModal';
 import AttachmentRow from '@/components/AttachmentRow';
@@ -587,7 +589,15 @@ const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({ count, onConf
   </div>
 );
 
-const Tasks: React.FC = () => {
+export interface TasksEmbedProps {
+  /** When set, the page renders inside the Projects page: only this project's tasks, no My Tasks section, no page title / view toggle. */
+  embeddedProjectId?: number;
+  /** Forces the List or Table view while embedded (the Projects tab bar picks it). */
+  embeddedView?: PlannerViewMode;
+}
+
+const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) => {
+  const isEmbedded = embeddedProjectId != null;
   // Subscribe to language changes so dates/numbers and auto-translated JSX update straight away with no refresh.
   useLanguage();
   const {
@@ -614,7 +624,8 @@ const Tasks: React.FC = () => {
 
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
   const [sharedTags, setSharedTags] = useState<SharedTag[]>([]);
-  const [projectFilterId, setProjectFilterId] = useState<number | 'all'>('all');
+  const [projectFilterIdState, setProjectFilterId] = useState<number | 'all'>('all');
+  const projectFilterId: number | 'all' = isEmbedded ? embeddedProjectId : projectFilterIdState;
   const [projectDropdownOpen, setProjectDropdownOpen] = useState(false);
   const [tagFilterIds, setTagFilterIds] = useState<string[]>([]);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
@@ -639,7 +650,7 @@ const Tasks: React.FC = () => {
   const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
   const [sortByDueDate, setSortByDueDate] = useState(false);
   const [sortDueDateDesc, setSortDueDateDesc] = useState(false);
-  const [viewMode, setViewMode] = useState<PlannerViewMode>(() => {
+  const [viewModeState, setViewMode] = useState<PlannerViewMode>(() => {
     try {
       return localStorage.getItem('tasks_view_mode_v1') === 'table' ? 'table' : 'list';
     } catch {
@@ -647,8 +658,9 @@ const Tasks: React.FC = () => {
     }
   });
   useEffect(() => {
-    try { localStorage.setItem('tasks_view_mode_v1', viewMode); } catch {}
-  }, [viewMode]);
+    try { localStorage.setItem('tasks_view_mode_v1', viewModeState); } catch {}
+  }, [viewModeState]);
+  const viewMode: PlannerViewMode = isEmbedded ? (embeddedView ?? 'list') : viewModeState;
 
   const [addingTask, setAddingTask] = useState(false);
   const [createModalProjectId, setCreateModalProjectId] = useState<number | null | undefined>(undefined);
@@ -657,10 +669,11 @@ const Tasks: React.FC = () => {
   // with the project pre-selected so the new task is assigned to it.
   // Dashboard "Add Task" / the "Create Task" shortcut navigate here with
   // ?create=1 and open the same flow.
-  useEffect(() => { trackPageVisit('tasks'); }, []);
+  useEffect(() => { if (!isEmbedded) trackPageVisit('tasks'); }, []);
   const location = useLocation();
   const navigate = useNavigate();
   useEffect(() => {
+    if (isEmbedded) return; // the Projects page owns the URL while embedded
     const params = new URLSearchParams(location.search);
     const openId = params.get('open');
     if (openId) {
@@ -689,6 +702,7 @@ const Tasks: React.FC = () => {
   // not change (same route), so the query effect above never fires — open the
   // modal directly from the shortcut event instead.
   useEffect(() => {
+    if (isEmbedded) return; // the Projects page handles the shortcut itself
     const open = () => {
       setCreateModalProjectId(undefined);
       setAddingTask(true);
@@ -767,29 +781,19 @@ const Tasks: React.FC = () => {
   // Projects the user hid from this page (per user, persisted). Hidden
   // projects stay out of both List and Table views until shown again from the
   // Project Filter menu. Selecting a hidden project in the filter still shows it.
-  const hiddenProjectsKey = `tasks-hidden-projects-${user?.id ?? 'anon'}`;
-  const readHiddenProjects = (key: string): number[] => {
-    try {
-      const v = localStorage.getItem(key);
-      const parsed = v ? JSON.parse(v) : [];
-      return Array.isArray(parsed) ? parsed.map(Number).filter(n => !Number.isNaN(n)) : [];
-    } catch { return []; }
-  };
-  const [hiddenProjects, setHiddenProjects] = useState<number[]>(() => readHiddenProjects(hiddenProjectsKey));
-  useEffect(() => { setHiddenProjects(readHiddenProjects(hiddenProjectsKey)); }, [hiddenProjectsKey]);
+  // Optimistic: state + localStorage update on click, server sync in the
+  // background (see useHiddenProjects) — a stale response never un-hides.
+  const {
+    hiddenProjects,
+    setProjectHidden: setProjectHiddenRaw,
+    showAllHiddenProjects,
+  } = useHiddenProjects('tasks', user?.id);
   const setProjectHidden = useCallback((projectId: number, hidden: boolean) => {
-    setHiddenProjects(prev => {
-      const next = hidden
-        ? (prev.includes(projectId) ? prev : [...prev, projectId])
-        : prev.filter(id => id !== projectId);
-      try { localStorage.setItem(hiddenProjectsKey, JSON.stringify(next)); } catch { /* quota */ }
-      return next;
-    });
-  }, [hiddenProjectsKey]);
-  const showAllHiddenProjects = useCallback(() => {
-    setHiddenProjects([]);
-    try { localStorage.setItem(hiddenProjectsKey, '[]'); } catch { /* quota */ }
-  }, [hiddenProjectsKey]);
+    setProjectHiddenRaw(projectId, hidden);
+    // A project selected in the filter is always shown, so hiding it must
+    // also clear that selection or the click would appear to do nothing.
+    if (hidden) setProjectFilterId(prev => (prev === projectId ? 'all' : prev));
+  }, [setProjectHiddenRaw]);
 
   useEffect(() => { localStorage.setItem('tasks-mytasks-collapsed', String(myTasksCollapsed)); }, [myTasksCollapsed]);
   useEffect(() => { localStorage.setItem('tasks-collapsed-projects', JSON.stringify(collapsedProjects)); }, [collapsedProjects]);
@@ -2418,17 +2422,19 @@ const Tasks: React.FC = () => {
     <div className="relative h-full min-h-0 min-w-0 flex-1 flex flex-col overflow-hidden">
       <header className="page-toolbar px-4 sm:px-6 py-2 min-h-16 border-b border-border flex items-center justify-between gap-2 bg-card/30 flex-shrink-0">
         <div className="page-toolbar-title flex items-baseline gap-2 min-w-0 flex-1">
-          <h1 className="text-base font-bold text-foreground truncate">All Tasks</h1>
+          <h1 className="text-base font-bold text-foreground truncate">{isEmbedded ? 'Tasks' : 'All Tasks'}</h1>
           <p className="hidden sm:block text-xs text-muted-foreground truncate">{matchingCount} tasks matching filters</p>
         </div>
         <div className="page-toolbar-actions flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-          <PlannerViewToggle
-            value={viewMode}
-            onChange={(mode) => {
-              trackUsage('tasks', `view-${mode}`);
-              setViewMode(mode);
-            }}
-          />
+          {!isEmbedded && (
+            <PlannerViewToggle
+              value={viewMode}
+              onChange={(mode) => {
+                trackUsage('tasks', `view-${mode}`);
+                setViewMode(mode);
+              }}
+            />
+          )}
 
           <button
             onClick={() => {
@@ -2562,7 +2568,7 @@ const Tasks: React.FC = () => {
           </div>
 
           <button
-            onClick={() => { trackUsage('tasks', 'new-task'); setAddingTask(true); }}
+            onClick={() => { trackUsage('tasks', 'new-task'); if (isEmbedded) setCreateModalProjectId(embeddedProjectId); setAddingTask(true); }}
             className="flex items-center gap-2 px-3 sm:px-4 py-2.5 min-h-[44px] text-sm bg-primary text-primary-foreground rounded-xl font-bold hover:bg-primary/90 transition-all"
           >
             <Plus className="w-4 h-4" />
@@ -2644,6 +2650,7 @@ const Tasks: React.FC = () => {
             />
           </div>
 
+          {!isEmbedded && (
           <div className="relative">
             <button
               onClick={() => setProjectDropdownOpen(prev => !prev)}
@@ -2716,6 +2723,8 @@ const Tasks: React.FC = () => {
             )}
           </div>
 
+          )}
+
           <div className="page-filter-actions ml-auto flex items-center gap-2">
             <button
               onClick={toggleSortByDueDate}
@@ -2784,7 +2793,8 @@ const Tasks: React.FC = () => {
               projectGroups={projectTaskGroups}
               collapsedProjects={collapsedProjects}
               onToggleProjectCollapse={(projectId) => setCollapsedProjects(prev => prev.includes(projectId) ? prev.filter(id => id !== projectId) : [...prev, projectId])}
-              onHideProject={(projectId) => setProjectHidden(projectId, true)}
+              onHideProject={isEmbedded ? undefined : (projectId) => setProjectHidden(projectId, true)}
+              hidePersonalSection={isEmbedded}
               collapsedColumns={collapsedColumns}
               onToggleColumnCollapse={(columnId) => setCollapsedColumns(prev => prev.includes(columnId) ? prev.filter(id => id !== columnId) : [...prev, columnId])}
               isTaskDragging={isTaskDragging}
@@ -2816,7 +2826,7 @@ const Tasks: React.FC = () => {
           ) : (
             <>
           {/* MY TASKS section — always mounted so active & completed drops work cleanly */}
-          {(() => {
+          {!isEmbedded && (() => {
             const myCompleted = filtered.completed.filter(t => !t.projectId);
             const hideIdleActiveGap =
               !isTaskDragging && (myTasksCollapsed || (myTasksGroup.length === 0 && myCompleted.length > 0));
@@ -2871,7 +2881,7 @@ const Tasks: React.FC = () => {
             );
           })()}
 
-          {myTasksGroup.length > 0 && projectTaskGroups.length > 0 && <div className="w-full h-0.5 bg-border/40 my-4" />}
+          {!isEmbedded && myTasksGroup.length > 0 && projectTaskGroups.length > 0 && <div className="w-full h-0.5 bg-border/40 my-4" />}
 
           {/* Project sections */}
           {projectTaskGroups.map(({ project, tasks, columnGroups, uncategorized, uncategorizedCompleted }, idx) => {
@@ -2893,15 +2903,15 @@ const Tasks: React.FC = () => {
                   <span className="text-xs font-bold tracking-wider text-foreground truncate min-w-0">{project.name}</span>
                   <span className="text-[10px] text-muted-foreground/50 ml-1 flex-shrink-0">({tasks.length})</span>
                 </button>
-                <button
+                {!isEmbedded && <button
                   type="button"
                   onClick={() => setProjectHidden(project.id, true)}
                   title="Hide project from this page"
                   aria-label={`Hide ${project.name}`}
-                  className="flex-shrink-0 p-1.5 rounded-lg text-muted-foreground/60 hover:text-foreground hover:bg-muted/50 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 transition-all"
+                  className="flex-shrink-0 p-1.5 rounded-lg text-muted-foreground/40 hover:text-foreground hover:bg-muted/50 group-hover/project:text-muted-foreground focus-visible:text-foreground transition-colors"
                 >
                   <EyeOff className="w-3.5 h-3.5" />
-                </button>
+                </button>}
                 </div>
                 {(!isProjectCollapsed || isTaskDragging) && (
                 <div className="pl-4 space-y-1.5">
@@ -3026,6 +3036,23 @@ const Tasks: React.FC = () => {
           })}
             </>
           )}
+          {!isEmbedded && projectFilterId === 'all' && (() => {
+            const hiddenCount = projects.filter(project => hiddenProjects.includes(project.id)).length;
+            if (hiddenCount === 0) return null;
+            return (
+              <div className="mt-4 mb-2 flex items-center justify-center gap-2 text-[11px] text-muted-foreground">
+                <EyeOff className="w-3.5 h-3.5" />
+                <span>{hiddenCount} hidden {hiddenCount === 1 ? 'project' : 'projects'}</span>
+                <button
+                  type="button"
+                  onClick={showAllHiddenProjects}
+                  className="px-2 py-0.5 rounded-md font-semibold text-primary hover:bg-primary/10 transition-colors"
+                >
+                  Show hidden
+                </button>
+              </div>
+            );
+          })()}
         </div>
         </DragDropContext>
       </div>
@@ -4440,6 +4467,12 @@ const Tasks: React.FC = () => {
                       />
                     ))}
                   </div>
+                  <CustomColorPicker
+                    className="mt-3"
+                    value={columnEditColor && columnEditColor.startsWith('#') ? columnEditColor : ''}
+                    onChange={hex => setColumnEditColor(hex)}
+                    presets={COLUMN_COLORS}
+                  />
                 </div>
                 <div>
                   <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">Icon</label>

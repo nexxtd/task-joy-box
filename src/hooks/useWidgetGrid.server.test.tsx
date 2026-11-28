@@ -67,19 +67,45 @@ describe('useWidgetGrid server persistence (serverKey)', () => {
     unmount();
   });
 
-  it('rolls back and shows an error when the save fails', async () => {
+  it('keeps the local change when the save fails and re-uploads it on the next load', async () => {
+    let putOk = false;
     fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
       init?.method === 'PUT'
-        ? { ok: false, json: async () => ({}) }
-        : { ok: true, json: async () => ({ layout: null, customized: false, updatedAt: null }) });
+        ? { ok: putOk, json: async () => ({}) }
+        // The server still holds an older customized layout.
+        : { ok: true, json: async () => ({ layout: initial, customized: true, updatedAt: 'x' }) });
+    let unmount = mount();
+    await flush(); await flush();
+    act(() => api.removeWidget('a'));
+    await act(async () => { vi.advanceTimersByTime(600); });
+    await flush(); await flush();
+    expect(api.layout.map(w => w.id)).toEqual(['b']);
+    expect(localStorage.getItem('sync-test__unsynced')).toBe('1');
+    unmount();
+
+    // Reload: the stale server copy must not overwrite the newer local layout.
+    putOk = true;
+    fetchMock.mockClear();
+    unmount = mount();
+    await flush(); await flush(); await flush();
+    expect(api.layout.map(w => w.id)).toEqual(['b']);
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(JSON.parse(put![1].body).layout.map((w: { id: string }) => w.id)).toEqual(['b']);
+    await flush();
+    expect(localStorage.getItem('sync-test__unsynced')).toBeNull();
+    unmount();
+  });
+
+  it('flushes a pending debounced save on unmount instead of dropping it', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ layout: null, customized: false, updatedAt: null }) });
     const unmount = mount();
     await flush();
     act(() => api.removeWidget('a'));
-    expect(api.layout.map(w => w.id)).toEqual(['b']);
-    await act(async () => { vi.advanceTimersByTime(600); });
-    await flush(); await flush();
-    expect(api.layout.map(w => w.id).sort()).toEqual(['a', 'b']);
-    expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
     unmount();
+    await flush();
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(put).toBeTruthy();
+    expect(put![1].keepalive).toBe(true);
+    expect(JSON.parse(put![1].body).layout.map((w: { id: string }) => w.id)).toEqual(['b']);
   });
 });

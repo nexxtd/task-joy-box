@@ -192,31 +192,81 @@ describe('project chat window controls', () => {
     });
     expect(onPopOutToSide).toHaveBeenCalledWith('floating', expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }));
   });
-  it('posts a link card when a pangea drag ends over the chat even if the release event was missed', async () => {
+  it('attaches a pangea-dragged task to the composer even if the release event was missed, then sends it with the message', async () => {
     const { beginPointerPlannerDrag, finishPointerPlannerDrag } = await import('@/lib/plannerDrag');
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => ({
       ok: true,
       json: async () => (init?.method === 'POST'
-        ? { message: { id: 9, message: '', userId: 1, authorName: 'Me', createdAt: new Date().toISOString(), linkedType: 'task', linkedId: 't1', linkedTitle: 'Ship it' } }
+        ? { message: { id: 9, message: 'see this', userId: 1, authorName: 'Me', createdAt: new Date().toISOString(), linkedType: 'task', linkedId: 't1', linkedTitle: 'Ship it' } }
         : { messages: [] }),
     }));
     vi.stubGlobal('fetch', fetchMock);
+    const onOpenTask = vi.fn();
     await act(async () => root.render(
-      <ProjectConversation {...props} tasks={[{ id: 't1', title: 'Ship it' }]} mode="floating" />,
+      <ProjectConversation {...props} tasks={[{ id: 't1', title: 'Ship it' }]} mode="floating" onOpenTask={onOpenTask} />,
     ));
     const chat = document.querySelector<HTMLElement>('[data-planner-chat-dropzone]')!;
     const original = document.elementsFromPoint;
     document.elementsFromPoint = (() => [chat]) as typeof document.elementsFromPoint;
     try {
       act(() => beginPointerPlannerDrag({ type: 'task', id: 't1', title: 'Ship it', projectId: null }));
-      expect(document.body.textContent).toContain('Drop here to share');
+      expect(document.body.textContent).toContain('Drop here to attach');
       act(() => pointer(window, 'pointermove', 600, 300));
       let handled = false;
       await act(async () => { handled = finishPointerPlannerDrag(); });
       expect(handled).toBe(true);
-      expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(true);
+      // Dropping only attaches a card to the composer; nothing is posted yet.
+      expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false);
       expect(document.body.textContent).toContain('Ship it');
-      expect(document.body.textContent).not.toContain('Drop here to share');
+      expect(document.body.textContent).not.toContain('Drop here to attach');
+      const open = document.querySelector<HTMLButtonElement>('button[title="Open task"]');
+      expect(open).not.toBeNull();
+      act(() => open!.click());
+      expect(onOpenTask).toHaveBeenCalledWith('t1');
+    } finally {
+      document.elementsFromPoint = original;
+    }
+    const textarea = document.querySelector<HTMLTextAreaElement>('textarea')!;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    act(() => {
+      setValue.call(textarea, 'see this');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    const post = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+    expect(post).toBeDefined();
+    const body = (post![1] as RequestInit).body as FormData;
+    expect(body.get('message')).toBe('see this');
+    expect(body.get('linkedType')).toBe('task');
+    expect(body.get('linkedId')).toBe('t1');
+    expect(body.get('linkedTitle')).toBe('Ship it');
+  });
+
+  it('attaches a natively dragged task when dragend lands on the chat without a drop event', async () => {
+    const { startPlannerItemDrag } = await import('@/lib/plannerDrag');
+    await act(async () => root.render(
+      <ProjectConversation {...props} tasks={[{ id: 't2', title: 'Write docs' }]} mode="docked" />,
+    ));
+    const chat = document.querySelector<HTMLElement>('[data-planner-chat-dropzone]')!;
+    const original = document.elementsFromPoint;
+    document.elementsFromPoint = (() => [chat]) as typeof document.elementsFromPoint;
+    try {
+      const row = document.createElement('div');
+      document.body.appendChild(row);
+      const dataTransfer = { setData: vi.fn(), effectAllowed: 'all' };
+      act(() => {
+        startPlannerItemDrag({ target: row, dataTransfer, nativeEvent: new Event('dragstart') } as unknown as React.DragEvent,
+          { type: 'task', id: 't2', title: 'Write docs', projectId: null });
+      });
+      act(() => {
+        window.dispatchEvent(new MouseEvent('dragover', { clientX: 300, clientY: 300 }));
+        window.dispatchEvent(new MouseEvent('dragend', { clientX: 300, clientY: 300 }));
+      });
+      expect(document.body.textContent).toContain('Write docs');
+      expect(document.querySelector('button[title="Remove link"]')).not.toBeNull();
+      row.remove();
     } finally {
       document.elementsFromPoint = original;
     }

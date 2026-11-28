@@ -57,6 +57,7 @@ const emptyCoupon = { code: '', discountType: 'percentage', discountValue: '20',
 export const AdminPricingSection: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [content, setContent] = useState<Content | null>(null);
+  const [defaults, setDefaults] = useState<Content | null>(null);
   const [prices, setPrices] = useState<Record<'premium' | 'pro', Record<Period, string>> | null>(null);
   const [currencies, setCurrencies] = useState<CurrencyRow[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
@@ -70,6 +71,7 @@ export const AdminPricingSection: React.FC = () => {
     try {
       const [d, c] = await Promise.all([api<any>('/api/pricing/admin'), api<Coupon[]>('/api/pricing/admin/coupons')]);
       setContent(d.content);
+      setDefaults(d.defaults || null);
       setPrices({
         premium: { monthly: String(d.prices.premium.monthly), yearly: String(d.prices.premium.yearly) },
         pro: { monthly: String(d.prices.pro.monthly), yearly: String(d.prices.pro.yearly) },
@@ -285,7 +287,7 @@ export const AdminPricingSection: React.FC = () => {
 
       {/* Compare table */}
       <section className={card}>
-        <SectionTitle title="Compare plans table" hint="Use yes for a tick, no (or blank) for a dash, anything else shows as a short note." action={<SaveButton onClick={saveContent} saving={saving === 'content'} />} />
+        <SectionTitle title="Compare plans table" hint="Use yes for a tick, no (or blank) for a dash, anything else shows as a short note. Groups are the app pages from the plans doc." action={<div className="flex items-center gap-2">{defaults && <button type="button" onClick={() => setContent({ ...content, compare: defaults.compare })} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground">Reset to defaults</button>}<SaveButton onClick={saveContent} saving={saving === 'content'} /></div>} />
         <div className="space-y-4">
           {content.compare.map((g, gi) => {
             const setGroup = (patch: Partial<CompareGroup>) => setContent({ ...content, compare: content.compare.map((x, j) => (j === gi ? { ...x, ...patch } : x)) });

@@ -40,7 +40,7 @@ export const FocusMascot: React.FC<Props> = ({ isRunning, timeLeft, totalSecs, c
   const text = message || (summary?.sessionsToday ? 'Ready for another round?' : 'Time for Deep Focus?');
   return (
     <div className={'flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-3 min-w-0 ' + className}>
-      <Mascot config={summary?.mascot} size={56} mood={isRunning && mood === 'calm' ? 'focus' : mood} />
+      <Mascot config={summary?.mascot} level={summary?.level} size={64} mood={isRunning && mood === 'calm' ? 'focus' : mood} />
       <div className="mascot-bubble flex-1 min-w-0" key={text} aria-live="polite">{text}</div>
     </div>
   );

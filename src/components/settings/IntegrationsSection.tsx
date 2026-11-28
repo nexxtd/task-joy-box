@@ -159,20 +159,29 @@ export default function IntegrationsSection() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const clean = () => {
-      ['connected', 'imported', 'integrationError', 'integrationErrorReason', 'trelloCallback'].forEach(k => params.delete(k));
+      ['connected', 'imported', 'integrationError', 'integrationErrorReason', 'trelloCallback', 'trelloError'].forEach(k => params.delete(k));
       const qs = params.toString();
       window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
     };
     // Trello's own "Allow" screen returns the token in the URL fragment.
     if (params.get('trelloCallback') === '1') {
+      // The server's /api/integrations/trello/return page stashes it in
+      // sessionStorage (fragment as fallback) before sending us here.
       const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-      const token = hash.get('token') || '';
-      const hashError = hash.get('error') || '';
+      let storedToken = '';
+      try {
+        storedToken = sessionStorage.getItem('trello_oauth_token') || '';
+        sessionStorage.removeItem('trello_oauth_token');
+      } catch {}
+      const token = hash.get('token') || storedToken;
+      const hashError = hash.get('error') || params.get('trelloError') || '';
       // Strip the token from the address bar before anything else runs.
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       clean();
       if (!token) {
-        const desc = hashError ? 'Trello sign-in was cancelled.' : 'Trello did not return an access token. Please try again.';
+        const desc = hashError && hashError !== 'no_token'
+          ? 'Trello sign-in was cancelled.'
+          : 'Trello did not return an access token. Please try again, or connect with an API token below.';
         toast({ title: 'Connection failed', description: desc, variant: 'destructive' });
         setTrelloOauthErrorBanner(desc);
         setShowTrelloTokenForm(true);
@@ -944,7 +953,7 @@ function TrelloCard({
       response_type: 'token',
       callback_method: 'fragment',
       key,
-      return_url: `${window.location.origin}/settings?tab=account&trelloCallback=1`,
+      return_url: `${window.location.origin}/api/integrations/trello/return`,
     });
     window.location.href = `https://trello.com/1/authorize?${params.toString()}`;
   };

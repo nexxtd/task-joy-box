@@ -4,6 +4,7 @@ import Mascot from './MascotFigure';
 import { useXpSummary, type XpSummary } from './useXp';
 import { pickMascotMessage, fetchReferralMessage } from './mascotMessages';
 import { useBoardContext } from '@/context/BoardContext';
+import { mascotName } from '../../../shared/mascots';
 import type { DashboardWidgetRenderContext } from '@/lib/dashboardWidgetRegistry';
 import './mascot.css';
 
@@ -53,8 +54,8 @@ export const MascotStreakBody: React.FC<DashboardWidgetRenderContext> = ({ densi
   return (
     <div className="xp-widget">
       <div className="flex items-center gap-3 h-full min-w-0 xp-stack-sm">
-        <button type="button" onClick={() => navigate('/settings?tab=mascot')} className="flex-shrink-0 self-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={'Customise ' + s.mascot.name}>
-          <Mascot config={s.mascot} size={size} mood={msg.mood} />
+        <button type="button" onClick={() => navigate('/mascot')} className="flex-shrink-0 self-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={'Open ' + mascotName(s.mascot) + "'s page"}>
+          <Mascot config={s.mascot} level={s.level} size={size} mood={msg.mood} />
         </button>
         <div className="flex-1 min-w-0 flex flex-col gap-2">
           {!tiny && <div className="mascot-bubble xp-hide-xs" key={msg.text}>{msg.text}</div>}
@@ -164,13 +165,55 @@ export const WeeklyXpFocusCard: React.FC<{ className?: string }> = ({ className 
   );
 };
 
+/** Insights grid widget: XP next to focus minutes for the last 7 days, sized to its box. */
+export const WeeklyXpFocusBody: React.FC<DashboardWidgetRenderContext> = ({ density }) => {
+  const { summary: s, error } = useXpSummary();
+  if (!s) return <Loading error={error} />;
+  const maxXp = Math.max(1, ...s.weekly.map(d => d.xp));
+  const maxFocus = Math.max(1, ...s.weekly.map(d => d.focusMinutes));
+  const totalXp = s.weekly.reduce((a, d) => a + d.xp, 0);
+  const totalFocus = s.weekly.reduce((a, d) => a + d.focusMinutes, 0);
+  const tiny = density === 'tiny';
+  return (
+    <div className="xp-widget h-full flex flex-col min-h-0">
+      <div className="flex items-baseline justify-between gap-3 flex-wrap min-w-0">
+        <p className="text-xs text-muted-foreground truncate">
+          <span className="text-base font-black tabular-nums text-foreground">{totalXp}</span> XP · <span className="font-semibold text-foreground tabular-nums">{totalFocus}</span> focus min{!tiny && <> · level {s.level}</>}
+        </p>
+        {(density === 'medium' || density === 'large') && (
+          <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: XP_COLOR }} />XP</span>
+            <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: FOCUS_COLOR }} />Focus min</span>
+          </div>
+        )}
+      </div>
+      {!tiny && (
+        <div className="grid grid-cols-7 gap-1.5 sm:gap-3 items-end flex-1 min-h-[56px] mt-2">
+          {s.weekly.map(d => {
+            const label = new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'narrow' });
+            return (
+              <div key={d.date} className="flex flex-col items-center gap-1 h-full min-w-0" title={d.date + ': ' + d.xp + ' XP, ' + d.focusMinutes + ' focus min'}>
+                <div className="flex-1 w-full flex items-end justify-center gap-0.5 sm:gap-1">
+                  <span className="w-1/3 max-w-[14px] rounded-t" style={{ height: Math.max(2, (d.xp / maxXp) * 100) + '%', background: XP_COLOR, opacity: d.xp ? 1 : 0.25 }} />
+                  <span className="w-1/3 max-w-[14px] rounded-t" style={{ height: Math.max(2, (d.focusMinutes / maxFocus) * 100) + '%', background: FOCUS_COLOR, opacity: d.focusMinutes ? 1 : 0.25 }} />
+                </div>
+                <span className={'text-[10px] ' + (d.date === s.today ? 'font-bold text-foreground' : 'text-muted-foreground')}>{label}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 /** Profile: level + longest streak. */
 export const XpProfileBadge: React.FC<{ className?: string }> = ({ className = '' }) => {
   const { summary: s } = useXpSummary();
   if (!s) return null;
   return (
     <div className={'flex items-center gap-3 p-4 bg-card border border-border rounded-xl min-w-0 ' + className}>
-      <Mascot config={s.mascot} size={52} />
+      <Mascot config={s.mascot} level={s.level} size={52} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-sm">
           <span className="font-bold text-foreground">Level {s.level}</span>

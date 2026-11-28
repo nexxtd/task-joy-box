@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { db } from '../db.js';
+import { db, pool } from '../db.js';
 import { users, userSettings, type UpdateUserSettings } from '../../shared/schema.js';
 import { eq } from 'drizzle-orm';
 import { requireAuth } from '../middleware/auth.js';
@@ -75,6 +75,79 @@ router.get('/public', async (_req, res) => {
   } catch (error) {
     console.error('Error fetching public settings:', error);
     res.status(500).json({ error: 'Failed to fetch public settings' });
+  }
+});
+
+// ── Hidden projects (Tasks / Notes pages) ───────────────────────────────────
+// Stored as JSON text { tasks: number[], notes: number[] } in
+// user_settings.hidden_projects. The column is added lazily so older DBs work.
+const HIDDEN_PAGES = new Set(['tasks', 'notes']);
+let hiddenColumnReady: Promise<void> | null = null;
+const ensureHiddenColumn = () => {
+  if (!hiddenColumnReady) {
+    hiddenColumnReady = pool
+      .query('ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS hidden_projects TEXT')
+      .then(() => undefined)
+      .catch((e) => { hiddenColumnReady = null; throw e; });
+  }
+  return hiddenColumnReady;
+};
+const parseHidden = (raw: unknown): Record<string, number[]> => {
+  try {
+    const obj = typeof raw === 'string' && raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+  } catch { return {}; }
+};
+const cleanIds = (v: unknown): number[] =>
+  Array.isArray(v)
+    ? Array.from(new Set(v.map(Number).filter((n) => Number.isInteger(n) && n > 0))).slice(0, 1000)
+    : [];
+
+router.get('/hidden-projects', requireAuth, async (req, res) => {
+  try {
+    const userId = (req as any).userId;
+    await ensureHiddenColumn();
+    const { rows } = await pool.query('SELECT hidden_projects FROM user_settings WHERE user_id = $1 LIMIT 1', [userId]);
+    const all = parseHidden(rows[0]?.hidden_projects);
+    const page = String(req.query.page || '');
+    res.set('Cache-Control', 'no-store');
+    if (HIDDEN_PAGES.has(page)) return res.json({ page, ids: cleanIds(all[page]) });
+    res.json({ tasks: cleanIds(all.tasks), notes: cleanIds(all.notes) });
+  } catch (error) {
+    console.error('Error fetching hidden projects:', error);
+    res.status(500).json({ error: 'Failed to fetch hidden projects' });
+  }
+});
+
+router.put('/hidden-projects', requireAuth, async (req, res) => {
+  try {
+    const userId = (req as any).userId;
+    const page = String(req.body?.page || '');
+    if (!HIDDEN_PAGES.has(page)) return res.status(400).json({ error: 'Invalid page' });
+    const ids = cleanIds(req.body?.ids);
+    await ensureHiddenColumn();
+    const [existing] = await db.select({ id: userSettings.id }).from(userSettings).where(eq(userSettings.userId, userId)).limit(1);
+    if (!existing) {
+      await db.insert(userSettings).values({ userId, ...(await getNewUserAppearanceDefaults()) } as any).onConflictDoNothing();
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query('SELECT hidden_projects FROM user_settings WHERE user_id = $1 FOR UPDATE', [userId]);
+      const all = parseHidden(rows[0]?.hidden_projects);
+      all[page] = ids;
+      await client.query('UPDATE user_settings SET hidden_projects = $2, updated_at = NOW() WHERE user_id = $1', [userId, JSON.stringify(all)]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+    res.json({ page, ids });
+  } catch (error) {
+    console.error('Error saving hidden projects:', error);
+    res.status(500).json({ error: 'Failed to save hidden projects' });
   }
 });
 

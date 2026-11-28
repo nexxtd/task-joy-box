@@ -23,17 +23,14 @@ async function getClickupOAuthConfig() {
 }
 
 async function getTrelloOAuthConfig() {
-  const [dbApiKey, dbClientId, dbSecret, enabled] = await Promise.all([
+  const [dbApiKey, enabled] = await Promise.all([
     getSetting('integration_trello_api_key', ''),
-    getSetting('integration_trello_client_id', ''),
-    getSetting('integration_trello_client_secret', ''),
     getSettingBoolean('enable_trello_integration', true),
   ]);
   const globalEnabled = (await getSettingBoolean('feature_integrations_enabled', true)) && enabled;
+  // Trello's own authorize flow only needs the Power-Up API key.
   const apiKey = (process.env.TRELLO_API_KEY || dbApiKey || '').trim();
-  const clientId = (process.env.TRELLO_CLIENT_ID || dbClientId || process.env.TRELLO_API_KEY || dbApiKey || '').trim();
-  const clientSecret = (process.env.TRELLO_CLIENT_SECRET || dbSecret || '').trim();
-  return { enabled: globalEnabled, apiKey, clientId, clientSecret };
+  return { enabled: globalEnabled, apiKey };
 }
 
 function normalizeTrelloTokenInput(rawToken: string, rawApiKey: string) {
@@ -167,7 +164,7 @@ router.post('/clickup/connect', requireAuth, async (req: AuthRequest, res: Respo
 
 // ---------------------------------------------------------------------------
 // One-click sign-in (OAuth) + optional token connect fallback
-// Env: CLICKUP_CLIENT_ID, CLICKUP_CLIENT_SECRET, TRELLO_CLIENT_ID, TRELLO_CLIENT_SECRET
+// Env: CLICKUP_CLIENT_ID, CLICKUP_CLIENT_SECRET, TRELLO_API_KEY
 // ---------------------------------------------------------------------------
 const OAUTH_SECRET = process.env.SESSION_SECRET || process.env.JWT_SECRET || 'planora-integrations';
 const OAUTH_AES_KEY = crypto.createHash('sha256').update(OAUTH_SECRET).digest();
@@ -379,16 +376,17 @@ router.get('/clickup/callback', async (req: AuthRequest, res: Response) => {
 });
 
 // ---- Trello ----
-// Trello OAuth 2.0 (Atlassian OAuth + PKCE) AND REST Key+Token connect.
-// Env: TRELLO_CLIENT_ID (falls back to TRELLO_API_KEY), TRELLO_CLIENT_SECRET.
+// Trello's REST API (api.trello.com) does not accept Atlassian OAuth 2.0 (3LO)
+// tokens, so "Sign in with Trello" uses Trello's own authorize screen:
+//   https://trello.com/1/authorize?...&response_type=token&key=TRELLO_API_KEY&return_url=...
+// Trello appends the user token to return_url as a URL fragment (#token=...).
+// The fragment never reaches a server, so return_url points at /trello/return,
+// a tiny page that hands the token to the Settings page, which posts it to
+// /trello/connect. That route validates it via GET /members/me and stores it.
+// Env: TRELLO_API_KEY (or Admin > Settings > Integrations). The app origin must
+// be listed under the Power-Up's "Allowed origins" at trello.com/power-ups/admin.
 const TRELLO_API = 'https://api.trello.com/1';
-const ATLASSIAN_TOKEN_URL = 'https://auth.atlassian.com/oauth/token';
-const TRELLO_SCOPES = 'read:member:trello read:board:trello read:organization:trello offline_access';
-const trelloClientId = () => (process.env.TRELLO_CLIENT_ID || process.env.TRELLO_API_KEY || '').trim();
-const trelloRedirectUri = (req: AuthRequest) => {
-  if (process.env.TRELLO_REDIRECT_URI?.trim()) return process.env.TRELLO_REDIRECT_URI.trim();
-  return `${requestOriginBase(req)}/api/integrations/trello/callback`;
-};
+const TRELLO_APP_NAME = (process.env.TRELLO_APP_NAME || 'Planora').trim() || 'Planora';
 
 async function trelloFetch(path: string, auth: string | { token: string; apiKey?: string }) {
   const token = typeof auth === 'string' ? auth : auth.token;
@@ -406,145 +404,76 @@ async function trelloFetch(path: string, auth: string | { token: string; apiKey?
   return r.json();
 }
 
-async function trelloTokenRequest(body: Record<string, string>) {
-  const { clientId, clientSecret } = await getTrelloOAuthConfig();
-  const r = await fetch(ATLASSIAN_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, ...body }),
-  });
-  const data: any = await r.json().catch(() => ({}));
-  if (!r.ok || !data.access_token) throw new Error(data.error_description || data.error || `Token request failed (${r.status})`);
-  return data as { access_token: string; refresh_token?: string; expires_in?: number };
-}
-
-/** Returns valid auth credentials for the user's Trello connection, refreshing OAuth tokens when expired. */
+/** Returns key+token credentials for the user's Trello connection. */
 async function getTrelloAccessAuth(conn: typeof connectedAccounts.$inferSelect): Promise<string | { token: string; apiKey?: string }> {
   let meta: any = {};
   try { meta = JSON.parse(conn.metadata || '{}'); } catch {}
-  if (meta.apiKey) {
-    return { token: conn.accessToken, apiKey: meta.apiKey };
-  }
-  if (!meta.refreshToken || Date.now() < Number(meta.expiresAt || 0) - 60_000) return conn.accessToken;
-  const t = await trelloTokenRequest({ grant_type: 'refresh_token', refresh_token: meta.refreshToken });
-  const nextMeta = { ...meta, refreshToken: t.refresh_token || meta.refreshToken, expiresAt: Date.now() + (t.expires_in || 3600) * 1000 };
-  await db.update(connectedAccounts)
-    .set({ accessToken: t.access_token, metadata: JSON.stringify(nextMeta), updatedAt: new Date().toISOString() })
-    .where(eq(connectedAccounts.id, conn.id));
-  return t.access_token;
+  if (meta.apiKey) return { token: conn.accessToken, apiKey: meta.apiKey };
+  const { apiKey } = await getTrelloOAuthConfig();
+  return apiKey ? { token: conn.accessToken, apiKey } : conn.accessToken;
 }
 
-const b64url = (buf: Buffer) => buf.toString('base64url');
-
-// Trello: start sign-in (PKCE verifier sealed inside signed state + fallback cookie)
+// Trello: start sign-in. Returns Trello's own authorize URL.
 router.get('/trello/auth', requireAuth, async (req: AuthRequest, res: Response) => {
   const returnOrigin = requestOriginBase(req);
-  const { apiKey: trelloApiKey, clientId, clientSecret, enabled } = await getTrelloOAuthConfig();
+  const { apiKey: trelloApiKey, enabled } = await getTrelloOAuthConfig();
   if (!enabled) {
     return res.status(403).json({ error: 'Trello integration is currently disabled by your administrator.' });
   }
-
-  // Preferred: Trello's own "Allow access" screen (trello.com/1/authorize).
-  // Needs a Trello Power-Up API key (TRELLO_API_KEY), with the app origin
-  // listed under the Power-Up's "Allowed origins". Trello sends the token
-  // back in the URL fragment, which the Settings page posts to /trello/connect.
-  if (trelloApiKey) {
-    const params = new URLSearchParams({
-      expiration: 'never',
-      name: 'Planora',
-      scope: 'read',
-      response_type: 'token',
-      callback_method: 'fragment',
-      key: trelloApiKey,
-      return_url: `${returnOrigin}/settings?tab=account&trelloCallback=1`,
-    });
-    return res.json({ authUrl: `https://trello.com/1/authorize?${params.toString()}`, flow: 'trello_token' });
-  }
-
-  if (!clientId || !clientSecret) {
+  if (!trelloApiKey) {
     return res.status(503).json({
-      error: 'Sign in with Trello is not set up on this server: TRELLO_API_KEY is missing (or, for Atlassian OAuth, TRELLO_CLIENT_ID and TRELLO_CLIENT_SECRET). Set them as server env vars or in Admin > Settings > Integrations. For now, use "Use API Token" with your Trello API key and token.',
-      missing: clientId ? ['TRELLO_CLIENT_SECRET'] : ['TRELLO_API_KEY'],
+      error: 'Sign in with Trello is not set up on this server: TRELLO_API_KEY is not configured. An administrator can add it as a server environment variable or in Admin > Settings > Integrations. For now, use "Use API Token" with your own Trello API key and token.',
+      missing: ['TRELLO_API_KEY'],
     });
   }
-  const redirectUri = trelloRedirectUri(req);
-  const verifier = b64url(crypto.randomBytes(32));
-  const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
-  const nonce = b64url(crypto.randomBytes(16));
-  const sealedPkce = encryptSecretPayload({ verifier, redirectUri });
-  const state = signOAuthState({ userId: req.userId, ts: Date.now(), nonce, returnOrigin, pkce: sealedPkce });
-  res.cookie('trello_pkce', `${nonce}.${verifier}`, {
-    httpOnly: true,
-    secure: isSecureRequest(req),
-    sameSite: 'lax',
-    maxAge: 15 * 60 * 1000,
-    path: '/api/integrations/trello',
-  });
-  // Trello OAuth 2.0 on auth.atlassian.com does not take audience=api.atlassian.com
   const params = new URLSearchParams({
-    client_id: clientId,
-    scope: TRELLO_SCOPES,
-    redirect_uri: redirectUri,
-    state,
-    response_type: 'code',
-    prompt: 'consent',
-    code_challenge: challenge,
-    code_challenge_method: 'S256',
+    expiration: 'never',
+    name: TRELLO_APP_NAME,
+    scope: 'read',
+    response_type: 'token',
+    callback_method: 'fragment',
+    key: trelloApiKey,
+    return_url: `${returnOrigin}/api/integrations/trello/return`,
   });
-  res.json({ authUrl: `https://auth.atlassian.com/authorize?${params.toString()}`, redirectUri });
+  res.json({ authUrl: `https://trello.com/1/authorize?${params.toString()}`, flow: 'trello_token' });
 });
 
-// Trello: OAuth callback — exchange code, save, import everything, return to Settings
-router.get('/trello/callback', async (req: AuthRequest, res: Response) => {
-  const { code, state, error, error_description } = req.query as Record<string, string>;
-  const st = verifyOAuthState(state || '');
-  const baseOrigin = isSafeAppOrigin(st?.returnOrigin || null, req) ? st.returnOrigin : frontendBase();
-  const back = (q: string) => res.redirect(`${baseOrigin}/settings?tab=account&${q}`);
-
-  const cookie = String(req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith('trello_pkce='))?.slice('trello_pkce='.length) || '';
-  const [cookieNonce, cookieVerifier] = decodeURIComponent(cookie).split('.');
-  res.clearCookie('trello_pkce', { path: '/api/integrations/trello' });
-
-  if (error || !code) {
-    const reason = encodeURIComponent(String(error_description || error || 'Sign-in was denied or cancelled.').slice(0, 180));
-    return back(`integrationError=trello_${encodeURIComponent(error || 'denied')}&integrationErrorReason=${reason}`);
-  }
-  if (!st) {
-    return back('integrationError=trello_expired&integrationErrorReason=' + encodeURIComponent('Sign-in state expired. Please try again.'));
-  }
-
-  const pkceFromState = st.pkce ? decryptSecretPayload(st.pkce) : null;
-  const verifier = pkceFromState?.verifier || (cookieNonce === st.nonce ? cookieVerifier : '');
-  const usedRedirectUri = pkceFromState?.redirectUri || trelloRedirectUri(req);
-
-  if (!verifier) {
-    return back('integrationError=trello_expired&integrationErrorReason=' + encodeURIComponent('PKCE session could not be verified.'));
-  }
+// Trello: return_url target. Trello puts the token in the URL fragment, which
+// only the browser can read, so this page moves it into sessionStorage (same
+// origin as the app) and continues to Settings, which finishes the connection.
+router.get('/trello/return', (_req: AuthRequest, res: Response) => {
+  const nonce = crypto.randomBytes(16).toString('base64');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'`);
+  res.send(`<!doctype html><html><head><meta charset="utf-8"><title>Connecting Trello…</title></head>
+<body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;color:#555">
+<p>Connecting your Trello account…</p>
+<script nonce="${nonce}">
+(function () {
+  var hash = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+  var token = hash.get('token') || '';
+  var err = hash.get('error') || '';
+  var next = '/settings?tab=account&trelloCallback=1';
   try {
-    const t = await trelloTokenRequest({ grant_type: 'authorization_code', code, redirect_uri: usedRedirectUri, code_verifier: verifier });
-    const me: any = await trelloFetch('/members/me?fields=username,fullName,email,avatarUrl', t.access_token);
-    await saveConnection(st.userId, 'trello', {
-      accountName: me.fullName || me.username || 'Trello User',
-      accountEmail: me.email || '',
-      accessToken: t.access_token,
-      metadata: { username: me.username || '', avatarUrl: me.avatarUrl || '', refreshToken: t.refresh_token || '', expiresAt: Date.now() + (t.expires_in || 3600) * 1000, auth: 'oauth2' },
-    });
-    let imported = 0;
-    try {
-      const importResult = await Promise.race([
-        runTrelloImport(st.userId, t.access_token),
-        new Promise<{ tasks: number }>(resolve => setTimeout(() => resolve({ tasks: 0 }), 12000)),
-      ]);
-      imported = importResult.tasks;
-    } catch (e) {
-      console.warn('Trello auto-import failed:', (e as any)?.message || e);
-    }
-    back(`connected=trello&imported=${imported}`);
-  } catch (e: any) {
-    console.error('Trello OAuth callback failed:', e?.message || e);
-    const reason = encodeURIComponent(String(e?.message || 'Trello authentication failed.').slice(0, 180));
-    back(`integrationError=trello_failed&integrationErrorReason=${reason}`);
+    if (token) sessionStorage.setItem('trello_oauth_token', token);
+    else sessionStorage.removeItem('trello_oauth_token');
+  } catch (e) {
+    if (token) next += '#token=' + encodeURIComponent(token);
   }
+  if (!token) next += '&trelloError=' + encodeURIComponent(err || 'no_token');
+  location.replace(next);
+})();
+</script>
+<noscript>JavaScript is required to finish connecting Trello.</noscript>
+</body></html>`);
+});
+
+// Legacy Atlassian OAuth callback: Trello's API never accepted those tokens.
+router.get('/trello/callback', (req: AuthRequest, res: Response) => {
+  const reason = encodeURIComponent('Trello sign-in was updated. Please click "Sign in with Trello" again.');
+  res.redirect(`${frontendBase()}/settings?tab=account&integrationError=trello_expired&integrationErrorReason=${reason}`);
 });
 
 // Trello: direct Key+Token or Bearer Token connect fallback
@@ -730,7 +659,7 @@ router.get('/trello/status', requireAuth, async (req: AuthRequest, res: Response
     const cfg = await getTrelloOAuthConfig();
     const [conn] = await db.select().from(connectedAccounts)
       .where(and(eq(connectedAccounts.userId, req.userId!), eq(connectedAccounts.provider, 'trello'))).limit(1);
-    const configured = !!(cfg.apiKey || (cfg.clientId && cfg.clientSecret));
+    const configured = !!cfg.apiKey;
     if (!conn) return res.json({ connected: false, configured, hasServerApiKey: !!cfg.apiKey, enabled: cfg.enabled });
     res.json({ connected: true, configured: true, hasServerApiKey: !!cfg.apiKey, enabled: cfg.enabled, accountName: conn.accountName, accountEmail: conn.accountEmail, connectedAt: conn.createdAt });
   } catch {

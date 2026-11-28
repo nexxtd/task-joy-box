@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Check, Crown, Loader2, RefreshCw } from 'lucide-react';
+import { ArrowRight, Building2, Check, Crown, Loader2, RefreshCw, Sparkles, User, Zap } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from '@/hooks/use-toast';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -85,103 +85,127 @@ const Pricing: React.FC = () => {
 
   const onApplyCode = (r: CodeCheckResult | null) => setCode(r ? { code: r.code, label: r.label, kind: r.kind } : null);
 
+  const ICONS: Record<PlanTier, React.ElementType> = { free: Zap, premium: Crown, pro: Sparkles };
+
   return (
     <div className="flex-1 overflow-y-auto bg-background/50">
-      <header className="sticky top-0 z-10 flex h-16 items-center border-b border-border bg-card/30 px-4 backdrop-blur-md sm:px-8">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-primary/10">
-            <Crown className="h-5 w-5 text-primary" />
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8 sm:py-14">
+        {/* Hero */}
+        <div className="mx-auto mb-10 max-w-3xl text-center">
+          <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
+            <Crown className="h-7 w-7 text-primary" />
           </div>
-          <h1 className="truncate text-base font-bold text-foreground">Pricing</h1>
-        </div>
-      </header>
-
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8 sm:py-10">
-        <div className="mx-auto mb-8 max-w-2xl text-center">
-          <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-4xl">{data?.headline || 'Plans that grow with you'}</h2>
-          {data?.subheadline && <p className="mt-3 text-sm text-muted-foreground sm:text-base">{data.subheadline}</p>}
-        </div>
-
-        <div className="mb-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
-          <PeriodSwitch value={period} onChange={setPeriod} savePct={savePct} />
-          {data && <CurrencySelect value={currency} currencies={data.currencies} onChange={setCurrency} />}
+          <h1 className="text-4xl font-black tracking-tight text-foreground sm:text-5xl">{data?.headline || 'Plans that grow with you'}</h1>
+          <p className="mx-auto mt-4 max-w-xl text-sm font-medium leading-relaxed text-muted-foreground sm:text-base">
+            {data?.subheadline || 'Start free. Upgrade when you need more room, AI help and files.'}
+          </p>
         </div>
 
         <div className="mb-6 flex justify-center">
-          <div className="inline-flex rounded-lg border border-border bg-card p-0.5 text-xs">
-            {(['personal', 'organizations'] as const).map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setCategory(c)}
-                className={cn('rounded-md px-3 py-1.5 font-medium transition-colors', category === c ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground')}
-              >
-                {c === 'personal' ? 'Personal' : 'Families and schools'}
-              </button>
-            ))}
+          <div className="inline-flex rounded-2xl border-2 border-border bg-card p-1">
+            {(['personal', 'organizations'] as const).map((c) => {
+              const Icon = c === 'personal' ? User : Building2;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setCategory(c)}
+                  aria-pressed={category === c}
+                  className={cn(
+                    'flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-colors duration-150',
+                    category === c ? 'bg-primary text-primary-foreground shadow-md' : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <Icon className="h-4 w-4" />
+                  {c === 'personal' ? 'Personal' : 'Families and schools'}
+                </button>
+              );
+            })}
           </div>
+        </div>
+
+        <div className="mb-12 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
+          <PeriodSwitch value={period} onChange={setPeriod} savePct={savePct} />
+          {category === 'personal' && data && <CurrencySelect value={currency} currencies={data.currencies} onChange={setCurrency} />}
         </div>
 
         {category === 'organizations' ? (
           <OrgPlans billingPeriod={period} />
         ) : loading && !data ? (
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-            {[0, 1, 2].map((i) => <div key={i} className="h-[440px] animate-pulse rounded-2xl border border-border bg-card motion-reduce:animate-none" />)}
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
+            {[0, 1, 2].map((i) => <div key={i} className="h-[560px] animate-pulse rounded-[2.5rem] border-2 border-border bg-card motion-reduce:animate-none" />)}
           </div>
         ) : loadError && !data ? (
-          <div className="mx-auto max-w-md rounded-2xl border border-border bg-card p-6 text-center">
+          <div className="mx-auto max-w-md rounded-[2rem] border-2 border-border bg-card p-8 text-center">
             <p className="text-sm text-muted-foreground">{loadError}</p>
-            <button onClick={() => load(currency)} className="mt-4 inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted">
+            <button onClick={() => load(currency)} className="mt-4 inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-bold hover:bg-muted">
               <RefreshCw className="h-4 w-4" /> Try again
             </button>
           </div>
         ) : data && (
           <>
-            <div className={cn('grid grid-cols-1 gap-5 md:grid-cols-3 transition-opacity duration-150', loading && 'opacity-60')}>
-              {data.plans.map((plan) => {
+            <div className={cn('grid grid-cols-1 items-stretch gap-8 md:grid-cols-3 transition-opacity duration-150', loading && 'opacity-60')}>
+              {data.plans.map((plan, i) => {
+                const Icon = ICONS[plan.id] || Zap;
                 const isCurrent = plan.id === currentTier;
                 const price = plan.prices[period];
                 const cp = codePrices[plan.id];
                 const discounted = plan.id !== 'free' && cp?.newPrice != null && cp.newPrice < price ? cp.newPrice : null;
                 const lower = RANK[plan.id] < RANK[currentTier];
-                let cta = plan.id === 'free' ? 'Start free' : 'Upgrade';
+                const badge = plan.badge || (plan.popular ? 'Most popular' : '');
+                let cta = plan.id === 'free' ? 'Start free' : 'Get ' + plan.name;
                 if (isCurrent) cta = 'Current plan';
                 else if (lower) cta = plan.id === 'free' ? 'Switch to Free' : 'Switch plan';
                 return (
                   <div
                     key={plan.id}
                     className={cn(
-                      'relative flex flex-col rounded-2xl border bg-card p-6 transition-shadow duration-200 hover:shadow-lg motion-reduce:transition-none sm:p-7',
-                      plan.popular ? 'border-primary shadow-md' : 'border-border',
-                      isCurrent && 'ring-2 ring-primary/30',
+                      'relative flex flex-col rounded-[2.5rem] border-2 bg-card p-8 transition-all duration-300 animate-fade-in hover:-translate-y-1 hover:shadow-2xl motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-10',
+                      plan.popular ? 'z-10 border-emerald-500 shadow-2xl shadow-emerald-500/10 md:scale-[1.03]' : 'border-border hover:border-primary/30',
+                      isCurrent && 'ring-4 ring-primary/20',
                     )}
+                    style={{ animationDelay: i * 100 + 'ms' }}
                   >
-                    {plan.badge && (
-                      <span className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground shadow-sm">
-                        {plan.badge}
-                      </span>
+                    {badge && (
+                      <div className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-500 px-5 py-1.5 text-xs font-bold text-white shadow-xl">
+                        {badge}
+                      </div>
                     )}
-                    <h3 className="text-lg font-semibold text-foreground">{plan.name}</h3>
-                    <p className="mt-1 min-h-[2.5rem] text-sm text-muted-foreground">{plan.description}</p>
-                    <div className="mt-4 flex flex-wrap items-baseline gap-x-2">
-                      {discounted != null && <span className="text-lg text-muted-foreground line-through">{money(price)}</span>}
-                      <span className="text-4xl font-bold tracking-tight text-foreground">{money(discounted ?? price)}</span>
-                      {plan.id !== 'free' && <span className="text-sm text-muted-foreground">/{period === 'yearly' ? 'year' : 'month'}</span>}
-                    </div>
-                    <p className="mt-1 h-5 text-xs text-muted-foreground">
-                      {plan.id !== 'free' && period === 'yearly' && <>About {money(price / 12)} a month, billed yearly</>}
-                      {plan.id !== 'free' && period === 'monthly' && plan.savePct > 0 && <>Or {money(plan.prices.yearly)} a year</>}
-                    </p>
-                    {code && plan.id !== 'free' && (
-                      <p className={cn('mt-1 text-xs', cp?.error ? 'text-muted-foreground' : 'text-emerald-700 dark:text-emerald-400')}>
-                        {cp?.error ? cp.error : discounted != null ? code.label + ' applied' : ''}
+                    {isCurrent && (
+                      <span className="absolute right-6 top-6 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">Your plan</span>
+                    )}
+                    <div className="mb-8">
+                      <div className={cn('mb-6 flex h-14 w-14 items-center justify-center rounded-2xl', plan.popular ? 'bg-emerald-500/10' : 'bg-primary/10')}>
+                        <Icon className={cn('h-7 w-7', plan.popular ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary')} />
+                      </div>
+                      <h3 className="mb-2 text-3xl font-black text-foreground">{plan.name}</h3>
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        {discounted != null && <span className="text-xl font-bold text-muted-foreground line-through">{money(price)}</span>}
+                        <span className="text-5xl font-black tracking-tight text-foreground">{money(discounted ?? price)}</span>
+                        {plan.id !== 'free' && <span className="text-sm font-bold text-muted-foreground">/{period === 'yearly' ? 'year' : 'month'}</span>}
+                      </div>
+                      <p className="mt-2 min-h-[1.25rem] text-xs font-medium text-muted-foreground">
+                        {plan.id === 'free' && 'Free forever'}
+                        {plan.id !== 'free' && period === 'yearly' && <>About {money(price / 12)} a month, billed yearly</>}
+                        {plan.id !== 'free' && period === 'monthly' && plan.savePct > 0 && <>Or {money(plan.prices.yearly)} a year (save {plan.savePct}%)</>}
                       </p>
-                    )}
-                    <ul className="mt-5 flex-1 space-y-2.5">
-                      {plan.features.map((f, i) => (
-                        <li key={i} className="flex items-start gap-2.5 text-sm text-foreground/90">
-                          <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                          <span>{f}</span>
+                      {code && plan.id !== 'free' && (
+                        <p className={cn('mt-1 text-xs font-semibold', cp?.error ? 'text-muted-foreground' : 'text-emerald-700 dark:text-emerald-400')}>
+                          {cp?.error ? cp.error : discounted != null ? code.label + ' applied' : ''}
+                        </p>
+                      )}
+                      <p className="mt-4 text-sm font-medium leading-relaxed text-muted-foreground">{plan.description}</p>
+                    </div>
+                    <ul className="mb-10 flex-1 space-y-4">
+                      {plan.id !== 'free' && (
+                        <li className="text-sm font-bold text-foreground">Everything in {plan.id === 'pro' ? (data.plans.find((p) => p.id === 'premium')?.name || 'Premium') : (data.plans.find((p) => p.id === 'free')?.name || 'Free')}, plus:</li>
+                      )}
+                      {plan.features.map((f, fi) => (
+                        <li key={fi} className="flex items-start gap-4 text-sm font-bold text-muted-foreground">
+                          <div className={cn('mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full', plan.popular ? 'bg-emerald-500/10' : 'bg-primary/10')}>
+                            <Check className={cn('h-3 w-3', plan.popular ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary')} />
+                          </div>
+                          <span className="leading-snug">{f}</span>
                         </li>
                       ))}
                     </ul>
@@ -194,10 +218,11 @@ const Pricing: React.FC = () => {
                         goCheckout(plan.id);
                       }}
                       className={cn(
-                        'mt-6 w-full rounded-xl py-2.5 text-sm font-semibold transition-colors duration-150',
+                        'w-full rounded-2xl py-4 text-sm font-black transition-all active:scale-95 motion-reduce:active:scale-100',
                         isCurrent ? 'cursor-default bg-muted text-muted-foreground'
-                          : plan.popular ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-                            : 'border border-border bg-background text-foreground hover:bg-muted',
+                          : plan.popular ? 'bg-emerald-500 text-white shadow-xl shadow-emerald-500/20 hover:bg-emerald-600'
+                            : plan.id === 'free' ? 'border-2 border-border bg-background text-foreground hover:bg-muted'
+                              : 'bg-primary text-primary-foreground shadow-xl shadow-primary/10 hover:bg-primary/90',
                       )}
                     >
                       {cta}
@@ -207,37 +232,35 @@ const Pricing: React.FC = () => {
               })}
             </div>
 
-            <div className="mt-6 flex flex-col items-center gap-4">
+            <div className="mt-12 flex flex-col items-center gap-5">
               {data.codesEnabled && (
-                <div className="w-full max-w-sm">
-                  <div className="flex justify-center">
-                    <CodeBox plan="premium" alsoTry={['pro']} period={period} currency={currency} applied={code} onApply={onApplyCode} />
-                  </div>
+                <div className="flex w-full max-w-sm justify-center">
+                  <CodeBox plan="premium" alsoTry={['pro']} period={period} currency={currency} applied={code} onApply={onApplyCode} className="w-full" />
                 </div>
               )}
               <Link
                 to={'/pricing/compare?period=' + period + '&currency=' + currency}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+                className="inline-flex items-center gap-2 rounded-2xl border-2 border-border bg-card px-6 py-3 text-sm font-black text-foreground transition-colors hover:border-primary/40 hover:bg-muted"
               >
                 Compare plans <ArrowRight className="h-4 w-4" />
               </Link>
               {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Updating prices" />}
             </div>
-
-            {data.faq.length > 0 && (
-              <section className="mx-auto mt-14 max-w-2xl">
-                <h3 className="mb-3 text-lg font-semibold text-foreground">Questions</h3>
-                <Accordion type="single" collapsible className="rounded-2xl border border-border bg-card px-4">
-                  {data.faq.map((f, i) => (
-                    <AccordionItem key={i} value={'faq-' + i} className={i === data.faq.length - 1 ? 'border-b-0' : ''}>
-                      <AccordionTrigger className="text-left text-sm">{f.q}</AccordionTrigger>
-                      <AccordionContent className="whitespace-pre-line text-sm text-muted-foreground">{f.a}</AccordionContent>
-                    </AccordionItem>
-                  ))}
-                </Accordion>
-              </section>
-            )}
           </>
+        )}
+
+        {category === 'personal' && data && data.faq.length > 0 && (
+          <section className="mx-auto mt-16 max-w-3xl">
+            <h2 className="mb-4 text-center text-2xl font-black text-foreground">Questions</h2>
+            <Accordion type="single" collapsible className="rounded-[2rem] border-2 border-border bg-card px-6">
+              {data.faq.map((f, i) => (
+                <AccordionItem key={i} value={'faq-' + i} className={i === data.faq.length - 1 ? 'border-b-0' : ''}>
+                  <AccordionTrigger className="text-left text-sm font-bold">{f.q}</AccordionTrigger>
+                  <AccordionContent className="whitespace-pre-line text-sm text-muted-foreground">{f.a}</AccordionContent>
+                </AccordionItem>
+              ))}
+            </Accordion>
+          </section>
         )}
       </div>
     </div>

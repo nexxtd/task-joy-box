@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CreditCard, Loader2, Receipt, RefreshCw, Tag } from 'lucide-react';
+import { CreditCard, Loader2, Receipt, Tag } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from '@/hooks/use-toast';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { CodeBox, CurrencySelect, PeriodSwitch, type CodeCheckResult } from '@/components/pricing/PricingControls';
 import { cn } from '@/lib/utils';
+import { fetchSectionJson, SectionError, SectionHeader, SectionSkeleton } from '@/components/settings/SectionState';
 import {
   type AppliedCode, type BillingPeriod, type PlanTier, type PlansResponse, type Quote,
   fetchPlans, fetchQuote, formatDate, formatMoney, getDeviceId, getPreferredCurrency, postJson, quoteSentence, rememberCode,
@@ -115,6 +116,7 @@ const PlanChangeDialog: React.FC<{
           <DialogDescription>Upgrades start now. Downgrades start at the end of your current period.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          {!plans && <p className="text-sm text-muted-foreground">Plans couldn't be loaded. Close this and try again in a moment.</p>}
           <div role="radiogroup" aria-label="Plan" className="grid grid-cols-3 gap-2">
             {(plans?.plans || []).map((p) => (
               <button
@@ -190,16 +192,15 @@ export const BillingSection: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
+      // Plans only power the currency picker and the change-plan dialog, so a
+      // failure there must not blank the whole billing page.
       const [s, p] = await Promise.all([
-        fetch('/api/billing/summary?currency=' + encodeURIComponent(currency), { credentials: 'include' }).then(async (r) => {
-          const d = await r.json().catch(() => ({}));
-          if (!r.ok) throw new Error(d.error || 'Could not load billing');
-          return d as BillingSummary;
-        }),
-        fetchPlans(currency),
+        fetchSectionJson<BillingSummary>('/api/billing/summary?currency=' + encodeURIComponent(currency)),
+        fetchPlans(currency).catch(() => null),
       ]);
-      setSummary(s);
-      setPlans(p);
+      if (typeof s?.tier !== 'string') throw new Error('Your billing details are not available right now. Please try again in a moment.');
+      setSummary({ ...s, receipts: Array.isArray(s.receipts) ? s.receipts : [], planName: s.planName || s.tier });
+      if (p) setPlans(p);
     } catch (e: any) {
       setError(e?.message || 'Could not load billing');
     } finally {
@@ -248,17 +249,8 @@ export const BillingSection: React.FC = () => {
     } finally { setBusy(false); }
   };
 
-  if (loading && !summary) {
-    return <div className="space-y-3">{[0, 1].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl border border-border bg-card motion-reduce:animate-none" />)}</div>;
-  }
-  if (error && !summary) {
-    return (
-      <div className="rounded-2xl border border-border bg-card p-6 text-center">
-        <p className="text-sm text-muted-foreground">{error}</p>
-        <button onClick={load} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm hover:bg-muted"><RefreshCw className="h-4 w-4" /> Try again</button>
-      </div>
-    );
-  }
+  if (error && !summary) return <SectionError title="Billing" message={error} onRetry={load} retrying={loading} />;
+  if (loading && !summary) return <SectionSkeleton title="Billing" />;
   if (!summary) return null;
 
   const paid = summary.active && summary.tier !== 'free';
@@ -266,13 +258,11 @@ export const BillingSection: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-semibold text-foreground">Billing</h2>
-          <p className="text-sm text-muted-foreground">Your plan, payments and receipts.</p>
-        </div>
-        {plans && <CurrencySelect value={currency} currencies={plans.currencies} onChange={setCurrency} />}
-      </div>
+      <SectionHeader
+        title="Billing"
+        description="Your plan, payments and receipts."
+        action={plans ? <CurrencySelect value={currency} currencies={plans.currencies} onChange={setCurrency} /> : undefined}
+      />
 
       <section className="rounded-2xl border border-border bg-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">

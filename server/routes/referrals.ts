@@ -13,8 +13,11 @@ import {
   audit, reverseReferralPayment,
 } from '../lib/referrals.js';
 import { isAdmin } from '../lib/adminUtils.js';
+import { ensureBillingSchema, ensureReferralSchema, requireSchema } from '../lib/schemaGuards.js';
 
 const router = Router();
+// Referral/creator tables aren't created by the slim Vercel bootstrap; make sure they exist.
+router.use(requireSchema(ensureReferralSchema, ensureBillingSchema));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
 function fail(res: Response, e: unknown, fallback: string) {

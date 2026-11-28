@@ -23,6 +23,7 @@ import TaskSideViewPanel from '@/components/shared/TaskSideViewPanel';
 import { AssignedBadge } from '@/components/shared/AssignedBadge';
 import { PlannerTableView, PlannerViewToggle, PlannerQuickFilterBar, matchesPlannerQuickFilter, type PlannerViewMode, type TableQuickFilter } from '@/components/shared/PlannerTableView';
 import { CustomDatePicker, CustomTimePicker } from '@/components/shared/CustomPickers';
+import { CustomColorPicker } from '@/components/shared/CustomColorPicker';
 import { QuickEditPriorityBadge, QuickEditSelect } from '@/components/shared/QuickEditControls';
 import { startPlannerItemDrag, endPlannerItemDrag, beginPointerPlannerDrag, finishPointerPlannerDrag } from '@/lib/plannerDrag';
 import { DEFAULT_TEMPLATE_TAGS } from '../../shared/defaultTemplates';
@@ -61,6 +62,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAnchoredPopup } from '@/hooks/useAnchoredPopup';
+import { useHiddenProjects } from '@/hooks/useHiddenProjects';
 import CreateTaskModal, { type CreateTaskInitialValues } from '@/components/CreateTaskModal';
 import { NoteDropdownExpanded } from '@/components/notes/NoteDropdownExpanded';
 import DraggableImageGrid from '@/components/shared/DraggableImageGrid';
@@ -772,29 +774,19 @@ const Tasks: React.FC = () => {
   // Projects the user hid from this page (per user, persisted). Hidden
   // projects stay out of both List and Table views until shown again from the
   // Project Filter menu. Selecting a hidden project in the filter still shows it.
-  const hiddenProjectsKey = `notes-hidden-projects-${user?.id ?? 'anon'}`;
-  const readHiddenProjects = (key: string): number[] => {
-    try {
-      const v = localStorage.getItem(key);
-      const parsed = v ? JSON.parse(v) : [];
-      return Array.isArray(parsed) ? parsed.map(Number).filter(n => !Number.isNaN(n)) : [];
-    } catch { return []; }
-  };
-  const [hiddenProjects, setHiddenProjects] = useState<number[]>(() => readHiddenProjects(hiddenProjectsKey));
-  useEffect(() => { setHiddenProjects(readHiddenProjects(hiddenProjectsKey)); }, [hiddenProjectsKey]);
+  // Optimistic: state + localStorage update on click, server sync in the
+  // background (see useHiddenProjects) — a stale response never un-hides.
+  const {
+    hiddenProjects,
+    setProjectHidden: setProjectHiddenRaw,
+    showAllHiddenProjects,
+  } = useHiddenProjects('notes', user?.id);
   const setProjectHidden = useCallback((projectId: number, hidden: boolean) => {
-    setHiddenProjects(prev => {
-      const next = hidden
-        ? (prev.includes(projectId) ? prev : [...prev, projectId])
-        : prev.filter(id => id !== projectId);
-      try { localStorage.setItem(hiddenProjectsKey, JSON.stringify(next)); } catch { /* quota */ }
-      return next;
-    });
-  }, [hiddenProjectsKey]);
-  const showAllHiddenProjects = useCallback(() => {
-    setHiddenProjects([]);
-    try { localStorage.setItem(hiddenProjectsKey, '[]'); } catch { /* quota */ }
-  }, [hiddenProjectsKey]);
+    setProjectHiddenRaw(projectId, hidden);
+    // A project selected in the filter is always shown, so hiding it must
+    // also clear that selection or the click would appear to do nothing.
+    if (hidden) setProjectFilterId(prev => (prev === projectId ? 'all' : prev));
+  }, [setProjectHiddenRaw]);
 
   useEffect(() => { localStorage.setItem('notes-mynotes-collapsed', String(myTasksCollapsed)); }, [myTasksCollapsed]);
   useEffect(() => { localStorage.setItem('notes-collapsed-projects', JSON.stringify(collapsedProjects)); }, [collapsedProjects]);
@@ -2764,7 +2756,7 @@ const Tasks: React.FC = () => {
                   onClick={() => setProjectHidden(project.id, true)}
                   title="Hide project from this page"
                   aria-label={`Hide ${project.name}`}
-                  className="flex-shrink-0 p-1.5 rounded-lg text-muted-foreground/60 hover:text-foreground hover:bg-muted/50 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 transition-all"
+                  className="flex-shrink-0 p-1.5 rounded-lg text-muted-foreground/40 hover:text-foreground hover:bg-muted/50 group-hover/project:text-muted-foreground focus-visible:text-foreground transition-colors"
                 >
                   <EyeOff className="w-3.5 h-3.5" />
                 </button>
@@ -2892,6 +2884,23 @@ const Tasks: React.FC = () => {
           })}
             </>
           )}
+          {projectFilterId === 'all' && (() => {
+            const hiddenCount = effectiveProjects.filter(project => hiddenProjects.includes(project.id)).length;
+            if (hiddenCount === 0) return null;
+            return (
+              <div className="mt-4 mb-2 flex items-center justify-center gap-2 text-[11px] text-muted-foreground">
+                <EyeOff className="w-3.5 h-3.5" />
+                <span>{hiddenCount} hidden {hiddenCount === 1 ? 'project' : 'projects'}</span>
+                <button
+                  type="button"
+                  onClick={showAllHiddenProjects}
+                  className="px-2 py-0.5 rounded-md font-semibold text-primary hover:bg-primary/10 transition-colors"
+                >
+                  Show hidden
+                </button>
+              </div>
+            );
+          })()}
         </div>
         </DragDropContext>
       </div>
@@ -4155,6 +4164,12 @@ const Tasks: React.FC = () => {
                       />
                     ))}
                   </div>
+                  <CustomColorPicker
+                    className="mt-3"
+                    value={columnEditColor && columnEditColor.startsWith('#') ? columnEditColor : ''}
+                    onChange={hex => setColumnEditColor(hex)}
+                    presets={COLUMN_COLORS}
+                  />
                 </div>
                 <div>
                   <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">Icon</label>

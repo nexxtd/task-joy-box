@@ -36,6 +36,7 @@ const VerifyEmail = lazy(() => import("@/pages/VerifyEmail"));
 const ComparePlans = lazy(() => import("@/pages/ComparePlans"));
 const Checkout = lazy(() => import("@/pages/Checkout"));
 const CheckoutSuccess = lazy(() => import("@/pages/CheckoutSuccess"));
+const OrgCheckout = lazy(() => import("@/pages/OrgCheckout"));
 const ReferralTerms = lazy(() => import("@/pages/ReferralTerms"));
 const ReferralLanding = lazy(() => import("@/pages/ReferralLanding"));
 import { applyFontFamily } from "@/lib/fonts";
@@ -423,6 +424,7 @@ function ProtectedRoutes() {
                 <Route path="/pricing/compare" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><ComparePlans /></Suspense></ErrorBoundary>} />
                 <Route path="/checkout" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><Checkout /></Suspense></ErrorBoundary>} />
                 <Route path="/checkout/success" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><CheckoutSuccess /></Suspense></ErrorBoundary>} />
+                <Route path="/checkout/organization" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><OrgCheckout /></Suspense></ErrorBoundary>} />
               </Route>
               <Route path="*" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><NotFound /></Suspense></ErrorBoundary>} />
             </Routes>

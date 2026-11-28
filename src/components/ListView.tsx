@@ -14,6 +14,7 @@ import { startPlannerItemDrag, endPlannerItemDrag, beginPointerPlannerDrag, fini
 import { NoteDropdownExpanded } from '@/components/notes/NoteDropdownExpanded';
 import { createTag, deleteTag, fetchTags, updateTag, type SharedTag } from '@/services/tagService';
 import TagsModal from '@/components/shared/TagsModal';
+import { CustomColorPicker } from '@/components/shared/CustomColorPicker';
 import { CompletedTaskRow } from '@/components/shared/CompletedTasks';
 import CenteredDragClone from '@/components/CenteredDragClone';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
@@ -1111,6 +1112,12 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
                     />
                   ))}
                 </div>
+                <CustomColorPicker
+                  className="mt-3"
+                  value={editingColumn.color && editingColumn.color.startsWith('#') ? editingColumn.color : ''}
+                  onChange={hex => setEditingColumn(prev => prev ? { ...prev, color: hex } : null)}
+                  presets={COLUMN_COLORS}
+                />
               </div>
               <div>
                 <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">Icon</label>

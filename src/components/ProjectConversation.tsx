@@ -143,6 +143,7 @@ export const ProjectConversation: React.FC<Props> = ({
   const linkPickerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
 
   const isFloating = mode === 'floating';
 
@@ -455,68 +456,19 @@ export const ProjectConversation: React.FC<Props> = ({
 
   const canSend = Boolean(input.trim() || file || link) && !sending && Boolean(projectId);
 
-  const postLinkedCard = async (item: { type: 'task' | 'note'; id: string; title: string; column?: string }) => {
+  // A dropped (or picked) task/note becomes a card in the composer and is sent
+  // together with the next message, instead of being posted on its own.
+  const attachLinkToComposer = (item: { type: 'task' | 'note'; id: string; title: string; column?: string }) => {
     if (!projectId) return;
-    const tempId = `temp-link-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const optimistic: ConversationMessage = {
-      id: tempId,
-      text: '',
-      authorName: 'You',
-      authorId: currentUserId,
-      createdAt: new Date().toISOString(),
-      linkedType: item.type,
-      linkedId: String(item.id),
-      linkedTitle: item.title,
-      linkedColumn: item.column || null,
-    };
-    setMessages(prev => [...prev, optimistic]);
-    try {
-      const form = new FormData();
-      form.append('message', '');
-      form.append('linkedType', item.type);
-      form.append('linkedId', String(item.id));
-      form.append('linkedTitle', item.title);
-      form.append('linkedColumn', item.column || '');
-      const res = await fetch(`/api/projects/${projectId}/chat`, {
-        method: 'POST',
-        credentials: 'include',
-        body: form,
-      });
-      if (!res.ok) {
-        // Don't leave a card on screen that the server rejected.
-        const err = await res.json().catch(() => ({}));
-        setMessages(prev => prev.filter(msg => msg.id !== tempId));
-        const reason = err?.message || err?.error || 'Could not share that item.';
-        setUploadError(reason);
-        toast({ title: 'Could not share item', description: reason, variant: 'destructive' });
-        return;
-      }
-      const data = await res.json().catch(() => null);
-      const m = data?.message;
-      if (m?.id) {
-        setMessages(prev => prev.map(msg => msg.id === tempId ? {
-          id: String(m.id),
-          text: m.message || '',
-          authorName: m.authorName || 'You',
-          authorId: m.userId ?? currentUserId,
-          createdAt: m.createdAt || optimistic.createdAt,
-          linkedType: m.linkedType ?? optimistic.linkedType,
-          linkedId: m.linkedId ?? optimistic.linkedId,
-          linkedTitle: m.linkedTitle ?? optimistic.linkedTitle,
-          linkedColumn: m.linkedColumn ?? optimistic.linkedColumn,
-        } : msg));
-      }
-    } catch {
-      setMessages(prev => prev.filter(msg => msg.id !== tempId));
-      toast({
-        title: 'Could not share item',
-        description: 'Check your connection and try again.',
-        variant: 'destructive',
-      });
-    }
+    setLink({ type: item.type, id: String(item.id), title: item.title, column: item.column || undefined });
+    setLinkPickerOpen(false);
+    setUploadError(null);
+    const focus = () => composerInputRef.current?.focus();
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(focus);
+    else focus();
   };
-  const postLinkedCardRef = useRef(postLinkedCard);
-  postLinkedCardRef.current = postLinkedCard;
+  const attachLinkRef = useRef(attachLinkToComposer);
+  attachLinkRef.current = attachLinkToComposer;
 
   const handleSend = async () => {
     if (!canSend || !projectId) return;
@@ -672,7 +624,7 @@ export const ProjectConversation: React.FC<Props> = ({
         dragCandidateValid ? 'bg-primary text-primary-foreground' : 'bg-destructive/90 text-destructive-foreground',
       )}
     >
-      {dragCandidateValid ? 'Drop here to share' : 'Not in this project'}
+      {dragCandidateValid ? 'Drop here to attach' : 'Not in this project'}
     </div>
   ) : null;
 
@@ -710,7 +662,7 @@ export const ProjectConversation: React.FC<Props> = ({
         rejectForeignItem();
         return;
       }
-      void postLinkedCardRef.current({
+      attachLinkRef.current({
         type: item.type,
         id: String(item.id),
         title: String(item.title || (item.type === 'note' ? 'Untitled note' : 'Untitled task')),
@@ -799,7 +751,7 @@ export const ProjectConversation: React.FC<Props> = ({
             rejectForeignItem();
             return;
           }
-          void postLinkedCard({
+          attachLinkToComposer({
             type: parsed.type,
             id: String(parsed.id),
             title: String(parsed.title || (parsed.type === 'note' ? 'Untitled note' : 'Untitled task')),
@@ -811,12 +763,12 @@ export const ProjectConversation: React.FC<Props> = ({
         const query = rawData.trim().toLowerCase();
         const matchedTask = tasks.find(t => t.title.toLowerCase() === query);
         if (matchedTask) {
-          void postLinkedCard({ type: 'task', id: String(matchedTask.id), title: matchedTask.title, column: matchedTask.columnName });
+          attachLinkToComposer({ type: 'task', id: String(matchedTask.id), title: matchedTask.title, column: matchedTask.columnName });
           return;
         }
         const matchedNote = notes.find(n => n.title.toLowerCase() === query);
         if (matchedNote) {
-          void postLinkedCard({ type: 'note', id: String(matchedNote.id), title: matchedNote.title });
+          attachLinkToComposer({ type: 'note', id: String(matchedNote.id), title: matchedNote.title });
           return;
         }
         if (query) {
@@ -830,7 +782,7 @@ export const ProjectConversation: React.FC<Props> = ({
         rejectForeignItem();
         return;
       }
-      void postLinkedCard({
+      attachLinkToComposer({
         type: activeFallback.type,
         id: String(activeFallback.id),
         title: String(activeFallback.title || (activeFallback.type === 'note' ? 'Untitled note' : 'Untitled task')),
@@ -867,14 +819,14 @@ export const ProjectConversation: React.FC<Props> = ({
           ? 'Not in this project'
           : dropHintKind === 'file'
             ? 'Drop file to attach'
-            : 'Drop to share link card'}
+            : 'Drop to add to your message'}
       </span>
       <span className="text-[11px] text-muted-foreground mt-0.5">
         {dropHintKind === 'invalid'
           ? `Only tasks and notes assigned to ${projectName} can be dropped here`
           : dropHintKind === 'file'
             ? 'Images, PDF, Office docs, TXT (max 25MB)'
-            : `Posts a link card into ${projectName}`}
+            : 'Attaches it as a card to the message you are writing'}
       </span>
     </div>
   );
@@ -1086,6 +1038,16 @@ export const ProjectConversation: React.FC<Props> = ({
                 <p className="text-[10px] uppercase tracking-wide text-primary/80">{link.type}</p>
                 <p className="text-xs font-medium truncate max-w-[160px]">{link.title}</p>
               </div>
+              {(link.type === 'note' ? onOpenNote : onOpenTask) && (
+                <button
+                  type="button"
+                  onClick={() => (link.type === 'note' ? onOpenNote : onOpenTask)?.(link.id)}
+                  className="ml-1 rounded-lg px-1.5 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/15 flex-shrink-0"
+                  title={`Open ${link.type}`}
+                >
+                  Open
+                </button>
+              )}
               <button onClick={() => setLink(null)} className="p-1 hover:bg-muted/60 rounded-lg flex-shrink-0" title="Remove link">
                 <X className="h-3.5 w-3.5 text-primary" />
               </button>
@@ -1192,6 +1154,7 @@ export const ProjectConversation: React.FC<Props> = ({
         </div>
 
         <textarea
+          ref={composerInputRef}
           value={input}
           onChange={event => setInput(event.target.value)}
           onKeyDown={event => {

@@ -181,8 +181,7 @@ beforeAll(async () => {
   process.env.JWT_SECRET = 'test-jwt-secret-123456';
   process.env.CLICKUP_CLIENT_ID = 'CU_TEST_CLIENT_ID';
   process.env.CLICKUP_CLIENT_SECRET = 'CU_TEST_SECRET';
-  process.env.TRELLO_CLIENT_ID = 'TRELLO_TEST_CLIENT_ID';
-  process.env.TRELLO_CLIENT_SECRET = 'TRELLO_TEST_SECRET';
+  process.env.TRELLO_API_KEY = 'TRELLO_TEST_API_KEY';
 
   const app = express();
   app.use(express.json());
@@ -220,16 +219,31 @@ describe('backend routes: integrations, template privacy, and notifications dism
     expect(noteBody.templates.every((t: any) => t.isPublic === true)).toBe(true);
   });
 
-  it('builds Trello OAuth URL without invalid audience param and preserves caller origin', async () => {
+  it('builds Trello authorize URL (trello.com/1/authorize) and preserves caller origin', async () => {
     const trelloRes = await fetch(`${baseUrl}/api/integrations/trello/auth?origin=${encodeURIComponent('http://localhost:5000')}`, {
       headers: { Authorization: `Bearer ${user2Token}` },
     });
     expect(trelloRes.status).toBe(200);
     const trelloData: any = await trelloRes.json();
     const trelloUrl = new URL(trelloData.authUrl);
-    expect(trelloUrl.origin).toBe('https://auth.atlassian.com');
-    expect(trelloUrl.searchParams.has('audience')).toBe(false);
-    expect(trelloUrl.searchParams.get('redirect_uri')).toBe('http://localhost:5000/api/integrations/trello/callback');
+    expect(trelloUrl.origin + trelloUrl.pathname).toBe('https://trello.com/1/authorize');
+    expect(trelloUrl.searchParams.get('key')).toBe('TRELLO_TEST_API_KEY');
+    expect(trelloUrl.searchParams.get('response_type')).toBe('token');
+    expect(trelloUrl.searchParams.get('expiration')).toBe('never');
+    expect(trelloUrl.searchParams.get('return_url')).toBe('http://localhost:5000/api/integrations/trello/return');
+
+    const returnPage = await fetch(`${baseUrl}/api/integrations/trello/return`);
+    expect(returnPage.status).toBe(200);
+    expect(await returnPage.text()).toContain('trello_oauth_token');
+
+    const savedKey = process.env.TRELLO_API_KEY;
+    delete process.env.TRELLO_API_KEY;
+    const missingRes = await fetch(`${baseUrl}/api/integrations/trello/auth`, {
+      headers: { Authorization: `Bearer ${user2Token}` },
+    });
+    process.env.TRELLO_API_KEY = savedKey;
+    expect(missingRes.status).toBe(503);
+    expect((await missingRes.json()).error).toContain('TRELLO_API_KEY');
 
     const cuRes = await fetch(`${baseUrl}/api/integrations/clickup/auth?origin=${encodeURIComponent('http://localhost:5000')}`, {
       headers: { Authorization: `Bearer ${user2Token}` },

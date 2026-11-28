@@ -278,9 +278,7 @@ const SETTINGS_GROUPS: SystemSettingGroup[] = [
       { key: 'integration_clickup_client_id', label: 'ClickUp OAuth Client ID', description: 'Used when users click Sign in with ClickUp (overrides env if set).', type: 'text', defaultValue: '', allowEmpty: true },
       { key: 'integration_clickup_client_secret', label: 'ClickUp OAuth Client Secret', description: 'Private secret for exchanging ClickUp authorization codes.', type: 'password', defaultValue: '', allowEmpty: true },
       { key: 'enable_trello_integration', label: 'Trello integration enabled', description: 'Show Trello sync & OAuth connection in user account settings.', type: 'boolean', defaultValue: 'true' },
-      { key: 'integration_trello_api_key', label: 'Trello Power-Up API Key', description: 'Enables 1-click Trello authorize button without requiring per-user keys.', type: 'text', defaultValue: '', allowEmpty: true },
-      { key: 'integration_trello_client_id', label: 'Trello Atlassian Client ID', description: 'Optional Atlassian OAuth 2.0 Client ID for Trello REST scopes.', type: 'text', defaultValue: '', allowEmpty: true },
-      { key: 'integration_trello_client_secret', label: 'Trello Atlassian Client Secret', description: 'Optional Atlassian OAuth 2.0 Client Secret.', type: 'password', defaultValue: '', allowEmpty: true },
+      { key: 'integration_trello_api_key', label: 'Trello Power-Up API Key', description: 'Enables "Sign in with Trello" (from trello.com/power-ups/admin). Add this app\'s URL to the Power-Up\'s Allowed origins. The TRELLO_API_KEY env var takes precedence.', type: 'text', defaultValue: '', allowEmpty: true },
       { key: 'enable_google_calendar_sync', label: 'Google Calendar sync enabled', description: 'Allow connecting and two-way syncing tasks with Google Calendar.', type: 'boolean', defaultValue: 'true' },
     ],
   },
@@ -650,24 +648,37 @@ const AdminDashboard = () => {
         fetch('/api/admin/settings', { credentials: 'include' }),
       ]);
 
-      if ([statsRes, couponsRes, usersRes, groupsRes, settingsRes].some(res => !res.ok)) {
-        throw new Error('One or more API requests failed');
+      // Only a real auth/permission answer means "no access". Any other failing
+      // endpoint just leaves its section empty instead of blocking the whole page.
+      const all = [statsRes, couponsRes, usersRes, groupsRes, settingsRes];
+      const denied = all.find(res => res.status === 401 || res.status === 403);
+      if (denied) {
+        const body = await denied.json().catch(() => ({} as any));
+        setError(body?.error || 'Access denied');
+        return;
+      }
+      const failed = [['statistics', statsRes], ['coupons', couponsRes], ['users', usersRes], ['coupon groups', groupsRes], ['settings', settingsRes]]
+        .filter(([, res]) => !(res as Response).ok).map(([label]) => label as string);
+      if (failed.length) {
+        toast({ title: 'Some admin data did not load', description: `Could not load: ${failed.join(', ')}. The rest of the dashboard still works.`, variant: 'destructive' });
       }
 
-      if (statsRes.ok) setStats(await statsRes.json());
-      if (couponsRes.ok) setCoupons(await couponsRes.json());
-      if (usersRes.ok) setUsers(await usersRes.json());
-      if (groupsRes.ok) setCouponGroups(await groupsRes.json());
+      const readJson = (res: Response) => res.json().catch(() => null);
+      const asArray = (v: any) => (Array.isArray(v) ? v : []);
+      if (statsRes.ok) { const s = await readJson(statsRes); if (s?.summary) setStats(s); }
+      if (couponsRes.ok) setCoupons(asArray(await readJson(couponsRes)));
+      if (usersRes.ok) setUsers(asArray(await readJson(usersRes)));
+      if (groupsRes.ok) setCouponGroups(asArray(await readJson(groupsRes)));
       if (settingsRes.ok) {
-        const rows = await settingsRes.json();
+        const rows = asArray(await readJson(settingsRes));
         const map: Record<string, string> = {};
-        (rows || []).forEach((row: any) => { map[row.key] = row.value; });
+        rows.forEach((row: any) => { if (row?.key) map[row.key] = row.value; });
         setSettings(map);
       }
     } catch (error) {
+      // Network failure: keep the dashboard shell usable instead of showing "Access Denied".
       console.error('Error fetching admin data:', error);
-      setError('Failed to load admin data. Please check console for details.');
-      toast({ title: 'Error', description: 'Failed to fetch admin data. Please refresh the page.', variant: 'destructive' });
+      toast({ title: 'Error', description: 'Could not reach the server to load admin data. Please refresh the page.', variant: 'destructive' });
     } finally {
       setLoading(false);
     }
@@ -1297,6 +1308,9 @@ const AdminDashboard = () => {
           <p className="text-muted-foreground mb-6">
             You don't have permission to access the admin dashboard. Contact an administrator if you believe this is an error.
           </p>
+          {error && error !== 'Access denied' && (
+            <p className="text-xs text-muted-foreground -mt-4 mb-6">{error}</p>
+          )}
           <button
             onClick={() => window.location.href = '/'}
             className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition-opacity"

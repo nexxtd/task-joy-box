@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { X, Play, Pause, Brain, Plus, Volume2, VolumeX, CheckCircle2, Trash2, GripVertical, Paperclip, Image, Loader2, ChevronDown, ChevronUp, PanelRightClose, PanelRightOpen, Flame, Timer, Target, ListChecks, CalendarCheck, Sparkles } from 'lucide-react';
+import { X, Play, Pause, Brain, Plus, Volume2, VolumeX, CheckCircle2, Trash2, GripVertical, Paperclip, Image, Loader2, ChevronDown, ChevronUp, PanelRightOpen, ChevronsLeft, Flame, Timer, Target, ListChecks, CalendarCheck, Sparkles } from 'lucide-react';
 import { useBoardContext } from '@/context/BoardContext';
 import { Subtask, Task } from '@/types/board';
 import { CircleToggle, SquareToggle } from '@/components/ToggleComponents';
@@ -233,7 +233,6 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
   const [showSoundPicker, setShowSoundPicker] = useState(false);
 
   const [showCompletionDialog, setShowCompletionDialog] = useState(false);
-  const [showDetailDialog, setShowDetailDialog] = useState(false);
   const [todayStats, setTodayStats] = useState<TodayStats>({ sessions: 0, minutes: 0 });
   const [xpSummary, setXpSummary] = useState<XpSummary | null>(null);
   // XP lives in another feature's endpoint; a missing route (404) or error just hides the XP tile.
@@ -454,31 +453,13 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
   useEffect(() => { startSoundRef.current = startSound; }, [startSound]);
   useEffect(() => { stopSoundRef.current = stopSound; }, [stopSound]);
 
-  const handleCompletedTask = useCallback(() => {
+  // "Done" only ends the focus session: it records the session (and its XP)
+  // and closes Deep Focus. Sub-tasks, checklists and the task stay as they are.
+  const handleFinishSession = useCallback(async () => {
     setShowCompletionDialog(false);
-    setShowDetailDialog(true);
-  }, []);
-
-  const handleFinalComplete = useCallback(async () => {
     await saveSession(true);
-    if (selectedTask) {
-      const doneCol = board.columns.find(c => c.title.toLowerCase().trim() === 'done' || c.title.toLowerCase().trim() === 'completed');
-      updateTask(selectedTask.id, {
-        completed: true,
-        completedAt: new Date().toISOString(),
-        status: 'completed',
-        ...(doneCol ? { columnId: doneCol.id } : {}),
-      });
-    }
-    setShowDetailDialog(false);
-    setShowCompletionDialog(false);
     document.dispatchEvent(new CustomEvent('closeDeepFocus'));
-  }, [saveSession, selectedTask, board.columns, updateTask]);
-
-  const handleBackToCompletion = useCallback(() => {
-    setShowDetailDialog(false);
-    setShowCompletionDialog(true);
-  }, []);
+  }, [saveSession]);
 
   const handleAnotherSession = useCallback(async () => {
     await saveSession(false);
@@ -786,316 +767,20 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
             <CheckCircle2 className="w-8 h-8 text-primary mx-auto mb-4" />
             <h3 className="text-lg font-bold text-foreground">Session Complete!</h3>
             <p className="text-sm text-muted-foreground mb-6">
-              Great work! Did you complete <span className="font-medium text-foreground">{selectedTask?.title || 'the task'}</span>?
+              Great work{selectedTask ? <> on <span className="font-medium text-foreground">{selectedTask.title}</span></> : ''}. Start a new session or finish for now.
             </p>
             <div className="flex gap-3">
               <button
                 onClick={handleAnotherSession}
                 className="flex-1 py-2.5 px-4 text-sm font-medium border rounded-xl text-muted-foreground border-border hover:bg-muted transition-all"
               >
-                Start Another
+                New Session
               </button>
               <button
-                onClick={handleCompletedTask}
+                onClick={handleFinishSession}
                 className="flex-1 py-2.5 px-4 text-sm font-medium bg-primary text-primary-foreground rounded-xl hover:opacity-90 transition-all"
               >
-                Yes, Done!
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showDetailDialog && selectedTask && (
-        <div className="absolute inset-0 flex items-center justify-center z-20">
-          <div className="border rounded-2xl p-8 shadow-2xl w-[90vw] sm:max-w-md mx-4 bg-card border-border max-h-[80vh] overflow-y-auto">
-            <div className="flex items-center gap-3 mb-4 min-w-0">
-              <CheckCircle2 className="w-6 h-6 text-primary flex-shrink-0" />
-              <div className="min-w-0">
-                <h3 className="text-base font-bold text-foreground truncate">Review & Complete</h3>
-                <p className="text-xs text-muted-foreground truncate">{selectedTask.title}</p>
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-muted/30 p-3 mb-4 flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">Session Duration</span>
-              <span className="text-sm font-semibold text-foreground">{Math.round(totalSecs / 60)} min</span>
-            </div>
-
-            <div className="rounded-2xl border border-border bg-muted/20 mb-6">
-              <div className="w-full flex items-center justify-between px-4 py-3">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-semibold text-foreground">Sub-tasks</h3>
-                  {effectiveSubtasks.length > 0 && (
-                    <span className="text-xs text-muted-foreground">({subtaskDoneCount}/{effectiveSubtasks.length})</span>
-                  )}
-                </div>
-              </div>
-              <div className="border-t border-border/60 px-4 py-3 space-y-1.5">
-                {allSubtasksDone && (
-                  <div className="text-xs text-primary bg-primary/10 px-2.5 py-1 rounded-md inline-block">
-                    All sub-tasks are done ✓
-                  </div>
-                )}
-                {effectiveSubtasks.length === 0 && <p className="text-xs text-muted-foreground">No sub-tasks.</p>}
-                {effectiveSubtasks.map((subtask) => (
-                  <div key={subtask.id} className="detail-item-row px-2 py-1.5 flex items-center gap-2.5 text-sm group min-w-0">
-                    <CircleToggle
-                      completed={subtask.completed}
-                      onClick={() => updateSubtask(subtask.id, { completed: !subtask.completed })}
-                      size="md"
-                    />
-                    <ExpandableRowText
-                      text={subtask.text}
-                      textClassName={`${subtask.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`}
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-border bg-muted/20 mb-6">
-              <button
-                onClick={() => setChecklistsCollapsed(prev => !prev)}
-                className="w-full flex items-center justify-between px-4 py-3"
-              >
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-semibold text-foreground">Checklist</h3>
-                  {focusChecklistItems.length > 0 && (
-                    <span className="text-xs text-muted-foreground">({focusChecklistItems.length})</span>
-                  )}
-                </div>
-                {checklistsCollapsed ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronUp className="w-4 h-4 text-muted-foreground" />}
-              </button>
-              {!checklistsCollapsed && (
-                <div className="border-t border-border/60 px-4 py-3 space-y-3">
-                  {allChecklistsDone && (
-                    <div className="text-xs text-primary bg-primary/10 px-2.5 py-1 rounded-md inline-block">
-                      All checklists are done ✓
-                    </div>
-                  )}
-                  {focusChecklists.length === 0 && focusChecklistItems.length === 0 && <p className="text-xs text-muted-foreground">No checklist yet. Add an item to create one.</p>}
-                  {(focusChecklists.length > 0 || focusChecklistItems.length > 0) && (
-                    <DragDropContext onDragEnd={handleDeepFocusReorder}>
-                      {focusChecklists.length > 0 && (
-                        <Droppable droppableId="deepfocus-checklist-lists">
-                          {(provided) => (
-                            <div ref={provided.innerRef} {...provided.droppableProps} className="space-y-2">
-                              {focusChecklists.map((list, index) => {
-                                const isCollapsed = collapsedDraftChecklists.has(list.id);
-                                return (
-                                  <Draggable key={list.id} draggableId={list.id} index={index}>
-                                    {(provided) => (
-                                      <div ref={provided.innerRef} {...provided.draggableProps} className="rounded-xl border border-border bg-muted/20 overflow-hidden">
-                                        <div className="flex items-center gap-2.5 px-3 py-2 hover:bg-muted/30 transition-all min-w-0 group/header">
-                                          <div {...provided.dragHandleProps} className="cursor-grab active:cursor-grabbing p-0.5 text-muted-foreground/30 hover:text-muted-foreground transition-colors flex-shrink-0">
-                                            <GripVertical className="w-4 h-4" />
-                                          </div>
-                                          <div className="flex-1 flex items-center gap-2 min-w-0">
-                                            <span className="text-sm text-muted-foreground shrink-0">({list.items.length})</span>
-                                            {editingDraftChecklistId === list.id ? (
-                                              <input
-                                                autoFocus
-                                                className="text-xs text-foreground bg-muted/40 border border-primary/30 rounded px-1.5 py-0.5 min-w-0"
-                                                value={editingDraftChecklistTitle}
-                                                onChange={e => setEditingDraftChecklistTitle(e.target.value)}
-                                                onBlur={() => {
-                                                  if (editingDraftChecklistTitle.trim()) {
-                                                    updateTask(selectedTask.id, {
-                                                      checklists: selectedTask.checklists.map(cl => cl.id === list.id ? { ...cl, title: editingDraftChecklistTitle.trim() } : cl),
-                                                    });
-                                                  }
-                                                  setEditingDraftChecklistId(null);
-                                                }}
-                                                onKeyDown={e => {
-                                                  if (e.key === 'Enter') {
-                                                    if (editingDraftChecklistTitle.trim()) {
-                                                      updateTask(selectedTask.id, {
-                                                        checklists: selectedTask.checklists.map(cl => cl.id === list.id ? { ...cl, title: editingDraftChecklistTitle.trim() } : cl),
-                                                      });
-                                                    }
-                                                    setEditingDraftChecklistId(null);
-                                                  }
-                                                }}
-                                              />
-                                            ) : (
-                                              <span onClick={(e) => { e.stopPropagation(); setEditingDraftChecklistId(list.id); setEditingDraftChecklistTitle(list.title); }} className="flex-1 text-sm font-semibold text-foreground cursor-text truncate">
-                                                {list.title}
-                                              </span>
-                                            )}
-                                          </div>
-                                          <div className="flex items-center gap-1 shrink-0">
-                                            <button
-                                              onClick={() => updateTask(selectedTask.id, { checklists: selectedTask.checklists.filter(cl => cl.id !== list.id) })}
-                                              className="p-1 text-muted-foreground hover:text-destructive opacity-0 group-hover/header:opacity-100 transition-all shrink-0"
-                                            >
-                                              <Trash2 className="w-3.5 h-3.5" />
-                                            </button>
-                                            <button onClick={() => setCollapsedDraftChecklists(prev => { const next = new Set(prev); isCollapsed ? next.delete(list.id) : next.add(list.id); return next; })} className="p-1 text-muted-foreground hover:text-foreground shrink-0">
-                                              {isCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-                                            </button>
-                                          </div>
-                                        </div>
-                                        {!isCollapsed && (
-                                          <div className="border-t border-border/60 px-3 py-2 space-y-1.5">
-                                            <Droppable droppableId={`deepfocus-checklist-${list.id}`}>
-                                              {(provided) => (
-                                                <div ref={provided.innerRef} {...provided.droppableProps} className="space-y-1.5">
-                                                  {list.items.length === 0 && <p className="text-xs text-muted-foreground px-3 pb-1">No items yet</p>}
-                                                  {list.items.map((item, idx) => (
-                                                    <Draggable key={item.id} draggableId={item.id} index={idx}>
-                                                      {(provided) => (
-                                                        <div ref={provided.innerRef} {...provided.draggableProps} className="detail-item-row px-2 py-1.5 flex items-center gap-2.5 text-sm group min-w-0">
-                                                          <div {...provided.dragHandleProps} className="cursor-grab active:cursor-grabbing p-0.5 text-muted-foreground/30 hover:text-muted-foreground transition-colors flex-shrink-0">
-                                                            <GripVertical className="w-4 h-4" />
-                                                          </div>
-                                                          <SquareToggle
-                                                            completed={item.completed}
-                                                            onClick={() => toggleChecklistItem(selectedTask.id, list.id, item.id)}
-                                                            size="md"
-                                                          />
-                                                          {editingChecklistItemId === item.id ? (
-                                                            <AutoGrowTextarea maxHeight={240}
-                                                              autoFocus
-                                                              className="flex-1 text-sm bg-muted/40 border border-primary/30 rounded px-1.5 py-0.5 min-w-0"
-                                                              value={editingChecklistItemText}
-                                                              onChange={e => setEditingChecklistItemText(e.target.value)}
-                                                              onBlur={() => saveChecklistItemEdit(list.id, item.id)}
-                                                              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveChecklistItemEdit(list.id, item.id); } }}
-                                                            />
-                                                          ) : (
-                                                            <ExpandableRowText
-                                                              text={item.text}
-                                                              onClick={(e) => { e.stopPropagation(); setEditingChecklistItemId(item.id); setEditingChecklistItemText(item.text); }}
-                                                              textClassName={`cursor-text ${item.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`}
-                                                            />
-                                                          )}
-                                                          <button
-                                                            onClick={() => deleteChecklistItem(selectedTask.id, list.id, item.id)}
-                                                            className="p-1 text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 transition-all shrink-0"
-                                                          >
-                                                            <Trash2 className="w-3.5 h-3.5" />
-                                                          </button>
-                                                        </div>
-                                                      )}
-                                                    </Draggable>
-                                                  ))}
-                                                  {provided.placeholder}
-                                                </div>
-                                              )}
-                                            </Droppable>
-                                            <div className="flex gap-2 pt-1">
-                                              <AutoGrowTextarea
-                                                value={perChecklistInput[list.id] ?? ''}
-                                                onChange={e => setPerChecklistInput(prev => ({ ...prev, [list.id]: e.target.value }))}
-                                                onKeyDown={e => {
-                                                  if (e.key === 'Enter' && !e.shiftKey) {
-                                                    e.preventDefault();
-                                                    addNamedChecklistItem(list.id);
-                                                  }
-                                                }}
-                                                placeholder="Add item"
-                                                className="flex-1 bg-muted/40 border border-border rounded-lg px-3 py-1.5 text-xs"
-                                              />
-                                              <button onClick={() => addNamedChecklistItem(list.id)} className="px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-lg shrink-0">Add</button>
-                                            </div>
-                                          </div>
-                                        )}
-                                      </div>
-                                    )}
-                                  </Draggable>
-                                );
-                              })}
-                              {provided.placeholder}
-                            </div>
-                          )}
-                        </Droppable>
-                      )}
-                      {focusChecklists.length === 0 && focusChecklistItems.length > 0 && (
-                        <Droppable droppableId="deepfocus-checklist">
-                          {(provided) => (
-                            <div ref={provided.innerRef} {...provided.droppableProps} className="space-y-1.5">
-                              {focusChecklistItems.map((item, index) => (
-                                <Draggable key={item.id} draggableId={item.id} index={index}>
-                                  {(provided) => (
-                                    <div ref={provided.innerRef} {...provided.draggableProps} className="detail-item-row px-2 py-1.5 flex items-center gap-2.5 text-sm group min-w-0">
-                                      <div {...provided.dragHandleProps} className="cursor-grab active:cursor-grabbing p-0.5 text-muted-foreground/30 hover:text-muted-foreground transition-colors flex-shrink-0">
-                                        <GripVertical className="w-4 h-4" />
-                                      </div>
-                                      <SquareToggle
-                                        completed={item.completed}
-                                        onClick={() => toggleChecklistItem(selectedTask.id, item.checklistId, item.id)}
-                                        size="md"
-                                      />
-                                      {editingChecklistItemId === item.id ? (
-                                        <AutoGrowTextarea
-                                          autoFocus
-                                          className="flex-1 text-sm bg-muted/40 border border-primary/30 rounded px-1.5 py-0.5 min-w-0"
-                                          value={editingChecklistItemText}
-                                          onChange={e => setEditingChecklistItemText(e.target.value)}
-                                          onBlur={() => saveChecklistItemEdit(item.checklistId, item.id)}
-                                          onKeyDown={e => {
-                                            if (e.key === 'Enter' && !e.shiftKey) {
-                                              e.preventDefault();
-                                              saveChecklistItemEdit(item.checklistId, item.id);
-                                            }
-                                          }}
-                                        />
-                                      ) : (
-                                        <ExpandableRowText
-                                          text={item.text}
-                                          onClick={(e) => { e.stopPropagation(); setEditingChecklistItemId(item.id); setEditingChecklistItemText(item.text); }}
-                                          textClassName={`cursor-text ${item.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`}
-                                        />
-                                      )}
-                                      <button
-                                        onClick={() => deleteChecklistItem(selectedTask.id, item.checklistId, item.id)}
-                                        className="p-1 text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 transition-all shrink-0"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-                                  )}
-                                </Draggable>
-                              ))}
-                              {provided.placeholder}
-                            </div>
-                          )}
-                        </Droppable>
-                      )}
-                    </DragDropContext>
-                  )}
-                  <div className="flex gap-2">
-                    <AutoGrowTextarea
-                      value={newChecklistTitle}
-                      onChange={e => setNewChecklistTitle(e.target.value)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter' && !e.shiftKey && newChecklistTitle.trim()) {
-                          e.preventDefault();
-                          addNamedChecklist();
-                        }
-                      }}
-                      placeholder="New checklist name"
-                      className="flex-1 bg-muted/40 border border-border rounded-lg px-3 py-2 text-sm"
-                    />
-                    <button onClick={addNamedChecklist} disabled={!newChecklistTitle.trim()} className="px-4 py-2 text-xs font-semibold bg-primary text-primary-foreground rounded-lg shrink-0">Add checklist</button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex gap-3 mt-6">
-              <button
-                onClick={handleBackToCompletion}
-                className="flex-1 py-2.5 px-4 text-sm font-medium border rounded-xl text-muted-foreground border-border hover:bg-muted transition-all"
-              >
-                Back
-              </button>
-              <button
-                onClick={handleFinalComplete}
-                className="flex-1 py-2.5 px-4 text-sm font-medium bg-primary text-primary-foreground rounded-xl hover:opacity-90 transition-all"
-              >
-                Complete
+                Done
               </button>
             </div>
           </div>
@@ -1126,16 +811,19 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
             </div>
           </div>
           <div className="flex items-center gap-1 flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => setProgressCollapsed(prev => !prev)}
-              title={progressCollapsed ? "Show today's progress" : "Hide today's progress"}
-              aria-label={progressCollapsed ? "Show today's progress" : "Hide today's progress"}
-              aria-expanded={!progressCollapsed}
-              className="inline-flex p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-full transition-all"
-            >
-              {progressCollapsed ? <PanelRightOpen className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
-            </button>
+            {progressCollapsed && (
+              <button
+                type="button"
+                onClick={() => setProgressCollapsed(false)}
+                title="Expand side panel"
+                aria-label="Expand side panel"
+                aria-expanded={false}
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted text-xs font-semibold text-foreground transition-colors"
+              >
+                <PanelRightOpen className="w-3.5 h-3.5 text-primary" />
+                <span className="hidden sm:inline">Side view</span>
+              </button>
+            )}
             <button
               onClick={close}
               aria-label="Close Deep Focus"
@@ -1339,14 +1027,15 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                               {effectiveSubtasks.map((subtask, index) => (
                                 <Draggable key={subtask.id} draggableId={subtask.id} index={index}>
                                   {(provided) => (
-                                    <div ref={provided.innerRef} {...provided.draggableProps} className="detail-item-row px-2 py-1.5 flex items-center gap-2.5 text-sm group min-w-0">
+                                    <div ref={provided.innerRef} {...provided.draggableProps} className="detail-item-row pl-2 pr-2.5 py-1.5 flex items-start gap-2.5 text-sm group min-w-0">
                                       <div {...provided.dragHandleProps} className="cursor-grab active:cursor-grabbing p-0.5 text-muted-foreground/30 hover:text-muted-foreground transition-colors flex-shrink-0">
                                         <GripVertical className="w-4 h-4" />
                                       </div>
                                       <CircleToggle
                                         completed={subtask.completed}
                                         onClick={() => updateSubtask(subtask.id, { completed: !subtask.completed })}
-                                        size="md"
+                                        size="sm"
+                                        className="self-start"
                                       />
                                       {editingSubtaskId === subtask.id ? (
                                         <AutoGrowTextarea
@@ -1493,7 +1182,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                                                     {list.items.map((item, idx) => (
                                                       <Draggable key={item.id} draggableId={item.id} index={idx}>
                                                         {(provided) => (
-                                                          <div ref={provided.innerRef} {...provided.draggableProps} className="detail-item-row px-2 py-1.5 flex items-center gap-2.5 text-sm group min-w-0">
+                                                          <div ref={provided.innerRef} {...provided.draggableProps} className="detail-item-row pl-2 pr-2.5 py-1.5 flex items-start gap-2.5 text-sm group min-w-0">
                                                             <div {...provided.dragHandleProps} className="cursor-grab active:cursor-grabbing p-0.5 text-muted-foreground/30 hover:text-muted-foreground transition-colors flex-shrink-0">
                                                               <GripVertical className="w-4 h-4" />
                                                             </div>
@@ -1566,7 +1255,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                                 {focusChecklistItems.map((item, index) => (
                                   <Draggable key={item.id} draggableId={item.id} index={index}>
                                     {(provided) => (
-                                      <div ref={provided.innerRef} {...provided.draggableProps} className="detail-item-row px-2 py-1.5 flex items-center gap-2.5 text-sm group min-w-0">
+                                      <div ref={provided.innerRef} {...provided.draggableProps} className="detail-item-row pl-2 pr-2.5 py-1.5 flex items-start gap-2.5 text-sm group min-w-0">
                                         <div {...provided.dragHandleProps} className="cursor-grab active:cursor-grabbing p-0.5 text-muted-foreground/30 hover:text-muted-foreground transition-colors flex-shrink-0">
                                           <GripVertical className="w-4 h-4" />
                                         </div>
@@ -1759,10 +1448,13 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
               <button
                 type="button"
                 onClick={() => setProgressCollapsed(true)}
-                aria-label="Hide today's progress"
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
+                title="Hide side view"
+                aria-label="Hide side view"
+                aria-expanded={true}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
               >
-                <PanelRightClose className="w-4 h-4" />
+                <ChevronsLeft className="w-4 h-4" />
+                <span className="hidden sm:inline">Hide</span>
               </button>
             </div>
 

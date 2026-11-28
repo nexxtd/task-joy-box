@@ -1,5 +1,5 @@
 import { useLanguage } from '@/context/LanguageContext';
-import { WeeklyXpFocusCard } from '@/components/mascot/XpWidgets';
+import { MascotStreakBody, WeeklyXpFocusBody, XpTodayBody } from '@/components/mascot/XpWidgets';
 import { tt } from '@/i18n/translations';
 import { dateLocale } from '@/i18n/format';
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, BarChart3, Battery, Bot, CalendarClock, CalendarDays, Clock, Crown, FileText,
   FolderOpen, Gauge, GitCompare, GripVertical, Layers, LayoutDashboard, ListChecks,
-  Lock, Pencil, RefreshCw, Sparkles, Tag, Target, TrendingUp, X,
+  Flame, Lock, Pencil, RefreshCw, Sparkles, Tag, Target, TrendingUp, X, Zap,
 } from 'lucide-react';
 import { useBoardContext } from '@/context/BoardContext';
 import { useNotesContext } from '@/context/NotesContext';
@@ -70,6 +70,9 @@ const sharedTagToLabel = (tag: SharedTag): Label => ({
 });
 
 const WIDGET_DEFS: GridWidgetDef<InsightWidgetType>[] = [
+  { type: 'xp-weekly', title: 'XP & Focus This Week', desc: 'XP earned next to focus minutes for the last 7 days', icon: Zap, accent: 'label-purple', w: 8, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 6 },
+  { type: 'mascot-streak', title: 'Planora & Streak', desc: 'Your mascot, level bar and daily streak', icon: Flame, accent: 'label-orange', w: 4, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 8, maxH: 4 },
+  { type: 'xp-today', title: 'XP Today', desc: "Today's XP from tasks, notes, checklists and focus", icon: Sparkles, accent: 'label-purple', w: 4, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 8, maxH: 4 },
   { type: 'completion-overview', title: 'Completion Overview', desc: 'Total, completed & active tasks with what drives the rate', icon: Target, accent: 'label-green', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 7 },
   { type: 'active-vs-overdue', title: 'Active vs Overdue', desc: 'Every overdue task, how far past due, and why it matters', icon: AlertTriangle, accent: 'label-red', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
   { type: 'tasks-by-priority', title: 'Tasks by Priority', desc: 'Active tasks grouped by urgent, high, medium and low', icon: Layers, accent: 'label-orange', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 10, maxH: 7 },
@@ -122,9 +125,8 @@ const legacyDefaultLayoutV3 = (): InsightWidget[] => [
   w('w7', 'notes-overview', 'Notes Overview', 7, 12, 6, 3),
 ];
 
-// Default mix: a thin row of KPI tiles, then thicker chart/list widgets.
-// Every widget can shrink to a 3x1 KPI tile.
-const defaultLayout = (): InsightWidget[] => [
+// Previous default (XP/streak used to be a fixed card above the grid).
+const legacyDefaultLayoutV4 = (): InsightWidget[] => [
   w('w1', 'completion-overview', 'Completion Overview', 1, 1, 4, 1),
   w('w2', 'active-vs-overdue', 'Active vs Overdue', 5, 1, 4, 1),
   w('w3', 'notes-overview', 'Notes Overview', 9, 1, 4, 1),
@@ -132,6 +134,20 @@ const defaultLayout = (): InsightWidget[] => [
   w('w5', 'tasks-by-priority', 'Tasks by Priority', 9, 2, 4, 4),
   w('w6', 'project-breakdown', 'Project Breakdown', 1, 6, 7, 4),
   w('w7', 'tags-overview', 'Tags Overview', 8, 6, 5, 4),
+];
+
+// Default mix: a thin row of KPI tiles, the XP / streak widgets, then thicker
+// chart/list widgets. Every widget can shrink to a 3x1 KPI tile.
+const defaultLayout = (): InsightWidget[] => [
+  w('w1', 'completion-overview', 'Completion Overview', 1, 1, 4, 1),
+  w('w2', 'active-vs-overdue', 'Active vs Overdue', 5, 1, 4, 1),
+  w('w3', 'notes-overview', 'Notes Overview', 9, 1, 4, 1),
+  w('w8', 'xp-weekly', 'XP & Focus This Week', 1, 2, 8, 2),
+  w('w9', 'mascot-streak', 'Planora & Streak', 9, 2, 4, 2),
+  w('w4', 'weekly-activity', 'Weekly Activity', 1, 4, 8, 4),
+  w('w5', 'tasks-by-priority', 'Tasks by Priority', 9, 4, 4, 4),
+  w('w6', 'project-breakdown', 'Project Breakdown', 1, 8, 7, 4),
+  w('w7', 'tags-overview', 'Tags Overview', 8, 8, 5, 4),
 ];
 
 
@@ -287,7 +303,7 @@ const Insights: React.FC = () => {
     defs: WIDGET_DEFS,
     storageKey: 'insights-grid-v1',
     defaultLayout,
-    legacyDefaults: [legacyDefaultLayout, legacyDefaultLayoutV2, legacyDefaultLayoutV3],
+    legacyDefaults: [legacyDefaultLayout, legacyDefaultLayoutV2, legacyDefaultLayoutV3, legacyDefaultLayoutV4],
     tier,
     serverKey: 'insights-grid',
   });
@@ -607,6 +623,14 @@ const Insights: React.FC = () => {
       case 'notes-overview':
         content = <NotesOverviewBody />;
         break;
+      case 'xp-weekly':
+      case 'mascot-streak':
+      case 'xp-today': {
+        const xpDensity = stacked ? 'medium' : widgetDensity(widget.w, widget.h);
+        const XpBody = widget.type === 'xp-weekly' ? WeeklyXpFocusBody : widget.type === 'mascot-streak' ? MascotStreakBody : XpTodayBody;
+        content = <XpBody w={stacked ? 12 : widget.w} h={stacked ? Math.max(widget.h, 2) : widget.h} density={xpDensity} navigate={navigate} t={t} />;
+        break;
+      }
       case 'completion-trend':
         content = <Suspense fallback={<WidgetBodySkeleton />}><CompletionTrendBody tasks={tasks} ctx={ctx} /></Suspense>;
         break;
@@ -759,7 +783,6 @@ const Insights: React.FC = () => {
       )}
 
       <div className="insights-widgets p-4 sm:p-6">
-        <WeeklyXpFocusCard className="mb-4" />
         {layout.length === 0 && !previewLayout ? (
           <div ref={gridRef} className="relative text-center py-20" style={{ height: Math.max(gridHeight, 320) }}>
             <Sparkles className="w-10 h-10 mx-auto mb-3" style={{ color: 'hsl(var(--label-orange))' }} />

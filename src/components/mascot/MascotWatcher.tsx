@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Mascot from './MascotFigure';
 import { refreshXp, useXpSummary, XP_AWARDED_EVENT, type XpSummary } from './useXp';
-import { unlocksAtLevel } from '../../../shared/mascots';
+import { unlocksAtLevel, mascotName } from '../../../shared/mascots';
 import { toast } from '@/hooks/use-toast';
 import { NOTIFICATIONS_REFRESH_EVENT } from '@/lib/notifications';
 import './mascot.css';
@@ -25,9 +25,9 @@ export const LevelUpPopup: React.FC<{ summary: XpSummary; level: number; onClose
   return createPortal(
     <div className="levelup-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }} role="presentation">
       <div className="levelup-card rounded-2xl border border-border bg-card p-6 text-center shadow-xl" role="dialog" aria-modal="true" aria-labelledby="levelup-title">
-        <div className="flex justify-center mb-2"><Mascot config={summary.mascot} size={104} mood="cheer" /></div>
+        <div className="flex justify-center mb-2"><Mascot config={summary.mascot} level={level} size={120} mood="cheer" /></div>
         <h2 id="levelup-title" className="text-xl font-black text-foreground">Level {level}!</h2>
-        <p className="text-sm text-muted-foreground mt-1">{summary.mascot.name} is proud of you. Keep it going.</p>
+        <p className="text-sm text-muted-foreground mt-1">{mascotName(summary.mascot)} is proud of you. Keep it going.</p>
         {unlocks.length > 0 && (
           <div className="mt-3 rounded-xl bg-muted/60 p-3 text-left">
             <p className="text-xs font-semibold text-foreground mb-1">Unlocked</p>
@@ -83,7 +83,7 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
     const prev = lastTotal.current;
     lastTotal.current = summary.totalXp;
     if (prev != null && summary.totalXp > prev && Date.now() > suppressUntil.current) {
-      toast({ title: '+' + (summary.totalXp - prev) + ' XP', description: summary.mascot.name + ': nice work.', duration: 2500 });
+      toast({ title: '+' + (summary.totalXp - prev) + ' XP', description: mascotName(summary.mascot) + ': nice work.', duration: 2500 });
     }
   }, [summary, userId, storageKey]);
 
@@ -99,7 +99,7 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
     return () => window.removeEventListener(XP_AWARDED_EVENT, onAward);
   }, []);
 
-  // Mascot reminders (server decides; frequency from Settings > Notifications).
+  // Mascot reminders (server decides; frequency set on the mascot page).
   const checkNudge = useCallback(async () => {
     if (document.visibilityState !== 'visible') return;
     try {
@@ -110,11 +110,11 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
       if (!res.ok) return;
       const data = await res.json();
       if (data?.nudge?.message) {
-        toast({ title: summary?.mascot?.name || 'Planora', description: data.nudge.message, duration: 6000 });
+        toast({ title: mascotName(summary?.mascot), description: data.nudge.message, duration: 6000 });
         window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT));
       }
     } catch { /* offline: try later */ }
-  }, [summary?.mascot?.name]);
+  }, [summary?.mascot]);
   useEffect(() => {
     if (!userId) return;
     const first = window.setTimeout(() => { void checkNudge(); }, 20_000);

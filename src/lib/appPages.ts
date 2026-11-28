@@ -15,6 +15,7 @@ import {
   Users,
   Wand2,
   LayoutTemplate,
+  Smile,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -153,6 +154,13 @@ export const APP_PAGES: AppPageDef[] = [
     label: 'Pricing',
     icon: CreditCard,
     component: lazyPage(() => import('@/pages/Pricing')),
+  },
+  {
+    path: '/mascot',
+    label: 'Mascot',
+    icon: Smile,
+    component: lazyPage(() => import('@/pages/MascotPage')),
+    minSplitWidth: 560,
   },
   {
     path: '/settings',

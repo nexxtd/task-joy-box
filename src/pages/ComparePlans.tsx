@@ -58,7 +58,7 @@ const ComparePlans: React.FC = () => {
     if (!p) return null;
     return (
       <div className="flex flex-col items-center gap-1 px-2 py-3 text-center">
-        <span className="text-sm font-semibold text-foreground">{p.name}</span>
+        <span className="flex items-center gap-1.5 text-sm font-black text-foreground">{p.name}{tier === currentTier && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">Your plan</span>}{p.popular && tier !== currentTier && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">Most popular</span>}</span>
         <span className="text-lg font-bold text-foreground">{tier === 'free' ? money(0) : money(p.prices[period])}
           {tier !== 'free' && <span className="text-xs font-normal text-muted-foreground">/{period === 'yearly' ? 'yr' : 'mo'}</span>}
         </span>
@@ -84,7 +84,7 @@ const ComparePlans: React.FC = () => {
           <ArrowLeft className="h-4 w-4" /> Back to pricing
         </Link>
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Compare plans</h1>
+          <div><h1 className="text-3xl font-black tracking-tight text-foreground sm:text-4xl">Compare plans</h1><p className="mt-1 text-sm font-medium text-muted-foreground">Everything each plan includes, page by page.</p></div>
           <div className="flex flex-wrap items-center gap-2">
             <PeriodSwitch value={period} onChange={setPeriod} savePct={savePct} />
             {data && <CurrencySelect value={currency} currencies={data.currencies} onChange={setCurrency} />}
@@ -115,7 +115,7 @@ const ComparePlans: React.FC = () => {
               </div>
               {data.compare.map((g) => (
                 <div key={g.heading} className="mt-4">
-                  <h2 className="mb-1 text-xs font-semibold text-muted-foreground">{g.heading}</h2>
+                  <h2 className="mb-1.5 text-sm font-black text-foreground">{g.heading}</h2>
                   <div className="divide-y divide-border rounded-xl border border-border bg-card">
                     {g.rows.map((r) => (
                       <div key={r.label} className="flex items-center justify-between gap-3 px-3 py-2.5">
@@ -131,8 +131,8 @@ const ComparePlans: React.FC = () => {
 
             {/* Tablet / laptop: full table with sticky plan names */}
             <div className="mt-6 hidden md:block">
-              <div className="rounded-2xl border border-border bg-card">
-                <div className="sticky top-0 z-10 grid grid-cols-[minmax(180px,1.4fr)_repeat(3,minmax(0,1fr))] rounded-t-2xl border-b border-border bg-card/95 backdrop-blur">
+              <div className="rounded-[2rem] border-2 border-border bg-card">
+                <div className="sticky top-0 z-10 grid grid-cols-[minmax(180px,1.4fr)_repeat(3,minmax(0,1fr))] rounded-t-[2rem] border-b border-border bg-card/95 backdrop-blur">
                   <div />
                   {visibleTiers.map((t) => (
                     <div key={t} className={cn(t === currentTier && 'bg-primary/5')}><PlanHead tier={t} /></div>
@@ -140,7 +140,7 @@ const ComparePlans: React.FC = () => {
                 </div>
                 {data.compare.map((g) => (
                   <div key={g.heading}>
-                    <div className="border-b border-border bg-muted/40 px-4 py-2 text-xs font-semibold text-muted-foreground">{g.heading}</div>
+                    <div className="border-b border-border bg-muted/40 px-5 py-2.5 text-sm font-black text-foreground">{g.heading}</div>
                     {g.rows.map((r) => (
                       <div key={r.label} className="grid grid-cols-[minmax(180px,1.4fr)_repeat(3,minmax(0,1fr))] border-b border-border/60 last:border-b-0">
                         <div className="px-4 py-2.5 text-sm text-foreground/90">{r.label}</div>

@@ -62,6 +62,11 @@ function ensureDatabase(): Promise<void> {
         await pool.query(`CREATE INDEX IF NOT EXISTS org_member_notes_target_idx ON organization_member_notes(organization_id, target_user_id)`);
         await pool.query(`ALTER TABLE task_templates ADD COLUMN IF NOT EXISTS template_tags TEXT DEFAULT '[]'`);
         await pool.query(`ALTER TABLE note_templates ADD COLUMN IF NOT EXISTS template_tags TEXT DEFAULT '[]'`);
+        // Billing + referral/creator tables (Settings > Billing / Referrals / Creator and the
+        // signup/payment referral hooks). The routers also ensure these lazily.
+        const { ensureBillingSchema, ensureReferralSchema } = await import('../server/lib/schemaGuards.js');
+        await Promise.all([ensureBillingSchema(), ensureReferralSchema()]).catch((err) =>
+          console.error('ensureDatabase (Vercel) billing/referral schema error:', err?.message || err));
       } catch (e) {
         console.error('ensureDatabase (Vercel) migration error:', e);
         vercelInit = null;

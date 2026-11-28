@@ -1,0 +1,40 @@
+/* Support centre illustrations: every colour comes from the app theme variables. */
+.si-svg { display: block; width: 100%; height: auto; }
+.si-bg { fill: hsl(var(--muted) / 0.55); }
+.si-grid { stroke: hsl(var(--border) / 0.7); stroke-width: 1; fill: none; }
+.si-card { fill: hsl(var(--card)); stroke: hsl(var(--border)); stroke-width: 1.2; }
+.si-card-flat { fill: hsl(var(--card)); }
+.si-col { fill: hsl(var(--column-bg, var(--muted))); stroke: hsl(var(--border) / 0.8); stroke-width: 1; }
+.si-chrome { fill: hsl(var(--muted)); }
+.si-line { fill: hsl(var(--muted-foreground) / 0.28); }
+.si-line-soft { fill: hsl(var(--muted-foreground) / 0.16); }
+.si-ink { fill: hsl(var(--foreground) / 0.82); }
+.si-ink-stroke { stroke: hsl(var(--foreground) / 0.82); fill: none; }
+.si-primary { fill: hsl(var(--primary)); }
+.si-on-primary { fill: hsl(var(--primary-foreground)); }
+.si-border-stroke { stroke: hsl(var(--border)); fill: none; }
+.si-muted-stroke { stroke: hsl(var(--muted-foreground) / 0.45); fill: none; }
+.si-red { fill: hsl(var(--label-red)); } .si-red-soft { fill: hsl(var(--label-red) / 0.16); } .si-red-stroke { stroke: hsl(var(--label-red)); fill: none; }
+.si-orange { fill: hsl(var(--label-orange)); } .si-orange-soft { fill: hsl(var(--label-orange) / 0.16); } .si-orange-stroke { stroke: hsl(var(--label-orange)); fill: none; }
+.si-yellow { fill: hsl(var(--label-yellow)); } .si-yellow-soft { fill: hsl(var(--label-yellow) / 0.18); }
+.si-green { fill: hsl(var(--label-green)); } .si-green-soft { fill: hsl(var(--label-green) / 0.16); } .si-green-stroke { stroke: hsl(var(--label-green)); fill: none; }
+.si-blue { fill: hsl(var(--label-blue)); } .si-blue-soft { fill: hsl(var(--label-blue) / 0.16); } .si-blue-stroke { stroke: hsl(var(--label-blue)); fill: none; }
+.si-purple { fill: hsl(var(--label-purple)); } .si-purple-soft { fill: hsl(var(--label-purple) / 0.16); } .si-purple-stroke { stroke: hsl(var(--label-purple)); fill: none; }
+.si-pink { fill: hsl(var(--label-pink)); } .si-pink-soft { fill: hsl(var(--label-pink) / 0.16); }
+.si-text { fill: hsl(var(--foreground) / 0.85); font-family: inherit; font-weight: 700; }
+.si-text-muted { fill: hsl(var(--muted-foreground)); font-family: inherit; font-weight: 600; }
+.si-text-white { fill: #fff; font-family: inherit; font-weight: 700; }
+.si-shadow { filter: drop-shadow(0 4px 10px hsl(var(--foreground) / 0.08)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .si-float { animation: si-float 5s ease-in-out infinite; transform-box: fill-box; }
+  .si-spin { animation: si-spin 14s linear infinite; transform-box: fill-box; transform-origin: center; }
+  .si-pulse { animation: si-pulse 2.6s ease-in-out infinite; }
+}
+@keyframes si-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes si-spin { to { transform: rotate(360deg); } }
+@keyframes si-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+
+/* Narrow page panes (split view): drop decorative art before text gets squeezed. */
+@container app-page (max-width: 900px) { .support-hero-art { display: none !important; } }
+@container app-page (max-width: 380px) { .support-topic-art { display: none; } }

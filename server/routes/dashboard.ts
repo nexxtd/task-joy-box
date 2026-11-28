@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { db } from '../db.js';
+import { db, pool } from '../db.js';
 import { dashboardWidgetUsage, dashboardUsageEvents, userWidgetLayouts } from '../../shared/schema.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
@@ -51,6 +51,29 @@ const LAYOUT_KEY_RE = /^[a-z0-9_-]{1,64}$/i;
 const MAX_LAYOUT_WIDGETS = 100;
 const MAX_LAYOUT_BYTES = 64 * 1024;
 
+// The table is created by initDatabase(), but the Vercel cold-start path only
+// runs a slim migration list, so on that deployment every save failed with
+// "relation does not exist" and layouts never persisted. Create it lazily.
+let layoutsTableReady: Promise<void> | null = null;
+function ensureLayoutsTable(): Promise<void> {
+  if (!layoutsTableReady) {
+    layoutsTableReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS user_widget_layouts (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        layout_key TEXT NOT NULL,
+        layout_json TEXT NOT NULL,
+        customized BOOLEAN DEFAULT FALSE NOT NULL,
+        updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS user_widget_layouts_user_key_idx
+        ON user_widget_layouts(user_id, layout_key);
+      ALTER TABLE user_widget_layouts ENABLE ROW LEVEL SECURITY;
+    `).then(() => undefined).catch(err => { layoutsTableReady = null; throw err; });
+  }
+  return layoutsTableReady;
+}
+
 const isFiniteInt = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 
 /** Keeps only well-formed widget entries; returns null when the payload is unusable. */
@@ -71,6 +94,7 @@ router.get('/layouts/:key', requireAuth, async (req: AuthRequest, res: Response)
   try {
     const key = String(req.params.key || '');
     if (!LAYOUT_KEY_RE.test(key)) return res.status(400).json({ error: 'Invalid layout key' });
+    await ensureLayoutsTable();
     const rows = await db.select().from(userWidgetLayouts)
       .where(and(eq(userWidgetLayouts.userId, req.userId!), eq(userWidgetLayouts.layoutKey, key)))
       .limit(1);
@@ -94,6 +118,7 @@ router.put('/layouts/:key', requireAuth, async (req: AuthRequest, res: Response)
     if (layoutJson.length > MAX_LAYOUT_BYTES) return res.status(413).json({ error: 'Layout too large' });
     const customized = Boolean(req.body?.customized);
     const updatedAt = new Date().toISOString();
+    await ensureLayoutsTable();
     await db.insert(userWidgetLayouts)
       .values({ userId: req.userId!, layoutKey: key, layoutJson, customized, updatedAt })
       .onConflictDoUpdate({

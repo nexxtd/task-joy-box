@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_XP_CONFIG as cfg, diffSnapshotXp, applyCap, focusAward, levelFromXp, computeStreak, isChecklistDone, shiftDay,
 } from './xpRules';
-import { isMascotItemUnlocked, effectiveMascot, MASCOT_SPECIES, sanitizeMascotConfig } from '../../shared/mascots';
+import { isMascotItemUnlocked, effectiveMascot, MASCOT_SPECIES, WEARABLES, sanitizeMascotConfig, migrateSpeciesId } from '../../shared/mascots';
 
 const NOW = Date.parse('2026-11-27T12:00:00Z');
 const old = '2026-11-20T09:00:00Z';
@@ -133,19 +133,53 @@ describe('streaks', () => {
 });
 
 describe('mascot unlocks', () => {
-  const owl = MASCOT_SPECIES.find(s => s.id === 'owl')!;
-  it('free keeps the original only; premium unlocks by level; pro unlocks all', () => {
-    expect(isMascotItemUnlocked(owl, 'free', 99)).toBe(false);
-    expect(isMascotItemUnlocked(owl, 'premium', 2)).toBe(false);
-    expect(isMascotItemUnlocked(owl, 'premium', 3)).toBe(true);
-    expect(isMascotItemUnlocked(owl, 'pro', 1)).toBe(true);
+  const otter = MASCOT_SPECIES.find(s => s.id === 'otter')!;
+  const fox = MASCOT_SPECIES.find(s => s.id === 'fox')!;
+  const redPanda = MASCOT_SPECIES.find(s => s.id === 'red-panda')!;
+  it('has exactly the animal roster per plan', () => {
+    const by = (t: string) => MASCOT_SPECIES.filter(s => s.tier === t).map(s => s.id);
+    expect(by('free')).toEqual(['red-panda']);
+    expect(by('premium')).toEqual(['otter', 'owl', 'axolotl', 'corgi', 'cat']);
+    expect(by('pro')).toEqual(['capybara', 'octopus', 'beaver', 'fox']);
+  });
+  it('free keeps the red panda only; premium unlocks by level; pro unlocks all animals', () => {
+    expect(isMascotItemUnlocked(redPanda, 'free', 1)).toBe(true);
+    expect(isMascotItemUnlocked(otter, 'free', 99)).toBe(false);
+    expect(isMascotItemUnlocked(otter, 'premium', 2)).toBe(false);
+    expect(isMascotItemUnlocked(otter, 'premium', 3)).toBe(true);
+    expect(isMascotItemUnlocked(otter, 'pro', 1)).toBe(true);
+    expect(isMascotItemUnlocked(fox, 'premium', 99)).toBe(false);
+    expect(isMascotItemUnlocked(fox, 'pro', 1)).toBe(true);
+  });
+  it('wearables unlock by level on every plan', () => {
+    const cap = WEARABLES.find(w => w.id === 'cap')!;
+    expect(isMascotItemUnlocked(cap, 'free', 3)).toBe(false);
+    expect(isMascotItemUnlocked(cap, 'free', 4)).toBe(true);
+    expect(isMascotItemUnlocked(cap, 'pro', 1)).toBe(false);
   });
   it('falls back to the original when a plan ends', () => {
-    const stored = sanitizeMascotConfig({ name: 'Ollie', species: 'owl', color: '#3b82f6', look: 'crown', mood: 'happy' });
+    const stored = sanitizeMascotConfig({ species: 'fox', hat: 'crown', top: 'tee' });
     const eff = effectiveMascot(stored, 'free', 20);
-    expect(eff.species).toBe('fox');
-    expect(eff.look).toBe('none');
-    expect(eff.name).toBe('Ollie');
-    expect(eff.color).toBe('#3b82f6');
+    expect(eff.species).toBe('red-panda');
+    expect(stored.species).toBe('fox');
+    expect(eff.hat).toBe(null);
+    expect(eff.top).toBe('tee');
+    expect(stored.hat).toBe('crown');
+  });
+  it('migrates legacy looks and drops unknown items', () => {
+    const c = sanitizeMascotConfig({ name: 'Ollie', species: 'book', look: 'glasses', hat: 'nope' });
+    expect(c.species).toBe('red-panda');
+    expect(c.accessory).toBe('glasses');
+    expect(c.hat).toBe(null);
+    expect((c as any).name).toBeUndefined();
+  });
+  it('migrates old character ids: exact animal matches stay, everything else becomes the red panda', () => {
+    expect(migrateSpeciesId('owl')).toBe('owl');
+    expect(migrateSpeciesId('Fox')).toBe('fox');
+    expect(migrateSpeciesId('redpanda')).toBe('red-panda');
+    for (const old of ['book', 'notebook', 'sticky', 'pencil', 'calendar', 'hourglass', 'clock', 'bunny', 'penguin', '', null, 42]) {
+      expect(migrateSpeciesId(old)).toBe('red-panda');
+    }
+    expect(sanitizeMascotConfig({ species: 'capybara' }).species).toBe('capybara');
   });
 });

@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
-import { getXpSummary, getMascotState, saveMascot, checkNudge, normalizeTz } from '../lib/xp.js';
+import { getXpSummary, getXpHistory, getMascotState, saveMascot, checkNudge, normalizeTz } from '../lib/xp.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -12,6 +12,16 @@ router.get('/summary', async (req: AuthRequest, res: Response) => {
   } catch (err) {
     console.error('XP summary failed:', err);
     res.status(500).json({ error: 'Failed to load XP summary' });
+  }
+});
+
+// GET /api/xp/history?days=30&tz=<offset>: daily XP for the trends chart.
+router.get('/history', async (req: AuthRequest, res: Response) => {
+  try {
+    res.json(await getXpHistory(req.userId!, req.query.days, normalizeTz(req.query.tz)));
+  } catch (err) {
+    console.error('XP history failed:', err);
+    res.status(500).json({ error: 'Failed to load XP history' });
   }
 });
 

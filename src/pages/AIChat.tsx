@@ -53,6 +53,18 @@ interface Chat {
   messages: ChatMessage[];
 }
 
+const REFERENCE_TOKEN = /\[Referenced (task|note): "([^"]*)"(?: \(id: ([^)]+)\))?\]\s*/g;
+
+/** Splits a sent message into its referenced task/note cards and the plain text. */
+function parseReferencedItems(text: string): { refs: Array<{ type: 'task' | 'note'; title: string; id?: string }>; body: string } {
+  const refs: Array<{ type: 'task' | 'note'; title: string; id?: string }> = [];
+  const body = text.replace(REFERENCE_TOKEN, (_m, type: string, title: string, id?: string) => {
+    refs.push({ type: type as 'task' | 'note', title, ...(id ? { id } : {}) });
+    return '';
+  }).trim();
+  return { refs, body };
+}
+
 const genId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 
 const getStorageKey = (userId?: number | string) => `ta_ai_chats${userId ? `_${userId}` : ''}`;
@@ -659,6 +671,10 @@ const AIChat: React.FC = () => {
     }
   }, [attachPlannerItem]);
 
+  const openReferencedItem = useCallback((type: 'task' | 'note', id: string) => {
+    navigate(`/${type === 'note' ? 'notes' : 'tasks'}?open=${encodeURIComponent(id)}`);
+  }, [navigate]);
+
   const aiMainPanelRef = useRef<HTMLDivElement>(null);
   // Outline the panel as a drop target while any task/note drag is running.
   const [plannerDragActive, setPlannerDragActive] = useState(() => Boolean(getActiveDraggedPlannerItem()));
@@ -904,6 +920,7 @@ const AIChat: React.FC = () => {
                 const isLong = entry.title.length > 80;
 
                 if (entry.type === 'user') {
+                  const { refs: entryRefs, body: entryBody } = parseReferencedItems(entry.title);
                   return (
                     <div key={entry.id} className="px-6 py-3 flex items-start gap-2 hover:bg-muted/20 transition-colors group">
                       <button
@@ -912,9 +929,33 @@ const AIChat: React.FC = () => {
                       >
                         <ChevronRight className={`w-3.5 h-3.5 text-primary transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`} />
                       </button>
-                      <p className={`flex-1 min-w-0 break-words text-sm text-foreground leading-relaxed ${!isExpanded && isLong ? 'line-clamp-1' : ''}`}>
-                        {entry.title}
-                      </p>
+                      <div className="flex-1 min-w-0">
+                        {entryRefs.length > 0 && (
+                          <div className="mb-1 flex flex-wrap gap-1.5">
+                            {entryRefs.map((ref, idx) => (
+                              <span key={`${ref.type}:${ref.id ?? ref.title}:${idx}`} className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1 text-xs">
+                                {ref.type === 'note' ? <StickyNote className="w-3.5 h-3.5 shrink-0 text-amber-500" /> : <CheckSquare className="w-3.5 h-3.5 shrink-0 text-primary" />}
+                                <span className="min-w-0 max-w-[200px] truncate font-medium text-foreground">{ref.title}</span>
+                                {ref.id ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openReferencedItem(ref.type, ref.id!)}
+                                    className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/10"
+                                    title={`Open ${ref.type}`}
+                                  >
+                                    Open
+                                  </button>
+                                ) : null}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {entryBody ? (
+                          <p className={`break-words text-sm text-foreground leading-relaxed ${!isExpanded && isLong ? 'line-clamp-1' : ''}`}>
+                            {entryBody}
+                          </p>
+                        ) : null}
+                      </div>
                       <span className="text-[11px] text-muted-foreground shrink-0 mt-0.5">{timeStr}</span>
                     </div>
                   );
@@ -1025,6 +1066,16 @@ const AIChat: React.FC = () => {
                   <span key={`${item.type}:${item.id}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-accent text-foreground border border-border text-xs font-medium">
                     {item.type === 'note' ? <StickyNote className="w-3.5 h-3.5 text-amber-500" /> : <CheckSquare className="w-3.5 h-3.5 text-primary" />}
                     <span className="max-w-[160px] truncate">{item.title}</span>
+                    {item.id ? (
+                      <button
+                        type="button"
+                        onClick={() => openReferencedItem(item.type, item.id)}
+                        className="px-1 text-[10px] font-semibold text-primary hover:underline"
+                        title={`Open ${item.type}`}
+                      >
+                        Open
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => setReferencedItems(prev => prev.filter(r => !(r.type === item.type && r.id === item.id)))}

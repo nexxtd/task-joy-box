@@ -5,6 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { dateLocale } from '@/i18n/format';
 import { referralApi, CopyField } from '@/components/settings/ReferralsSection';
+import { SectionError, SectionHeader, SectionSkeleton } from '@/components/settings/SectionState';
 
 interface CreatorDashboard {
   status: string | null;
@@ -41,7 +42,7 @@ const fmtSize = (b: number) => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1
 
 function Stat({ icon: Icon, label, value, sub }: { icon: React.ComponentType<{ className?: string }>; label: string; value: string | number; sub?: string }) {
   return (
-    <div className="p-3 sm:p-4 bg-card border border-border rounded-xl min-w-0">
+    <div className="p-4 bg-card border border-border rounded-2xl min-w-0">
       <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Icon className="w-3.5 h-3.5" /> <span className="truncate">{label}</span></div>
       <p className="mt-1 text-xl font-bold tabular-nums truncate">{value}</p>
       {sub && <p className="text-[11px] text-muted-foreground truncate">{sub}</p>}
@@ -52,24 +53,31 @@ function Stat({ icon: Icon, label, value, sub }: { icon: React.ComponentType<{ c
 export default function CreatorSection() {
   const [data, setData] = useState<CreatorDashboard | null>(null);
   const [err, setErr] = useState('');
+  const [retrying, setRetrying] = useState(false);
   const load = useCallback(async () => {
-    try { setErr(''); setData(await referralApi<CreatorDashboard>('/creator')); } catch (e: any) { setErr(e.message); }
+    setRetrying(true);
+    try {
+      setErr('');
+      const d = await referralApi<CreatorDashboard>('/creator');
+      if (!d || typeof d !== 'object' || !('status' in d)) throw new Error('The creator program is not available right now. Please try again in a moment.');
+      setData(d);
+    } catch (e: any) { setErr(e.message); } finally { setRetrying(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  if (err && !data) return <div className="p-4 bg-card border border-border rounded-xl text-sm"><p className="text-destructive">{err}</p><button onClick={load} className="mt-2 text-xs text-primary hover:underline">Try again</button></div>;
-  if (!data) return <div className="space-y-3" aria-hidden="true">{[0, 1].map(i => <div key={i} className="h-24 rounded-xl bg-muted animate-pulse" />)}</div>;
+  if (err && !data) return <SectionError title="Creator program" message={err} onRetry={load} retrying={retrying} />;
+  if (!data) return <SectionSkeleton title="Creator program" />;
 
   const approved = ['approved', 'paused', 'banned'].includes(String(data.status));
   return (
     <div className="space-y-4 min-w-0">
-      <div>
-        <h2 className="text-base font-bold text-foreground">Creator program</h2>
-        <p className="text-xs text-muted-foreground mt-0.5">
+      <SectionHeader
+        title="Creator program"
+        description={<>
           Earn {data.cutPct}% of what people you refer pay, for {data.months} months from their first payment.{' '}
           <a href="/referral-terms" target="_blank" rel="noreferrer" className="text-primary hover:underline">Referral terms</a>
-        </p>
-      </div>
+        </>}
+      />
       {approved ? <CreatorDashboardView data={data} reload={load} /> : <ApplicationView data={data} onSubmitted={setData} />}
     </div>
   );
@@ -87,7 +95,7 @@ function ApplicationView({ data, onSubmitted }: { data: CreatorDashboard; onSubm
 
   if (app?.status === 'pending') {
     return (
-      <div className="p-4 bg-card border border-border rounded-xl flex gap-3">
+      <div className="p-5 bg-card border border-border rounded-2xl flex gap-3">
         <Clock className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
         <div>
           <p className="text-sm font-semibold">Application under review</p>
@@ -98,7 +106,7 @@ function ApplicationView({ data, onSubmitted }: { data: CreatorDashboard; onSubm
   }
   if (app?.status === 'denied' && !reapply) {
     return (
-      <div className="p-4 bg-card border border-border rounded-xl space-y-3">
+      <div className="p-5 bg-card border border-border rounded-2xl space-y-3">
         <div className="flex gap-3">
           <XCircle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
           <div>
@@ -128,8 +136,23 @@ function ApplicationView({ data, onSubmitted }: { data: CreatorDashboard; onSubm
 
   const inputCls = 'w-full px-3 py-2.5 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30';
   return (
-    <form onSubmit={submit} className="p-4 bg-card border border-border rounded-xl space-y-3">
-      <p className="text-sm font-semibold">Apply to become a creator</p>
+    <form onSubmit={submit} className="p-5 bg-card border border-border rounded-2xl space-y-3">
+      <div>
+        <p className="text-sm font-semibold">Apply to become a creator</p>
+        <p className="text-xs text-muted-foreground mt-0.5">Tell us where you post. We'll notify you once your application is reviewed.</p>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {[
+          { value: `${data.cutPct}%`, label: 'of what referred users pay' },
+          { value: `${data.months} mo`, label: 'of earnings per referral' },
+          { value: usd(data.minPayoutUsd), label: 'minimum monthly payout' },
+        ].map(t => (
+          <div key={t.label} className="rounded-xl bg-muted/40 px-3 py-2.5">
+            <p className="text-lg font-semibold tabular-nums text-foreground">{t.value}</p>
+            <p className="text-[11px] text-muted-foreground">{t.label}</p>
+          </div>
+        ))}
+      </div>
       <div>
         <label htmlFor="creator-name" className="block text-xs font-medium mb-1">Name</label>
         <input id="creator-name" value={name} onChange={e => setName(e.target.value)} maxLength={120} className={inputCls} />
@@ -179,7 +202,7 @@ function CreatorDashboardView({ data, reload }: { data: CreatorDashboard; reload
     } catch (e: any) { setCodeErr(e.message); } finally { setSaving(false); }
   };
 
-  const e = data.earnings!;
+  const e = data.earnings ?? { month: 0, pending: 0, payable: 0, paid: 0, payoutEligible: false };
   const grouped = (kit || []).reduce<Record<string, KitFile[]>>((acc, f) => { (acc[f.category] ||= []).push(f); return acc; }, {});
   return (
     <div className="space-y-4">
@@ -188,7 +211,7 @@ function CreatorDashboardView({ data, reload }: { data: CreatorDashboard; reload
           Your creator account is {data.status}. Your code doesn't earn right now. Contact support if you think this is a mistake.
         </div>
       )}
-      <div className="p-4 bg-card border border-border rounded-xl space-y-3">
+      <div className="p-5 bg-card border border-border rounded-2xl space-y-3">
         <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
           <CopyField label="Creator code" value={data.code || ''} />
           <CopyField label="Creator link" value={data.link || ''} />
@@ -221,7 +244,7 @@ function CreatorDashboardView({ data, reload }: { data: CreatorDashboard; reload
         <Stat icon={Wallet} label="Earned this month" value={usd(e.month)} />
       </div>
 
-      <div className="p-4 bg-card border border-border rounded-xl">
+      <div className="p-5 bg-card border border-border rounded-2xl">
         <div className="grid gap-3 grid-cols-3 text-center">
           <div><p className="text-[11px] text-muted-foreground">Pending ({data.holdDays}-day hold)</p><p className="text-lg font-bold tabular-nums">{usd(e.pending)}</p></div>
           <div><p className="text-[11px] text-muted-foreground">Ready for payout</p><p className="text-lg font-bold tabular-nums">{usd(e.payable)}</p></div>
@@ -232,11 +255,11 @@ function CreatorDashboardView({ data, reload }: { data: CreatorDashboard; reload
         </p>
       </div>
 
-      <div className="bg-card border border-border rounded-xl">
-        <p className="px-4 pt-3 pb-2 text-sm font-semibold">Payout history</p>
+      <div className="bg-card border border-border rounded-2xl overflow-hidden">
+        <p className="px-5 pt-4 pb-2 text-sm font-semibold">Payout history</p>
         <div className="divide-y divide-border">
-          {(data.payouts || []).length === 0 ? <p className="px-4 pb-4 text-sm text-muted-foreground">No payouts yet.</p> : data.payouts!.map(p => (
-            <div key={p.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-sm">
+          {(data.payouts || []).length === 0 ? <p className="px-5 pb-5 text-sm text-muted-foreground">No payouts yet.</p> : data.payouts!.map(p => (
+            <div key={p.id} className="px-5 py-3 flex items-center justify-between gap-3 text-sm">
               <span className="text-muted-foreground">{fmtDate(p.createdAt)}{p.note ? ` · ${p.note}` : ''}</span>
               <span className="font-semibold tabular-nums">{usd(p.amountUsd)}</span>
             </div>
@@ -244,7 +267,7 @@ function CreatorDashboardView({ data, reload }: { data: CreatorDashboard; reload
         </div>
       </div>
 
-      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+      <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
         <p className="text-sm font-semibold">Creator kit</p>
         {kit === null ? <div className="h-4 w-1/3 rounded bg-muted animate-pulse" /> : kit.length === 0 ? (
           <p className="text-sm text-muted-foreground">The kit is being prepared. Check back soon.</p>

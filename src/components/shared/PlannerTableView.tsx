@@ -907,7 +907,7 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
                     onClick={() => onHideProject(project.id)}
                     title="Hide project from this page"
                     aria-label={`Hide ${project.name}`}
-                    className="shrink-0 p-1.5 rounded-lg text-muted-foreground/60 hover:text-foreground hover:bg-muted/50 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 transition-all"
+                    className="shrink-0 p-1.5 rounded-lg text-muted-foreground/40 hover:text-foreground hover:bg-muted/50 group-hover/project:text-muted-foreground focus-visible:text-foreground transition-colors"
                   >
                     <EyeOff className="w-3.5 h-3.5" />
                   </button>

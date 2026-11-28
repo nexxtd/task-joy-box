@@ -4,16 +4,13 @@ import { toast } from '@/hooks/use-toast';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { dateLocale } from '@/i18n/format';
 import { getDeviceId } from '@/lib/deviceId';
+import { fetchSectionJson, SectionError, SectionHeader, SectionSkeleton } from '@/components/settings/SectionState';
 
 export async function referralApi<T = any>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`/api/referrals${path}`, {
-    credentials: 'include',
+  return fetchSectionJson<T>(`/api/referrals${path}`, {
     ...init,
     headers: init.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json', ...(init.headers || {}) } : init.headers,
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as any)?.error || 'Something went wrong. Please try again.');
-  return data as T;
 }
 
 export interface ReferralOverview {
@@ -114,12 +111,18 @@ export default function ReferralsSection() {
   const [savingCode, setSavingCode] = useState(false);
   const [redeemingId, setRedeemingId] = useState<number | null>(null);
 
+  const [retrying, setRetrying] = useState(false);
   const load = useCallback(async () => {
+    setRetrying(true);
     try {
       setLoadError('');
-      setData(await referralApi<ReferralOverview>('/me'));
+      const d = await referralApi<ReferralOverview>('/me');
+      if (typeof d?.code !== 'string') throw new Error('Your referral details are not available right now. Please try again in a moment.');
+      setData({ ...d, friends: d.friends || [], history: d.history || [], rewards: d.rewards || [], notifPrefs: d.notifPrefs || {} });
     } catch (e: any) {
       setLoadError(e.message);
+    } finally {
+      setRetrying(false);
     }
   }, []);
 
@@ -194,17 +197,8 @@ export default function ReferralsSection() {
     }
   };
 
-  if (loadError && !data) {
-    return (
-      <div className="p-4 bg-card border border-border rounded-xl text-sm">
-        <p className="text-destructive">{loadError}</p>
-        <button onClick={load} className="mt-2 text-xs text-primary hover:underline">Try again</button>
-      </div>
-    );
-  }
-  if (!data) {
-    return <div className="space-y-3" aria-hidden="true">{[0, 1, 2].map(i => <div key={i} className="h-20 rounded-xl bg-muted animate-pulse" />)}</div>;
-  }
+  if (loadError && !data) return <SectionError title="Referrals" message={loadError} onRetry={load} retrying={retrying} />;
+  if (!data) return <SectionSkeleton title="Referrals" rows={3} />;
 
   const tabs: Array<{ id: SubTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'overview', label: 'Friends', icon: Users },
@@ -213,28 +207,37 @@ export default function ReferralsSection() {
     ...(data.leaderboardEnabled ? [{ id: 'leaderboard' as SubTab, label: 'Leaderboard', icon: Trophy }] : []),
   ];
 
+  const paidFriends = data.friends.filter(f => f.status === 'paid').length;
+  const nextReward = [...data.rewards].sort((a, b) => a.cost - b.cost).find(r => r.cost > data.credits);
+  const progressPct = nextReward ? Math.min(100, Math.round((data.credits / nextReward.cost) * 100)) : 100;
+
   return (
     <div className="space-y-4 min-w-0">
-      <div>
-        <h2 className="text-base font-bold text-foreground">Referrals</h2>
-        <p className="text-xs text-muted-foreground mt-0.5">
+      <SectionHeader
+        title="Referrals"
+        description={<>
           Friends get {data.friendDiscountPct}% off their first paid month. You get {data.creditsPerReferral} credits when they pay.{' '}
           <a href="/referral-terms" target="_blank" rel="noreferrer" className="text-primary hover:underline">Referral terms</a>
-        </p>
-      </div>
+        </>}
+      />
 
       {!data.programEnabled && (
-        <div className="p-3 rounded-xl border border-amber-300/50 bg-amber-50 dark:bg-amber-900/20 text-xs text-amber-800 dark:text-amber-200">
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
           The referral program is paused right now. Your code and credits are safe.
         </div>
       )}
 
-      {/* Code + link */}
-      <div className="p-4 bg-card border border-border rounded-xl space-y-3">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-          <CopyField label="Your code" value={data.code} testId="button-copy-referral-code" />
-          <CopyField label="Your link" value={data.link} testId="button-copy-referral-link" />
-        </div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        {/* Code + link */}
+        <section className="rounded-2xl border border-border bg-card p-5 space-y-4 min-w-0">
+          <div>
+            <p className="text-sm font-semibold text-foreground">Share your invite</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Send your link, or have friends enter your code at checkout.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
+            <CopyField label="Your code" value={data.code} testId="button-copy-referral-code" />
+            <CopyField label="Your link" value={data.link} testId="button-copy-referral-link" />
+          </div>
         {data.codeStatus !== 'active' && (
           <p className="text-xs text-destructive">Your code is {data.codeStatus} and can't be used right now.</p>
         )}
@@ -266,22 +269,44 @@ export default function ReferralsSection() {
             <Pencil className="w-3.5 h-3.5" /> Choose a custom code
           </button>
         )}
-      </div>
+        </section>
 
-      {/* Balance */}
-      <div className="p-4 bg-card border border-border rounded-xl flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center"><Coins className="w-5 h-5" /></div>
-          <div>
-            <p className="text-2xl font-bold leading-none tabular-nums">{data.credits}</p>
-            <p className="text-xs text-muted-foreground mt-1">credits</p>
+        {/* Balance */}
+        <section className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-4 min-w-0">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0"><Coins className="w-5 h-5" /></div>
+            <div className="min-w-0">
+              <p className="text-3xl font-bold leading-none tabular-nums text-foreground">{data.credits}</p>
+              <p className="text-xs text-muted-foreground mt-1">credits to spend</p>
+            </div>
           </div>
-        </div>
-        <div className="text-xs text-muted-foreground text-right">
-          {data.rewardEndsAt && <p>Reward time until {fmtDate(data.rewardEndsAt)}</p>}
-          {data.rewardBankDays > 0 && <p>{data.rewardBankDays} reward days waiting for your current plan to end</p>}
-          <p>Credits can't be cashed out or transferred.</p>
-        </div>
+          {nextReward && (
+            <div>
+              <div className="flex justify-between gap-2 text-[11px] text-muted-foreground mb-1.5">
+                <span className="truncate">Next: {nextReward.name}</span>
+                <span className="tabular-nums flex-shrink-0">{data.credits}/{nextReward.cost}</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to next reward">
+                <div className="h-full rounded-full bg-primary transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${progressPct}%` }} />
+              </div>
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2 text-center">
+            <div className="rounded-xl bg-muted/40 py-2">
+              <p className="text-lg font-semibold tabular-nums text-foreground">{data.friends.length}</p>
+              <p className="text-[11px] text-muted-foreground">friends joined</p>
+            </div>
+            <div className="rounded-xl bg-muted/40 py-2">
+              <p className="text-lg font-semibold tabular-nums text-foreground">{paidFriends}</p>
+              <p className="text-[11px] text-muted-foreground">friends paid</p>
+            </div>
+          </div>
+          <div className="mt-auto text-[11px] text-muted-foreground space-y-0.5">
+            {data.rewardEndsAt && <p>Reward time until {fmtDate(data.rewardEndsAt)}</p>}
+            {data.rewardBankDays > 0 && <p>{data.rewardBankDays} reward days waiting for your current plan to end</p>}
+            <p>Credits can't be cashed out or transferred.</p>
+          </div>
+        </section>
       </div>
 
       {/* Sub tabs */}
@@ -299,7 +324,7 @@ export default function ReferralsSection() {
       </div>
 
       {tab === 'overview' && (
-        <div className="bg-card border border-border rounded-xl divide-y divide-border">
+        <div className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">
           {data.friends.length === 0 ? (
             <p className="p-4 text-sm text-muted-foreground">No friends yet. Share your link to get started.</p>
           ) : data.friends.map(f => (
@@ -324,7 +349,7 @@ export default function ReferralsSection() {
           {data.rewards.map(r => {
             const affordable = data.credits >= r.cost;
             return (
-              <div key={r.id} className="p-4 bg-card border border-border rounded-xl flex flex-col gap-3">
+              <div key={r.id} className="p-5 rounded-2xl border border-border bg-card flex flex-col gap-3">
                 <div className="flex-1">
                   <p className="text-sm font-semibold">{r.name}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">{r.days} days of {r.tier === 'pro' ? 'Pro' : 'Premium'}</p>
@@ -345,7 +370,7 @@ export default function ReferralsSection() {
       )}
 
       {tab === 'history' && (
-        <div className="bg-card border border-border rounded-xl divide-y divide-border">
+        <div className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">
           {data.history.length === 0 ? (
             <p className="p-4 text-sm text-muted-foreground">No credit activity yet.</p>
           ) : data.history.map(h => (
@@ -397,7 +422,7 @@ function Leaderboard({ showName, onShowName }: { showName: boolean; onShowName: 
         <span className="font-medium">Your rank</span>
         <span className="tabular-nums">{you?.rank ? `#${you.rank}` : 'Not ranked yet'} · {you?.paidFriends ?? 0} paid friends</span>
       </div>
-      <div className="bg-card border border-border rounded-xl divide-y divide-border">
+      <div className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">
         {!board ? (
           <div className="p-4"><div className="h-4 w-1/2 rounded bg-muted animate-pulse" /></div>
         ) : rows.length === 0 ? (

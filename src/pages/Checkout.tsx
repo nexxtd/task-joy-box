@@ -109,8 +109,8 @@ const Checkout: React.FC = () => {
   const onApplyCode = (r: CodeCheckResult | null) => setCode(r ? { code: r.code, label: r.label, kind: r.kind } : null);
 
   const summary = (
-    <aside className="rounded-2xl border border-border bg-card p-5 sm:p-6 lg:sticky lg:top-6">
-      <h2 className="mb-4 text-sm font-semibold text-foreground">Order summary</h2>
+    <aside className="rounded-[2rem] border-2 border-border bg-card p-6 shadow-sm sm:p-7 lg:sticky lg:top-6">
+      <h2 className="mb-4 text-lg font-black text-foreground">Order summary</h2>
       {loadingQuote && !quote ? (
         <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-4 animate-pulse rounded bg-muted motion-reduce:animate-none" />)}</div>
       ) : quoteError && !quote ? (
@@ -130,12 +130,22 @@ const Checkout: React.FC = () => {
           {quote.discount && quote.discount.amount > 0 && (
             <Row accent label={quote.discount.label} value={'-' + m(quote.discount.amount)} />
           )}
+          {!isDowngrade && kind !== 'same' && (plans?.codesEnabled ?? true) && (
+            <div className="pt-1">
+              <CodeBox plan={plan} period={period} currency={currency} applied={code} onApply={onApplyCode} externalError={quote?.codeError} />
+            </div>
+          )}
           <div className="my-2 border-t border-border" />
-          <Row label={<span className="font-semibold text-foreground">Total today</span>} value={<span className="text-base font-bold text-foreground">{m(quote.total)}</span>} />
+          <Row label={<span className="font-semibold text-foreground">Total due today</span>} value={<span className="text-base font-bold text-foreground">{m(quote.total)}</span>} />
           <p className="pt-1 text-xs leading-relaxed text-muted-foreground">
             {isDowngrade || kind === 'same' ? quoteSentence(quote) : 'Renews ' + formatDate(quote.renewalDate) + ' at ' + m(quote.renewalPrice) + ' a ' + per + '.'}
           </p>
           {(kind === 'upgrade' || kind === 'new') && <p className="text-xs font-medium text-foreground">{quoteSentence(quote)}</p>}
+          <div className="mt-3 space-y-2 rounded-xl bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
+            <p><span className="font-semibold text-foreground">Upgrading?</span> It starts right away and you only pay the difference for the days left in your current period.</p>
+            <p><span className="font-semibold text-foreground">Downgrading?</span> It starts at the end of your current period. Nothing is charged or refunded today.</p>
+            <p><span className="font-semibold text-foreground">Referral credits</span> aren't applied at checkout. Spend them in <Link to="/settings?tab=referrals" className="text-primary hover:underline">Settings &gt; Referrals</Link>.</p>
+          </div>
         </div>
       )}
     </aside>
@@ -147,7 +157,8 @@ const Checkout: React.FC = () => {
         <Link to={'/pricing?period=' + period + '&currency=' + currency} className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" /> Back to pricing
         </Link>
-        <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">Checkout</h1>
+        <h1 className="mt-3 text-3xl font-black tracking-tight text-foreground sm:text-4xl">Checkout</h1>
+        <p className="mt-1 text-sm font-medium text-muted-foreground">Review your plan, pay securely and you're done.</p>
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="order-1 lg:order-2">{summary}</div>
@@ -168,15 +179,15 @@ const Checkout: React.FC = () => {
               <div className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">Checkout was cancelled. No payment was taken.</div>
             )}
 
-            <section className="rounded-2xl border border-border bg-card p-5">
-              <h2 className="text-xs font-semibold text-muted-foreground">Account</h2>
+            <section className="rounded-[2rem] border-2 border-border bg-card p-6">
+              <h2 className="text-sm font-black text-foreground">Account</h2>
               <p className="mt-1 truncate text-sm font-medium text-foreground">{quote?.email || user?.email}</p>
             </section>
 
-            <section className="rounded-2xl border border-border bg-card p-5 space-y-4">
+            <section className="rounded-[2rem] border-2 border-border bg-card p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="text-xs font-semibold text-muted-foreground">Plan</h2>
+                  <h2 className="text-sm font-black text-foreground">Plan</h2>
                   <p className="mt-1 text-sm font-medium text-foreground">{quote?.planName || plans?.plans.find((p) => p.id === plan)?.name || plan}</p>
                 </div>
                 <Link to={'/pricing?period=' + period + '&currency=' + currency} className="shrink-0 text-sm font-medium text-primary hover:underline">Change</Link>
@@ -185,16 +196,10 @@ const Checkout: React.FC = () => {
                 <PeriodSwitch value={period} onChange={setPeriod} savePct={savePct} />
                 {plans && <CurrencySelect value={currency} currencies={plans.currencies} onChange={setCurrency} />}
               </div>
-              {!isDowngrade && (plans?.codesEnabled ?? true) && (
-                <CodeBox plan={plan} period={period} currency={currency} applied={code} onApply={onApplyCode} externalError={quote?.codeError} />
-              )}
-              <p className="text-xs text-muted-foreground">
-                Have referral credits? Spend them in <Link to="/settings?tab=referrals" className="text-primary hover:underline">Settings &gt; Referrals</Link>; they aren't applied at checkout.
-              </p>
             </section>
 
-            <section className="rounded-2xl border border-border bg-card p-5 space-y-4">
-              <h2 className="text-xs font-semibold text-muted-foreground">Payment</h2>
+            <section className="rounded-[2rem] border-2 border-border bg-card p-6 space-y-4">
+              <h2 className="text-sm font-black text-foreground">Payment</h2>
               {isDowngrade ? (
                 <p className="text-sm text-foreground">{quote && quoteSentence(quote)}</p>
               ) : kind === 'same' ? (

@@ -51,6 +51,7 @@ import CenteredDragClone from '@/components/CenteredDragClone';
 import ListView from '@/components/ListView';
 import ProjectConversation, { ConversationMode } from '@/components/ProjectConversation';
 const TaskFullView = lazy(() => import('@/pages/Tasks').then(m => ({ default: m.TaskFullView })));
+const EmbeddedTasksPage = lazy(() => import('@/pages/Tasks'));
 const NoteFullView = lazy(() => import('@/pages/Notes').then(m => ({ default: m.TaskFullView })));
 import CreateTaskModal from '@/components/CreateTaskModal';
 import { useBoardContext } from '@/context/BoardContext';
@@ -2043,31 +2044,6 @@ const Projects: React.FC = () => {
     </div>
   );
 
-  // Board <-> Table switcher shown at the top of both views (the tab bar
-  // still has both entries too).
-  const renderBoardViewSwitcher = () => (
-    <div role="group" aria-label="Project view" className="inline-flex items-center gap-0.5 rounded-xl border border-border bg-background p-0.5">
-      {([
-        { id: 'board' as const, label: 'Board', icon: FolderKanban },
-        { id: 'table' as const, label: 'Table', icon: Table2 },
-      ]).map(view => (
-        <button
-          key={view.id}
-          type="button"
-          onClick={() => setCurrentTab(view.id)}
-          aria-pressed={currentTab === view.id}
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors motion-reduce:transition-none',
-            currentTab === view.id ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-          )}
-        >
-          <view.icon className="h-3.5 w-3.5" />
-          {view.label}
-        </button>
-      ))}
-    </div>
-  );
-
   const renderBoard = () => {
     const projectColumns = [...board.columns]
       .filter(col => col.projectId === selectedProject?.id)
@@ -2078,7 +2054,6 @@ const Projects: React.FC = () => {
       <div className="min-w-0 flex-1 rounded-3xl border border-border bg-background shadow-sm h-full flex flex-col overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-card/60 px-5 py-4 backdrop-blur-sm">
           <div className="flex min-w-0 items-center gap-3">
-            {renderBoardViewSwitcher()}
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-foreground truncate">Board View</h3>
               <p className="text-xs text-muted-foreground truncate">Drag tasks between columns to reorganize the project.</p>
@@ -2237,307 +2212,23 @@ const Projects: React.FC = () => {
     );
   };
 
-  const renderList = () => (
-    <ListView
-      onTaskClick={setSelectedTask}
-      onNoteClick={setSelectedNote}
-      projectId={selectedProject?.id}
-      canEdit={canEdit}
-      notes={projectNotes}
-      onAddTask={canCreateTasks ? () => {
-        setCreateModalColumnId(undefined);
-        openAddPopup();
-      } : undefined}
-    />
-  );
-
-  const renderTable = () => {
+  // List and Table tabs render the Tasks page itself (same rows, sections,
+  // completed section, quick filters and expand behaviour), scoped to this
+  // project, so the views stay identical to the Tasks page.
+  const renderEmbeddedTasks = (view: 'list' | 'table') => {
     if (!selectedProject) return null;
-    const projectColumns = [...board.columns]
-      .filter(col => col.projectId === selectedProject.id)
-      .sort((a, b) => a.order - b.order);
-    const columnIds = new Set(projectColumns.map(c => c.id));
-    const noteIdSet = new Set(projectNotes.map(n => n.id));
-    const allItems = [...projectTasks, ...projectNotes];
-    const isCompletedItem = (item: Task) => Boolean((item as any).completed);
-
-    const activeItems = allItems
-      .filter(item => !isCompletedItem(item))
-      .filter(item => matchesPlannerQuickFilter(item, projectTableQuickFilter, false));
-    const completedItems = allItems
-      .filter(item => isCompletedItem(item))
-      .filter(item => matchesPlannerQuickFilter(item, projectTableQuickFilter, true));
-
-    const projectGroup: TableProjectGroup = {
-      project: { id: selectedProject.id, name: selectedProject.name, color: selectedProject.color },
-      tasks: activeItems,
-      columnGroups: projectColumns.map(column => ({
-        column,
-        tasks: activeItems
-          .filter(item => (item as any).columnId === column.id)
-          .sort((a, b) => (a.order || 0) - (b.order || 0)),
-        completed: completedItems
-          .filter(item => (item as any).columnId === column.id)
-          .sort((a, b) => (a.order || 0) - (b.order || 0)),
-      })),
-      uncategorized: activeItems
-        .filter(item => !columnIds.has((item as any).columnId))
-        .sort((a, b) => (a.order || 0) - (b.order || 0)),
-      uncategorizedCompleted: completedItems
-        .filter(item => !columnIds.has((item as any).columnId))
-        .sort((a, b) => (a.order || 0) - (b.order || 0)),
-    };
-
-    const renderTableClone = (cloneProvided: any, _cloneSnapshot: any, rubric: any) => {
-      const item = allItems.find(x => x.id === rubric.draggableId);
-      if (!item) return null;
-      return (
-        <CenteredDragClone
-          draggableProps={cloneProvided.draggableProps}
-          dragHandleProps={cloneProvided.dragHandleProps}
-          innerRef={cloneProvided.innerRef}
-          style={cloneProvided.draggableProps.style as any}
-        >
-          <div className="flex items-center gap-2 rounded-xl border border-primary/40 bg-card px-3 py-2 shadow-xl max-w-[300px]">
-            <span className="truncate text-xs font-semibold text-foreground">
-              {item.title || (noteIdSet.has(item.id) ? 'Untitled note' : 'Untitled task')}
-            </span>
-          </div>
-        </CenteredDragClone>
-      );
-    };
-
-    const renderTableCompleted = (sectionKey: string, items: Task[]) => {
-      if (items.length === 0 && !isTaskDragging) return null;
-      const collapsed = tableCollapsedCompleted[sectionKey] ?? false;
-      if (items.length === 0) {
-        return (
-          <Droppable droppableId={`completed-${sectionKey}`} renderClone={renderTableClone}>
-            {(dropProvided) => (
-              <div ref={dropProvided.innerRef} {...dropProvided.droppableProps} className="mt-1.5 rounded-xl border-2 border-dashed border-label-green/30 bg-label-green/5 px-3 py-1.5 text-center text-[11px] font-semibold text-label-green/70">
-                Drop here to complete
-                {dropProvided.placeholder}
-              </div>
-            )}
-          </Droppable>
-        );
-      }
-      return (
-        <Droppable droppableId={`completed-${sectionKey}`} renderClone={renderTableClone}>
-          {(dropProvided) => (
-            <div ref={dropProvided.innerRef} {...dropProvided.droppableProps} className="mt-1.5 border border-label-green/20 rounded-xl bg-label-green/5 overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setTableCollapsedCompleted(prev => ({ ...prev, [sectionKey]: !collapsed }))}
-                className="w-full flex items-center justify-between px-3 py-2"
-              >
-                <span className="text-[11px] font-semibold text-label-green flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Completed ({items.length})
-                </span>
-                {collapsed ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground/60" /> : <ChevronUp className="w-3.5 h-3.5 text-muted-foreground/60" />}
-              </button>
-              {!collapsed && (
-                <div className="border-t border-label-green/15 px-2 py-2 space-y-1.5">
-                  {items.map((item, compIdx) => {
-                    const isNote = noteIdSet.has(item.id);
-                    return (
-                      <Draggable key={item.id} draggableId={item.id} index={compIdx} isDragDisabled={!canEdit}>
-                        {(compProvided) => (
-                          <div
-                            ref={compProvided.innerRef}
-                            {...compProvided.draggableProps}
-                            {...compProvided.dragHandleProps}
-                            onClick={() => {
-                              if (isNote) setSelectedNote(item);
-                              else setSelectedTask(item);
-                            }}
-                            className="flex items-center gap-2.5 rounded-lg bg-card/80 px-2.5 py-2 border border-border/60 hover:bg-card cursor-pointer transition-colors"
-                          >
-                            <div
-                              onClick={e => {
-                                e.stopPropagation();
-                                if (!canEdit) return;
-                                if (isNote) {
-                                  notesCtx.updateTask(item.id, { completed: false, completedAt: undefined, status: 'to_do' });
-                                } else {
-                                  updateTask(item.id, { completed: false, completedAt: undefined, status: 'to_do' });
-                                }
-                              }}
-                              className="shrink-0"
-                            >
-                              <CircleToggle completed={true} size="sm" onClick={() => {}} />
-                            </div>
-                            <span className="text-xs text-muted-foreground line-through truncate flex-1">
-                              {item.title || (isNote ? 'Untitled note' : 'Untitled task')}
-                            </span>
-                          </div>
-                        )}
-                      </Draggable>
-                    );
-                  })}
-                </div>
-              )}
-              {isTaskDragging && (
-                <div className="px-2 pb-2">
-                  <div className="rounded-lg border-2 border-dashed border-label-green/30 px-3 py-1.5 text-center text-[11px] font-semibold text-label-green/70">
-                    Drop here to complete
-                  </div>
-                </div>
-              )}
-              {dropProvided.placeholder}
-            </div>
-          )}
-        </Droppable>
-      );
-    };
-
-    const normalizeTableDroppable = (id: string) => {
-      if (id.startsWith('completed-col-')) return `completed-${id.slice('completed-col-'.length)}`;
-      if (id.startsWith('col-')) return id.slice('col-'.length);
-      return id;
-    };
-
-    const handleTableDragEnd = (result: DropResult) => {
-      document.body.classList.remove('is-dragging');
-      setIsBoardDragging(false);
-      setIsTaskDragging(false);
-      restoreAfterDrag();
-      if (finishPointerPlannerDrag()) return;
-      if (!result.destination || !canEdit) return;
-      const dstId = result.destination.droppableId;
-      const dstIsCompleted = dstId.startsWith('completed-');
-      const rawDst = dstIsCompleted ? dstId.slice('completed-'.length) : dstId;
-      if (rawDst.startsWith('uncat-')) {
-        const isNote = noteIdSet.has(result.draggableId);
-        const updates: Partial<Task> = {
-          columnId: '',
-          completed: dstIsCompleted,
-          completedAt: dstIsCompleted ? new Date().toISOString() : undefined,
-          status: dstIsCompleted ? 'completed' : 'to_do',
-        };
-        if (isNote) notesCtx.updateTask(result.draggableId, updates);
-        else updateTask(result.draggableId, updates);
-        return;
-      }
-      if (rawDst.startsWith('col-')) {
-        const targetColId = rawDst.slice('col-'.length);
-        setTableCollapsedColumns(prev => prev.filter(id => id !== targetColId));
-      }
-      handleDragEnd({
-        ...result,
-        source: { ...result.source, droppableId: normalizeTableDroppable(result.source.droppableId) },
-        destination: { ...result.destination, droppableId: normalizeTableDroppable(result.destination.droppableId) },
-      });
-    };
-
     return (
-      <div className="min-w-0 flex-1 rounded-3xl border border-border bg-background shadow-sm flex flex-col overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-card/60 px-5 py-4 backdrop-blur-sm">
-          <div className="flex min-w-0 items-center gap-3">
-            {renderBoardViewSwitcher()}
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-foreground truncate">Table View</h3>
-              <p className="text-xs text-muted-foreground truncate">View and quick-edit every project task and note across columns.</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <PlannerQuickFilterBar value={projectTableQuickFilter} onChange={setProjectTableQuickFilter} />
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {allItems.length} items
-            </span>
-            {canCreateTasks && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCreateModalColumnId(undefined);
-                  openAddPopup();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add Item
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="p-4 lg:p-5 overflow-y-auto flex-1 min-h-0">
-          <DragDropContext
-            onBeforeCapture={() => {
-              flushSync(() => {
-                collapseForDrag(true);
-              });
-            }}
-            onDragStart={handleBoardDragStart}
-            onDragEnd={handleTableDragEnd}
-          >
-            <PlannerTableView
-              mode="tasks"
-              currentUserId={user?.id}
-              allColumns={projectColumns}
-              allTags={allTags}
-              personalDroppableId={`uncat-${selectedProject.id}`}
-              personalLabel="Project"
-              personalItems={[]}
-              personalCompleted={[]}
-              personalCollapsed={true}
-              onTogglePersonalCollapse={() => {}}
-              projectGroups={[projectGroup]}
-              collapsedProjects={[]}
-              onToggleProjectCollapse={() => {}}
-              collapsedColumns={tableCollapsedColumns}
-              onToggleColumnCollapse={(colId) => setTableCollapsedColumns(prev => prev.includes(colId) ? prev.filter(id => id !== colId) : [...prev, colId])}
-              isTaskDragging={isTaskDragging}
-              isDeleteMode={false}
-              selectedDeleteIds={[]}
-              onToggleDeleteSelect={() => {}}
-              renderTaskClone={renderTableClone}
-              renderCompletedSection={renderTableCompleted}
-              onOpenItem={(id) => {
-                if (noteIdSet.has(id)) {
-                  const n = notesCtx.board.tasks.find(x => x.id === id);
-                  if (n) setSelectedNote(n);
-                } else {
-                  const t = board.tasks.find(x => x.id === id);
-                  if (t) setSelectedTask(t);
-                }
-              }}
-              onToggleComplete={(item) => {
-                if (!canEdit) return;
-                const nextCompleted = !isCompletedItem(item);
-                const patch: Partial<Task> = {
-                  completed: nextCompleted,
-                  completedAt: nextCompleted ? new Date().toISOString() : undefined,
-                  status: nextCompleted ? 'completed' : 'to_do',
-                };
-                if (noteIdSet.has(item.id)) notesCtx.updateTask(item.id, patch);
-                else updateTask(item.id, patch);
-              }}
-              onUpdateItem={(id, updates) => {
-                if (!canEdit) return;
-                if (noteIdSet.has(id)) notesCtx.updateTask(id, updates);
-                else updateTask(id, updates);
-              }}
-              onToggleTag={(itemId, label) => {
-                if (!canEdit) return;
-                if (noteIdSet.has(itemId)) toggleNoteTag(itemId, label);
-                else toggleTaskTag(itemId, label);
-              }}
-              onCreateTag={async (name, color) => { await createSharedTaskLabel(name, color); }}
-              onDeleteTag={deleteTagEverywhere}
-              onRenameTag={renameTagEverywhere}
-              onColorChangeTag={changeTagColorEverywhere}
-              isCompletedFn={isCompletedItem}
-              quickFilter={projectTableQuickFilter}
-              onQuickFilterChange={setProjectTableQuickFilter}
-              hideQuickFilterBar
-              hidePersonalSection
-            />
-          </DragDropContext>
-        </div>
+      <div className="min-w-0 h-full min-h-[480px] flex flex-col rounded-3xl border border-border bg-background shadow-sm overflow-hidden">
+        <Suspense fallback={null}>
+          <EmbeddedTasksPage key={`${selectedProject.id}-${view}`} embeddedProjectId={selectedProject.id} embeddedView={view} />
+        </Suspense>
       </div>
     );
   };
+
+  const renderList = () => renderEmbeddedTasks('list');
+
+  const renderTable = () => renderEmbeddedTasks('table');
 
 const conversationProps = {
     projectId: selectedProject?.id ?? null,

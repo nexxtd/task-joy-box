@@ -10,6 +10,7 @@ import { requireAdmin } from '../middleware/admin.js';
 import { getSetting, getSettingBoolean, getSettingNumber, invalidateSettingCache } from '../lib/settings.js';
 import { reconcileUserOrgState } from '../lib/orgLifecycle.js';
 import { capturePayPalOrder, createPayPalOrder, isPayPalConfigured } from '../lib/paypal.js';
+import { ensureBillingSchema, ensureReferralSchema, requireSchema } from '../lib/schemaGuards.js';
 import {
   type BillingPeriod, type PaidTier, type PersonalTier, type CodeDiscount,
   DEFAULT_PLAN_PRICES_USD, PAYPAL_CURRENCIES, FALLBACK_FX_RATES, CURRENCY_SYMBOLS,
@@ -39,18 +40,18 @@ export const DEFAULT_PRICING_CONTENT: PricingContent = {
     free: {
       name: 'Free',
       description: 'The essentials for getting organised.',
-      features: ['25 active tasks and 25 active notes', 'Up to 5 projects', '10 tags and 5 templates', 'Dashboard and insights (8 widgets)', 'Normal alerts'],
+      features: ['25 active tasks and 25 active notes', 'Up to 5 projects (10 people, 10 columns)', '20 sub-tasks and 20 checklist items per task', '5 task and 5 note templates', '8 dashboard and insights widgets', '10 tags and 3 custom shortcuts', 'Normal alerts and normal support'],
     },
     premium: {
       name: 'Premium',
       description: 'More room, files and an AI assistant.',
       badge: 'Most popular',
-      features: ['100 active tasks and 100 active notes', 'Up to 15 projects', 'Files and images (10 MB each)', 'AI assistant, 20 messages a day', 'Smart alerts and email notifications', 'CSV insights export'],
+      features: ['100 active tasks and 100 active notes', 'Up to 15 projects (15 people, 15 columns)', 'Files and images, 15 each, up to 10 MB', 'AI assistant, 20 messages a day, 10 chats', '14 dashboard and insights widgets, CSV export', 'Full colours with light and dark mode', 'Smart alerts, email notifications and energy tracker', '15 tags, 10 shortcuts and priority support'],
     },
     pro: {
       name: 'Pro',
       description: 'No limits, full AI and priority support.',
-      features: ['Unlimited tasks, notes and templates', 'Up to 20 projects', 'Files and images (25 MB each)', 'AI builders, analysis and 100 messages a day', 'Weekly AI summary email', 'Priority support'],
+      features: ['Unlimited tasks, notes and templates', 'Up to 20 projects with unlimited chat history', 'Files and images, 25 each, up to 25 MB', 'AI task and note builders and analysis', 'AI assistant, 100 messages a day, file attachments', 'Unlimited widgets, CSV and PDF export', 'Weekly AI summary emails', '25 tags, unlimited shortcuts and priority support'],
     },
   },
   faq: [
@@ -60,6 +61,70 @@ export const DEFAULT_PRICING_CONTENT: PricingContent = {
     { q: 'How do codes work?', a: 'Enter a referral, creator or coupon code in the code box. One code per purchase; if more than one applies, the bigger discount wins. Referral and creator codes only work on your first plan purchase.' },
   ],
   compare: [
+    { heading: 'General', rows: [
+      { label: 'Tags', free: '10', premium: '15', pro: '25' },
+      { label: 'Support', free: 'Normal', premium: 'Priority', pro: 'Priority' },
+      { label: 'Priority badge on support tickets', free: 'no', premium: 'yes', pro: 'yes' },
+    ] },
+    { heading: 'Dashboard page', rows: [
+      { label: 'Dashboard modules', free: 'Free modules', premium: 'Premium modules', pro: 'All modules' },
+      { label: 'Max widgets', free: '8', premium: '14', pro: 'Unlimited' },
+    ] },
+    { heading: 'Project page', rows: [
+      { label: 'Projects', free: '5', premium: '15', pro: '20' },
+      { label: 'People per project', free: '10', premium: '15', pro: '20' },
+      { label: 'Columns per project', free: '10', premium: '15', pro: '20' },
+      { label: 'Project chat history kept', free: '30 days', premium: '1 year', pro: 'Unlimited' },
+    ] },
+    { heading: 'Task page', rows: [
+      { label: 'Active tasks', free: '25', premium: '100', pro: 'Unlimited' },
+      { label: 'Sub-tasks per task', free: '20', premium: '40', pro: '60' },
+      { label: 'Checklist items per task', free: '20', premium: '40', pro: '60' },
+      { label: 'Task templates', free: '5', premium: '15', pro: 'Unlimited' },
+      { label: 'Completed tasks auto-delete after', free: '5 days', premium: '30 days', pro: 'Never' },
+      { label: 'Files and images', free: 'no', premium: 'yes', pro: 'yes' },
+      { label: 'Files and images per task', free: 'no', premium: '15 each', pro: '25 each' },
+      { label: 'Max file size', free: 'no', premium: '10 MB', pro: '25 MB' },
+      { label: 'Task analysis', free: 'no', premium: 'no', pro: 'yes' },
+      { label: 'AI task builder', free: 'no', premium: 'no', pro: 'yes' },
+    ] },
+    { heading: 'Note page', rows: [
+      { label: 'Active notes', free: '25', premium: '100', pro: 'Unlimited' },
+      { label: 'Note templates', free: '5', premium: '15', pro: 'Unlimited' },
+      { label: 'Completed notes auto-delete after', free: '5 days', premium: '30 days', pro: 'Never' },
+      { label: 'Files and images', free: 'no', premium: 'yes', pro: 'yes' },
+      { label: 'Files and images per note', free: 'no', premium: '15 each', pro: '25 each' },
+      { label: 'Max file size', free: 'no', premium: '10 MB', pro: '25 MB' },
+      { label: 'Note analysis', free: 'no', premium: 'no', pro: 'yes' },
+      { label: 'AI note builder', free: 'no', premium: 'no', pro: 'yes' },
+    ] },
+    { heading: 'Insights page', rows: [
+      { label: 'Insights modules', free: 'Free modules', premium: 'Premium modules', pro: 'All modules' },
+      { label: 'Max widgets', free: '8', premium: '14', pro: 'Unlimited' },
+      { label: 'Export report', free: 'no', premium: 'CSV', pro: 'CSV and PDF' },
+    ] },
+    { heading: 'AI assistant', rows: [
+      { label: 'AI assistant page', free: 'no', premium: 'yes', pro: 'yes' },
+      { label: 'Daily message limit', free: 'no', premium: '20', pro: '100' },
+      { label: 'Chats', free: 'no', premium: '10', pro: 'Unlimited' },
+      { label: 'Can create, edit and delete tasks and notes for you', free: 'no', premium: 'yes', pro: 'yes' },
+      { label: 'Attach files and images to chats', free: 'no', premium: 'no', pro: 'yes' },
+    ] },
+    { heading: 'Settings', rows: [
+      { label: 'Appearance colours', free: 'Default colours', premium: 'Full, with light and dark', pro: 'Full, with light and dark' },
+      { label: 'Alerts', free: 'Normal', premium: 'Smart', pro: 'Smart' },
+      { label: 'Email notifications', free: 'no', premium: 'yes', pro: 'yes' },
+      { label: 'Energy tracker', free: 'no', premium: 'yes', pro: 'yes' },
+      { label: 'Custom shortcuts', free: '3', premium: '10', pro: 'Unlimited' },
+      { label: 'Weekly AI summary emails', free: 'no', premium: 'no', pro: 'yes' },
+    ] },
+  ],
+};
+
+/** The compare table and plan cards shipped before the planner plans doc. Stored
+ *  content that still matches these was never customised, so the current
+ *  defaults are served instead. */
+const LEGACY_COMPARE: CompareGroup[] = [
     { heading: 'Tasks and notes', rows: [
       { label: 'Active tasks', free: '25', premium: '100', pro: 'Unlimited' },
       { label: 'Active notes', free: '25', premium: '100', pro: 'Unlimited' },
@@ -87,8 +152,23 @@ export const DEFAULT_PRICING_CONTENT: PricingContent = {
     { heading: 'Support', rows: [
       { label: 'Support', free: 'Normal', premium: 'Priority', pro: 'Priority with badge' },
     ] },
-  ],
+  ];
+const LEGACY_FEATURES: Record<PersonalTier, string[]> = {
+  free: ['25 active tasks and 25 active notes', 'Up to 5 projects', '10 tags and 5 templates', 'Dashboard and insights (8 widgets)', 'Normal alerts'],
+  premium: ['100 active tasks and 100 active notes', 'Up to 15 projects', 'Files and images (10 MB each)', 'AI assistant, 20 messages a day', 'Smart alerts and email notifications', 'CSV insights export'],
+  pro: ['Unlimited tasks, notes and templates', 'Up to 20 projects', 'Files and images (25 MB each)', 'AI builders, analysis and 100 messages a day', 'Weekly AI summary email', 'Priority support'],
 };
+
+/** Swap untouched legacy defaults for the current ones. */
+export function upgradeLegacyDefaults(c: PricingContent): PricingContent {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const compare = same(c.compare, LEGACY_COMPARE) ? DEFAULT_PRICING_CONTENT.compare : c.compare;
+  const plans = { ...c.plans };
+  (['free', 'premium', 'pro'] as PersonalTier[]).forEach((t) => {
+    if (same(plans[t].features, LEGACY_FEATURES[t])) plans[t] = { ...plans[t], features: DEFAULT_PRICING_CONTENT.plans[t].features };
+  });
+  return { ...c, compare, plans };
+}
 
 const CONTENT_KEY = 'pricing_content';
 const PAID_TIERS: PaidTier[] = ['premium', 'pro'];
@@ -132,7 +212,7 @@ export function sanitizeContent(raw: any): PricingContent {
 async function getContent(): Promise<PricingContent> {
   const raw = await getSetting(CONTENT_KEY, '');
   if (!raw) return DEFAULT_PRICING_CONTENT;
-  try { return sanitizeContent(JSON.parse(raw)); } catch { return DEFAULT_PRICING_CONTENT; }
+  try { return upgradeLegacyDefaults(sanitizeContent(JSON.parse(raw))); } catch { return DEFAULT_PRICING_CONTENT; }
 }
 
 async function upsertSetting(key: string, value: string, description?: string) {
@@ -652,6 +732,8 @@ function formatReceipt(r: typeof billingReceipts.$inferSelect) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const router = Router();
+// Billing tables aren't created by the slim Vercel bootstrap; make sure they exist.
+router.use(requireSchema(ensureBillingSchema, ensureReferralSchema));
 
 router.get('/plans', async (req: Request, res: Response) => {
   try {
@@ -901,6 +983,7 @@ export default router;
 
 export const billingRouter = Router();
 billingRouter.use(requireAuth);
+billingRouter.use(requireSchema(ensureBillingSchema, ensureReferralSchema));
 
 billingRouter.get('/summary', async (req: AuthRequest, res: Response) => {
   try {
