@@ -319,7 +319,15 @@ function clockBody(stage: number): { a: Anchors; body: React.ReactNode } {
   };
 }
 
-export function buildCharacter(species: MascotSpecies, stage: number) {
+/**
+ * The CSS mascot predates the animal roster and still draws the original
+ * planner characters; `migrateSpeciesId` turns those saved ids into an animal,
+ * so every current `MascotSpecies` falls through to the default body here.
+ * Keep the legacy ids in the signature so old callers/branch values typecheck.
+ */
+type CharacterSpecies = MascotSpecies | 'book' | 'notebook' | 'sticky' | 'pencil' | 'calendar' | 'hourglass' | 'clock';
+
+export function buildCharacter(species: CharacterSpecies, stage: number) {
   const now = new Date();
   switch (species) {
     case 'notebook': return notebookBody(stage);
