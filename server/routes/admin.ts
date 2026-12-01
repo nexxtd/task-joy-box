@@ -696,9 +696,49 @@ router.get('/tickets', async (req: AuthRequest, res: Response) => {
   }
 });
 
+// Staff-started conversation: opens a ticket for a user with the first message
+// already written by staff (used by "Start conversation" buttons, e.g. on a
+// creator application). Answers { ticket, url } where url deep-links the admin
+// dashboard straight to the new ticket.
+router.post('/tickets', async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = Number(req.body?.userId);
+    const subject = String(req.body?.subject || '').trim().slice(0, 200);
+    const message = String(req.body?.message || '').trim();
+    const rawType = String(req.body?.type || 'support');
+    const type = ['support', 'bug', 'suggestion', 'report', 'creator', 'referral'].includes(rawType) ? rawType : 'support';
+    if (!Number.isInteger(userId) || userId <= 0) return res.status(400).json({ error: 'A valid userId is required' });
+    if (!subject) return res.status(400).json({ error: 'A subject is required' });
+    const [target] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!target) return res.status(404).json({ error: 'User not found' });
+
+    const [ticket] = await db.insert(supportTickets).values({ userId, type, subject, status: 'open', staffReplied: !!message }).returning();
+    if (message) {
+      await db.insert(ticketMessages).values({
+        ticketId: ticket.id, senderId: req.userId!, senderType: 'staff', message, readByUser: false, readByStaff: true,
+      });
+    }
+    try {
+      await db.insert(userNotifications).values({
+        userId,
+        type: 'support_ticket',
+        title: 'The Planora team sent you a message',
+        message: subject,
+        data: JSON.stringify({ ticketId: ticket.id }),
+        read: false,
+      } as any);
+    } catch { /* notification is best-effort */ }
+    res.status(201).json({ ticket, url: `/admin?section=tickets&ticket=${ticket.id}` });
+  } catch (error) {
+    console.error('Failed to create ticket:', error);
+    res.status(500).json({ error: 'Failed to create ticket' });
+  }
+});
+
 router.get('/tickets/:id/messages', async (req: AuthRequest, res: Response) => {
   try {
     const ticketId = parseInt(req.params.id);
+    if (!Number.isInteger(ticketId) || ticketId <= 0) return res.status(404).json({ error: 'Not found' });
     const ticket = await db.select().from(supportTickets).where(eq(supportTickets.id, ticketId)).limit(1);
     if (!ticket.length) return res.status(404).json({ error: 'Not found' });
 

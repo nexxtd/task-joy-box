@@ -18,7 +18,7 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 import { PageSkeleton, AppShellSkeleton } from "@/components/PageSkeleton";
 import { APP_VERSION, needsWhatsNew } from "@/lib/appVersion";
 import { Suspense, lazy, useEffect, useState, useRef, type ReactNode } from "react";
-import { APP_PAGES, preloadLikelyAppPages } from "@/lib/appPages";
+import { APP_PAGES, lazyPage, preloadLikelyAppPages, registerExtraPreload } from "@/lib/appPages";
 import { hasCompletedTutorialLocally, markTutorialCompleted } from "@/lib/tutorialProgress";
 
 // LoginPage (incl. Google OAuth SDK) is only needed on /login, so it stays
@@ -28,15 +28,18 @@ const LoginPage = lazy(() => import("@/pages/LoginPage"));
 // Route-level code splitting: each page becomes its own chunk so the
 // initial bundle only contains the login shell + layout. The page registry is
 // shared with the split-screen picker so pages are only declared once.
-const AdminDashboard = lazy(() => import("@/pages/AdminDashboard"));
+// In-app secondary routes use lazyPage so they are warmed with the main pages
+// after first paint and then render synchronously (no loading gap) on click.
+const AdminDashboard = lazyPage(() => import("@/pages/AdminDashboard"));
 const Tutorial = lazy(() => import("@/pages/Tutorial"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
-const WhatsNew = lazy(() => import("@/pages/WhatsNew"));
+const WhatsNew = lazyPage(() => import("@/pages/WhatsNew"));
 const VerifyEmail = lazy(() => import("@/pages/VerifyEmail"));
-const ComparePlans = lazy(() => import("@/pages/ComparePlans"));
-const Checkout = lazy(() => import("@/pages/Checkout"));
-const CheckoutSuccess = lazy(() => import("@/pages/CheckoutSuccess"));
-const OrgCheckout = lazy(() => import("@/pages/OrgCheckout"));
+const ComparePlans = lazyPage(() => import("@/pages/ComparePlans"));
+const Checkout = lazyPage(() => import("@/pages/Checkout"));
+const CheckoutSuccess = lazyPage(() => import("@/pages/CheckoutSuccess"));
+const OrgCheckout = lazyPage(() => import("@/pages/OrgCheckout"));
+[ComparePlans, Checkout, AdminDashboard, OrgCheckout, CheckoutSuccess, WhatsNew].forEach(page => registerExtraPreload(page.preload));
 const ReferralTerms = lazy(() => import("@/pages/ReferralTerms"));
 const ReferralLanding = lazy(() => import("@/pages/ReferralLanding"));
 import { applyFontFamily } from "@/lib/fonts";
@@ -319,10 +322,15 @@ function ProtectedRoutes() {
       // Respect data-saver / very slow connections: skip preloading entirely.
       if (conn && (conn.saveData || /2g/.test(String(conn.effectiveType || '')))) return;
     } catch {}
-    // Give the first page time to load its own data before warming others.
+    // Start warming every page chunk as soon as the current page has painted
+    // (window load + one idle slot inside preloadLikelyAppPages), so any
+    // later click renders from memory with no loading gap.
     let cancelPreload: (() => void) | undefined;
-    const t = setTimeout(() => { cancelPreload = preloadLikelyAppPages(); }, 4000);
-    return () => { clearTimeout(t); cancelPreload?.(); };
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const begin = () => { t = setTimeout(() => { cancelPreload = preloadLikelyAppPages(); }, 120); };
+    if (document.readyState === 'complete') begin();
+    else window.addEventListener('load', begin, { once: true });
+    return () => { window.removeEventListener('load', begin); if (t) clearTimeout(t); cancelPreload?.(); };
   }, []);
   useEffect(() => {
     let cancelled = false;
@@ -412,19 +420,19 @@ function ProtectedRoutes() {
                       element={
                         <ErrorBoundary resetKey={location.pathname}>
                           <FeatureGate path={page.path}>
-                            <Suspense fallback={<PageLoader />}><Page /></Suspense>
+                            <Page />
                           </FeatureGate>
                         </ErrorBoundary>
                       }
                     />
                   );
                 })}
-                <Route path="/whats-new" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><WhatsNew /></Suspense></ErrorBoundary>} />
-                <Route path="/admin" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><AdminDashboard /></Suspense></ErrorBoundary>} />
-                <Route path="/pricing/compare" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><ComparePlans /></Suspense></ErrorBoundary>} />
-                <Route path="/checkout" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><Checkout /></Suspense></ErrorBoundary>} />
-                <Route path="/checkout/success" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><CheckoutSuccess /></Suspense></ErrorBoundary>} />
-                <Route path="/checkout/organization" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><OrgCheckout /></Suspense></ErrorBoundary>} />
+                <Route path="/whats-new" element={<ErrorBoundary resetKey={location.pathname}><WhatsNew /></ErrorBoundary>} />
+                <Route path="/admin" element={<ErrorBoundary resetKey={location.pathname}><AdminDashboard /></ErrorBoundary>} />
+                <Route path="/pricing/compare" element={<ErrorBoundary resetKey={location.pathname}><ComparePlans /></ErrorBoundary>} />
+                <Route path="/checkout" element={<ErrorBoundary resetKey={location.pathname}><Checkout /></ErrorBoundary>} />
+                <Route path="/checkout/success" element={<ErrorBoundary resetKey={location.pathname}><CheckoutSuccess /></ErrorBoundary>} />
+                <Route path="/checkout/organization" element={<ErrorBoundary resetKey={location.pathname}><OrgCheckout /></ErrorBoundary>} />
               </Route>
               <Route path="*" element={<ErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><NotFound /></Suspense></ErrorBoundary>} />
             </Routes>
@@ -450,24 +458,9 @@ const AuthLoader = () => (
   </div>
 );
 
-const PageLoader = () => {
-  // Layout-matching skeleton paints instantly; the "stuck" hint only appears
-  // on genuinely slow chunk loads so users get feedback instead of a wait.
-  const [showSkeleton, setShowSkeleton] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setShowSkeleton(true), 80); return () => clearTimeout(t); }, []);
-  if (showSkeleton) {
-    return (
-      <div className="flex-1 min-h-0 overflow-y-auto bg-background">
-        <PageSkeleton />
-        <div className="flex flex-col items-center justify-center gap-2 pb-8 -mt-2">
-          <p className="text-sm text-muted-foreground">Taking longer than expected…</p>
-          <button onClick={() => window.location.reload()} className="text-xs underline text-primary">Reload</button>
-        </div>
-      </div>
-    );
-  }
-  return <PageSkeleton />;
-};
+// Only used for routes outside the app layout (e.g. 404). Pages inside the
+// layout keep the previous page visible during navigation instead.
+const PageLoader = () => <PageSkeleton />;
 
 const App = () => (
   <ThemeProvider>
@@ -477,7 +470,7 @@ const App = () => (
           <TooltipProvider>
             <Toaster />
             <Sonner />
-            <BrowserRouter>
+            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <Routes>
                 <Route path="/verify-email" element={<ErrorBoundary variant="app"><Suspense fallback={<AuthLoader />}><VerifyEmail /></Suspense></ErrorBoundary>} />
                 <Route path="/referral-terms" element={<ErrorBoundary variant="app"><Suspense fallback={<AuthLoader />}><ReferralTerms /></Suspense></ErrorBoundary>} />

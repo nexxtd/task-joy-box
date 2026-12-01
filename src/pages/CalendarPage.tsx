@@ -303,7 +303,7 @@ const CalendarPage: React.FC = () => {
   }
 
   return (
-    <div className="relative flex w-full h-full min-h-0 min-w-0 overflow-hidden bg-gradient-to-br from-background via-background to-muted/30">
+    <div className="relative flex w-full h-full min-h-0 min-w-0 overflow-hidden bg-background">
       {/* Inline only when this page, rather than the browser, has room. */}
       <div className="calendar-sidebar-inline h-full min-h-0">
         <CalendarSidebar onTaskClick={setSelectedTask} className="w-full max-w-full" />
@@ -318,9 +318,9 @@ const CalendarPage: React.FC = () => {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-background/80 backdrop-blur-sm relative">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-background relative">
         {/* Top Navigation Bar */}
-        <header className="px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background/80 backdrop-blur-xl sticky top-0 z-20 flex-shrink-0 shadow-sm">
+        <header className="px-4 md:px-8 min-h-16 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background sticky top-0 z-20 flex-shrink-0">
           <div className="flex flex-wrap items-center gap-2 min-w-0 basis-64 flex-1">
             <button
               onClick={() => setSidebarOpen(true)}
@@ -330,7 +330,7 @@ const CalendarPage: React.FC = () => {
               <ListChecks className="w-5 h-5" />
             </button>
             <div className="flex items-baseline gap-2 min-w-0 flex-1">
-              <h1 className="text-base sm:text-lg font-bold text-foreground tracking-tight truncate">{headerTitle()}</h1>
+              <h1 className="text-2xl font-semibold text-foreground tracking-tight truncate">{headerTitle()}</h1>
               {viewMode === 'day' && (
                 <span className="hidden sm:inline text-[10px] font-medium text-muted-foreground flex-shrink-0">
                   {format(selectedDate, 'yyyy')}
@@ -379,11 +379,11 @@ const CalendarPage: React.FC = () => {
         </header>
 
         {/* Fixed Event and Break Buttons */}
-        <div className="px-4 sm:px-6 py-2.5 flex items-center gap-2.5 border-b border-border/40 bg-gradient-to-r from-primary/[0.02] via-transparent to-primary/[0.02] flex-shrink-0 overflow-x-auto">
+        <div className="px-4 sm:px-6 py-2.5 flex items-center gap-2.5 border-b border-border/40 flex-shrink-0 overflow-x-auto">
           <div
             draggable
             onDragStart={(e) => handleFixedDragStart(e, 'fixed-event')}
-            className="flex items-center gap-2 px-4 py-2.5 min-h-[44px] flex-shrink-0 bg-gradient-to-r from-purple-500/15 to-purple-600/10 border border-purple-500/30 rounded-xl text-xs font-bold text-purple-600 dark:text-purple-400 cursor-grab active:cursor-grabbing hover:from-purple-500/25 hover:to-purple-600/20 hover:shadow-md hover:shadow-purple-500/10 active:scale-95 transition-all duration-200 select-none"
+            className="flex items-center gap-2 px-4 py-2.5 min-h-[44px] flex-shrink-0 bg-purple-500/10 border border-purple-500/30 rounded-lg text-xs font-semibold text-purple-600 dark:text-purple-400 cursor-grab active:cursor-grabbing hover:bg-purple-500/20 transition-colors select-none"
           >
             <CalendarIcon className="w-3.5 h-3.5" />
             Fixed Event
@@ -391,7 +391,7 @@ const CalendarPage: React.FC = () => {
           <div
             draggable
             onDragStart={(e) => handleFixedDragStart(e, 'break')}
-            className="flex items-center gap-2 px-4 py-2.5 min-h-[44px] flex-shrink-0 bg-gradient-to-r from-cyan-500/15 to-teal-500/10 border border-cyan-500/30 rounded-xl text-xs font-bold text-cyan-600 dark:text-cyan-400 cursor-grab active:cursor-grabbing hover:from-cyan-500/25 hover:to-teal-500/20 hover:shadow-md hover:shadow-cyan-500/10 active:scale-95 transition-all duration-200 select-none"
+            className="flex items-center gap-2 px-4 py-2.5 min-h-[44px] flex-shrink-0 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-xs font-semibold text-cyan-600 dark:text-cyan-400 cursor-grab active:cursor-grabbing hover:bg-cyan-500/20 transition-colors select-none"
           >
             <Coffee className="w-3.5 h-3.5" />
             Break
@@ -437,12 +437,10 @@ const CalendarPage: React.FC = () => {
           className={cn(
             "absolute bottom-6 right-4 sm:bottom-8 sm:right-8 w-14 h-14 rounded-full",
             "flex items-center justify-center z-30 group",
-            "bg-gradient-to-br from-primary via-primary to-primary/80",
-            "text-primary-foreground shadow-2xl shadow-primary/30",
-            "hover:scale-110 hover:shadow-3xl hover:shadow-primary/40",
-            "active:scale-95 transition-all duration-300",
-            "before:absolute before:inset-0 before:rounded-full before:animate-ping before:bg-primary/40",
-            "after:absolute after:inset-[-2px] after:rounded-full after:bg-gradient-to-br after:from-primary/20 after:via-transparent after:to-transparent after:opacity-0 after:group-hover:opacity-100 after:transition-opacity after:duration-500"
+            // Solid, static button: the old infinite ping + glow repainted
+            // the calendar every frame and made scrolling sluggish.
+            "bg-primary text-primary-foreground shadow-lg",
+            "hover:bg-primary/90 transition-colors"
           )}
         >
           <Sparkles className="w-6 h-6 relative z-10" />
@@ -453,10 +451,10 @@ const CalendarPage: React.FC = () => {
       {aiPanelOpen && (
         <>
         <div className="absolute inset-0 z-40 bg-black/40" onClick={() => setAiPanelOpen(false)} />
-        <div role="dialog" aria-modal="true" aria-label={t('AI Assistant')} className="absolute inset-y-0 right-0 z-50 w-full max-w-md min-h-0 min-w-0 border-l border-border/60 bg-gradient-to-b from-card to-background flex flex-col overflow-hidden shadow-[-8px_0_40px_rgba(0,0,0,0.06)] animate-in slide-in-from-right duration-300">
-          <header className="flex items-center justify-between px-5 py-4 border-b border-border/60 bg-gradient-to-r from-primary/[0.02] to-transparent">
+        <div role="dialog" aria-modal="true" aria-label={t('AI Assistant')} className="absolute inset-y-0 right-0 z-50 w-full max-w-md min-h-0 min-w-0 border-l border-border/60 bg-card flex flex-col overflow-hidden shadow-xl animate-in slide-in-from-right duration-300">
+          <header className="flex items-center justify-between px-5 py-4 border-b border-border/60">
             <div className="flex items-center gap-2.5">
-              <div className="p-1.5 rounded-lg bg-gradient-to-br from-primary/20 to-primary/10">
+              <div className="p-1.5 rounded-lg bg-primary/10">
                 <Sparkles className="w-4 h-4 text-primary" />
               </div>
               <span className="text-sm font-bold text-foreground">AI Assistant</span>
@@ -511,14 +509,14 @@ const CalendarPage: React.FC = () => {
                 {(aiResult.schedule || aiResult.plan) && (
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 mb-3">
-                      <div className="h-px flex-1 bg-gradient-to-r from-primary/20 to-transparent" />
-                      <span className="text-[10px] font-bold text-primary uppercase tracking-[0.2em]">
+                      <div className="h-px flex-1 bg-primary/20" />
+                      <span className="text-xs font-semibold text-primary">
                         {aiMode === 'schedule' ? 'Suggested Schedule' : 'Daily Plan'}
                       </span>
-                      <div className="h-px flex-1 bg-gradient-to-l from-primary/20 to-transparent" />
+                      <div className="h-px flex-1 bg-primary/20" />
                     </div>
                     {(aiResult.schedule || aiResult.plan).map((item: any, i: number) => (
-                      <div key={i} className="p-4 bg-card/80 backdrop-blur-sm rounded-xl border border-border/60 shadow-sm hover:shadow-md hover:border-primary/20 transition-all duration-200">
+                      <div key={i} className="p-4 bg-card rounded-xl border border-border/60 hover:border-primary/20 transition-colors">
                         <div className="flex items-center gap-2 mb-1.5">
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-primary/10 text-[10px] font-bold text-primary">
                             {item.time}
@@ -535,14 +533,14 @@ const CalendarPage: React.FC = () => {
                 )}
 
                 {aiResult.overview && (
-                  <div className="p-4 bg-gradient-to-br from-primary/5 to-primary/[0.02] rounded-xl border border-primary/10">
+                  <div className="p-4 bg-primary/5 rounded-xl border border-primary/10">
                     <p className="text-sm font-medium text-foreground/80 leading-relaxed">{aiResult.overview}</p>
                   </div>
                 )}
 
                 {aiResult.tips && (
                   <div className="space-y-2">
-                    <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.15em]">Tips</p>
+                    <p className="text-xs font-semibold text-muted-foreground">Tips</p>
                     {aiResult.tips.map((tip: string, i: number) => (
                       <p key={i} className="text-xs text-muted-foreground/80 flex items-start gap-2.5 leading-relaxed">
                         <span className="w-1.5 h-1.5 rounded-full bg-primary/40 mt-1.5 flex-shrink-0" />
@@ -556,7 +554,7 @@ const CalendarPage: React.FC = () => {
                   <button
                     onClick={applySmartSchedule}
                     disabled={smartScheduleApplied}
-                    className="w-full py-3 bg-gradient-to-r from-primary to-primary/90 text-primary-foreground rounded-xl font-bold text-sm hover:shadow-lg hover:shadow-primary/20 hover:scale-[1.01] active:scale-[0.99] transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full py-3 bg-primary text-primary-foreground rounded-lg font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {smartScheduleApplied ? (
                       <span className="flex items-center justify-center gap-2">
@@ -573,7 +571,7 @@ const CalendarPage: React.FC = () => {
 
             {!aiLoading && !aiResult && !aiError && (
               <div className="flex flex-col items-center justify-center py-20 text-center">
-                <div className="p-4 rounded-2xl bg-gradient-to-br from-primary/5 to-primary/[0.02] border border-primary/10 mb-5">
+                <div className="p-4 rounded-2xl bg-primary/5 border border-primary/10 mb-5">
                   <Sparkles className="w-8 h-8 text-primary/40" />
                 </div>
                 <p className="text-sm font-bold text-foreground mb-1">AI Productivity Assistant</p>
@@ -617,9 +615,9 @@ function AIActionCard({
   return (
     <button
       onClick={onClick}
-      className="flex items-center gap-4 p-4 rounded-xl bg-gradient-to-br from-card via-card to-muted/50 border border-border/60 hover:border-primary/30 hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5 transition-all duration-200 text-left group"
+      className="flex items-center gap-4 p-4 rounded-xl bg-card border border-border/60 hover:border-primary/30 hover:bg-muted/40 transition-colors text-left group"
     >
-      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary/15 to-primary/5 flex items-center justify-center flex-shrink-0 group-hover:scale-110 group-hover:from-primary/25 group-hover:to-primary/10 transition-all duration-200 ring-1 ring-primary/10">
+      <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
         <Icon className="w-[18px] h-[18px] text-primary" />
       </div>
       <div className="flex-1 min-w-0">

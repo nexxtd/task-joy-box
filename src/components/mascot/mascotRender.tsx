@@ -126,9 +126,21 @@ export const MascotFallback: React.FC<{ species?: string; size: number }> = ({ s
 
 /** Snapshot image with a soft placeholder while it renders and a static fallback without WebGL. */
 export const MascotSnapshotImg: React.FC<SnapRequest & { size: number; className?: string; alt?: string }> = ({ size, className = '', alt = '', ...o }) => {
-  const { url, failed } = useMascotSnapshot(o);
+  // Only render snapshots that are on (or near) the screen: a long wardrobe no
+  // longer queues every tile's WebGL render the moment the page opens.
+  const holder = React.useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(() => snapCache.has(snapKey(o)) || typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (near) return;
+    const el = holder.current;
+    if (!el) return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: '200px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+  const { url, failed } = useMascotSnapshot(near ? o : null);
   if (failed) return <MascotFallback species={o.config.species} size={size} />;
-  if (!url) return <span className={'mascot-loading ' + className} style={{ width: size, height: size }} aria-hidden="true" />;
+  if (!url) return <span ref={holder} className={'mascot-loading ' + className} style={{ width: size, height: size }} aria-hidden="true" />;
   return <img src={url} width={size} height={size} alt={alt} draggable={false} className={'mascot-img ' + className} style={{ width: size, height: size }} />;
 };
 

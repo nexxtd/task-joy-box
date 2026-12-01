@@ -13,8 +13,13 @@
 
 export type PlanTier = 'free' | 'premium' | 'pro';
 
+/**
+ * The one tier normalizer used across the client. Accepts any casing and
+ * stray whitespace ("Pro", " PRO ") so a plan stored or sent with different
+ * casing never silently falls back to Free limits.
+ */
 export function normalizePlanTier(tier?: string | null): PlanTier {
-  const t = String(tier || 'free').toLowerCase();
+  const t = String(tier || 'free').trim().toLowerCase();
   if (t === 'pro') return 'pro';
   if (t === 'premium') return 'premium';
   return 'free';

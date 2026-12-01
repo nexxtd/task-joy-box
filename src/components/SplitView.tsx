@@ -644,7 +644,7 @@ const SplitView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           // serves keyboard activation (detail === 0).
           if (event.detail === 0) setPopoverOpen(open => !open);
         }}
-        className={`split-screen-toggle flex h-6 w-14 touch-none select-none items-center justify-center rounded-b-lg border border-t-0 border-border bg-card/90 text-muted-foreground shadow-sm backdrop-blur transition-all hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+        className={`split-screen-toggle flex h-6 w-14 touch-none select-none items-center justify-center rounded-b-lg border border-t-0 border-border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
           movePreview ? 'cursor-grabbing bg-card text-primary' : primarySide === null ? 'cursor-grab' : ''
         }`}
       >
@@ -668,7 +668,7 @@ const SplitView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           }`}
         >
           <PanelLeft className={`h-6 w-6 transition-colors ${primarySide === 'left' ? 'text-primary' : 'text-muted-foreground group-hover:text-primary'}`} />
-          <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{t('Left')}</span>
+          <span className="text-xs font-medium text-muted-foreground">{t('Left')}</span>
         </button>
         <button
           type="button"
@@ -680,7 +680,7 @@ const SplitView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           }`}
         >
           <PanelRight className={`h-6 w-6 transition-colors ${primarySide === 'right' ? 'text-primary' : 'text-muted-foreground group-hover:text-primary'}`} />
-          <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{t('Right')}</span>
+          <span className="text-xs font-medium text-muted-foreground">{t('Right')}</span>
         </button>
       </div>
     </div>

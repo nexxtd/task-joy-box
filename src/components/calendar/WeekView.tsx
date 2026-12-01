@@ -118,17 +118,17 @@ const WeekView: React.FC<WeekViewProps> = ({ selectedDate, slots, onSlotsChange,
   const currentTop = topForTime(format(now, 'HH:mm'));
 
   return (
-    <div className="flex flex-col h-full min-h-0 min-w-0 max-w-full overflow-auto overscroll-contain bg-gradient-to-b from-background to-muted/5">
+    <div className="flex flex-col h-full min-h-0 min-w-0 max-w-full overflow-auto overscroll-contain bg-background">
       {/* Keep usable day columns inside narrow panes as well as narrow windows. */}
-      <div className="grid grid-cols-[70px_repeat(7,minmax(84px,1fr))] min-w-[658px] border-b border-border/60 bg-gradient-to-r from-muted/30 via-background/80 to-muted/30 flex-shrink-0 backdrop-blur-sm">
+      <div className="grid grid-cols-[70px_repeat(7,minmax(84px,1fr))] min-w-[658px] border-b border-border/60 bg-muted/30 flex-shrink-0">
         <div className="p-2 border-r border-border/20" />
         {weekDays.map((day, i) => (
           <div key={i} className={cn(
             "p-3 text-center border-r border-border/20 relative",
-            isToday(day) && "bg-gradient-to-b from-primary/[0.04] to-transparent"
+            isToday(day) && "bg-primary/[0.04]"
           )}>
             <p className={cn(
-              "text-[10px] font-bold uppercase tracking-[0.1em] transition-colors",
+              "text-xs font-medium transition-colors",
               isToday(day) ? "text-primary" : "text-muted-foreground/70"
             )}>
               {format(day, 'EEE')}
@@ -152,7 +152,7 @@ const WeekView: React.FC<WeekViewProps> = ({ selectedDate, slots, onSlotsChange,
       <div className="min-h-0 flex-1 overflow-auto relative min-w-[658px]" ref={gridRef}>
         {isToday(selectedDate) && (
           <div className="absolute left-[70px] right-0 z-20 pointer-events-none" style={{ top: `${currentTop}px` }}>
-            <div className="h-[3px] bg-gradient-to-r from-red-500 via-red-500/80 to-transparent relative shadow-lg shadow-red-500/40 ml-2">
+            <div className="h-[3px] bg-red-500 relative ml-2">
               <div className="absolute -left-[5px] -top-[5px] w-[13px] h-[13px] bg-red-500 rounded-full shadow-[0_0_12px_rgba(239,68,68,0.6)]" />
             </div>
           </div>
@@ -184,15 +184,15 @@ const WeekView: React.FC<WeekViewProps> = ({ selectedDate, slots, onSlotsChange,
                   >
                     <div className="absolute inset-0 border-b border-border/10" style={{ top: '50%' }} />
                     {isDropTarget && (
-                      <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent pointer-events-none" />
+                      <div className="absolute inset-0 bg-primary/[0.03] pointer-events-none" />
                     )}
-                    <div className="opacity-0 group-hover/col:opacity-100 absolute inset-0 bg-gradient-to-b from-primary/[0.01] to-transparent pointer-events-none transition-opacity duration-200" />
+                    <div className="opacity-0 group-hover/col:opacity-100 absolute inset-0 bg-primary/[0.02] pointer-events-none transition-opacity duration-200" />
 
                     {/* Preview */}
                     {preview && preview.date === dateStr && timeToMinutes(preview.start) >= timeToMinutes(`${hour.toString().padStart(2, '0')}:00`) &&
                       timeToMinutes(preview.start) < timeToMinutes(`${hour.toString().padStart(2, '0')}:00`) + 60 && (
                       <div
-                        className="absolute left-1 right-1 z-10 rounded-lg border-2 border-primary/50 bg-primary/15 backdrop-blur-sm shadow-lg flex flex-col justify-center px-2"
+                        className="absolute left-1 right-1 z-10 rounded-lg border-2 border-primary/50 bg-primary/15 shadow-sm flex flex-col justify-center px-2"
                         style={{
                           top: `${topForTime(preview.start) - topForTime(`${hour.toString().padStart(2, '0')}:00`)}px`,
                           height: `${slotHeight(timeToMinutes(preview.end) - timeToMinutes(preview.start))}px`,

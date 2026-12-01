@@ -634,17 +634,12 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
   return (
     <div className={`flex-1 flex flex-col min-h-0 overflow-hidden bg-background ${embedded ? 'w-full rounded-2xl border border-border shadow-sm min-h-[560px] h-full' : ''}`}>
       {/* Header */}
-      <header className="px-4 sm:px-6 py-3.5 border-b border-border bg-card flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
-        <div className="flex items-center gap-3 min-w-0 flex-1 basis-64">
-          <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
-            <LayoutTemplate className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-lg font-black text-foreground truncate">Templates Library</h1>
-            <p className="text-xs text-muted-foreground truncate">
-              Browse built-in default templates, public community templates, and your own saved templates.
-            </p>
-          </div>
+      <header className="w-full px-4 md:px-8 py-5 border-b border-border flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
+        <div className="min-w-0 flex-1 basis-64">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">Templates</h1>
+          <p className="mt-1 text-sm text-muted-foreground truncate">
+            Start tasks and notes from built-in, community or your own saved templates.
+          </p>
         </div>
 
         {/* Share code quick lookup */}
@@ -676,7 +671,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
         <aside className="w-full lg:w-60 xl:w-72 flex-shrink-0 border-b lg:border-b-0 lg:border-r border-border bg-card/40 overflow-y-auto p-4 space-y-5">
           {/* Search Bar */}
           <div>
-            <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5 block">
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 block">
               Search Templates
             </label>
             <div className="relative">
@@ -702,7 +697,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
 
           {/* Type Filter */}
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5">
+            <p className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-1.5">
               <SlidersHorizontal className="w-3.5 h-3.5" /> Type
             </p>
             <div className="grid grid-cols-3 gap-1.5">
@@ -731,7 +726,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
 
           {/* Collection / Source Filter */}
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
+            <p className="text-xs font-medium text-muted-foreground mb-2">
               Source
             </p>
             <div className="space-y-1">
@@ -768,7 +763,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
           {/* Default Category Tags Filter */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                 <TagIcon className="w-3.5 h-3.5" /> Tags
               </p>
               {selectedTags.length > 0 && (
@@ -804,7 +799,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
 
           {/* Category Filter (default gallery shelves) */}
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
+            <p className="text-xs font-medium text-muted-foreground mb-2">
               Category
             </p>
             <CustomSelect
@@ -822,7 +817,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
 
           {/* Priority Filter */}
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
+            <p className="text-xs font-medium text-muted-foreground mb-2">
               Priority
             </p>
             <CustomSelect
@@ -879,7 +874,9 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
             </p>
           </div>
 
-          {loading ? (
+          {/* Built-in templates are bundled, so the grid renders at once; the
+              spinner only shows if there is genuinely nothing to show yet. */}
+          {loading && filteredTemplates.length === 0 ? (
             <div className="flex items-center justify-center py-20 gap-2 text-xs text-muted-foreground">
               <Loader2 className="w-5 h-5 animate-spin text-primary" />
               Loading templates…
@@ -979,7 +976,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
                       })()}
                     <div className="min-w-0 flex-1">
                       {(item.group || item.category) && (
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">{item.group && item.category && item.group !== item.category ? `${item.group} · ${item.category}` : (item.group || item.category)}</p>
+                        <p className="text-xs font-medium text-muted-foreground truncate">{item.group && item.category && item.group !== item.category ? `${item.group} · ${item.category}` : (item.group || item.category)}</p>
                       )}
                       <h3 className="text-sm font-bold text-foreground truncate">{item.name}</h3>
                       {item.title && item.title !== item.name && (
@@ -1090,7 +1087,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
                 <div className="rounded-2xl border border-border bg-muted/20 p-3.5 space-y-3">
                   {(selectedTemplate.columns?.length ?? 0) > 0 && (
                     <div className="space-y-1.5">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Board columns</p>
+                      <p className="text-xs font-medium text-muted-foreground">Board columns</p>
                       <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                         {selectedTemplate.columns!.map(col => (
                           <span key={col} className="flex-shrink-0 px-2.5 py-1 rounded-lg border border-border bg-card text-[11px] font-semibold text-foreground">{col}</span>
@@ -1100,7 +1097,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
                   )}
                   {(selectedTemplate.exampleTasks?.length ?? 0) > 0 && (
                     <div className="space-y-1">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Example tasks</p>
+                      <p className="text-xs font-medium text-muted-foreground">Example tasks</p>
                       {selectedTemplate.exampleTasks!.map(t => (
                         <div key={t} className="flex items-center gap-2 min-w-0 text-xs text-foreground">
                           <CheckSquare className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
@@ -1111,7 +1108,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
                   )}
                   {(selectedTemplate.exampleNotes?.length ?? 0) > 0 && (
                     <div className="space-y-1">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Example notes</p>
+                      <p className="text-xs font-medium text-muted-foreground">Example notes</p>
                       {selectedTemplate.exampleNotes!.map(n => (
                         <div key={n} className="flex items-center gap-2 min-w-0 text-xs text-foreground">
                           <StickyNote className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
@@ -1207,7 +1204,7 @@ export const TemplatesBrowser: React.FC<{ embedded?: boolean }> = ({ embedded = 
               {/* LIVE CARD PREVIEW */}
               <div className="rounded-2xl border border-border bg-muted/20 p-4 space-y-4">
                 <div className="flex items-center justify-between border-b border-border/60 pb-2.5">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  <span className="text-xs font-medium text-muted-foreground">
                     Template Preview
                   </span>
                   <div className="flex items-center gap-2">

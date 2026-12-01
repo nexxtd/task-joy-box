@@ -1,30 +1,26 @@
 import React from 'react';
-import { useXpSummary } from '@/components/mascot/useXp';
 import MascotInsights from '@/components/mascot/MascotInsights';
 import MascotWardrobe from '@/components/mascot/MascotWardrobe';
 import MascotNudgeSetting from '@/components/mascot/MascotNudgeSetting';
-import { mascotName } from '../../shared/mascots';
 
-/** /mascot: your progress (streak, level, XP trends), your character and its wardrobe. */
-const MascotPage: React.FC = () => {
-  const { summary } = useXpSummary();
-  return (
-    <div className="min-w-0 flex-1 flex flex-col min-h-0 overflow-hidden">
-      <header className="px-4 sm:px-6 py-2 min-h-16 border-b border-border flex items-center justify-between gap-2 flex-shrink-0 bg-background">
-        <div className="min-w-0">
-          <h1 className="text-base font-bold text-foreground truncate">{summary ? mascotName(summary.mascot) : 'Mascot'}</h1>
-          <p className="text-xs text-muted-foreground truncate">Grows with every task, note, checklist and focus session you finish.</p>
-        </div>
+/**
+ * /mascot: your character and its wardrobe, your streak, level and XP trends,
+ * and how often the mascot checks in. One scroll container for the whole page
+ * (no nested scroll areas) and a single live 3D canvas; everything else is a
+ * cached snapshot image.
+ */
+const MascotPage: React.FC = () => (
+  <div className="h-full min-h-0 w-full flex-1 overflow-y-auto">
+    <div className="w-full px-4 md:px-8 py-6 space-y-6">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Mascot</h1>
+        <p className="text-sm text-muted-foreground">Your companion grows with every task, note, checklist and focus session you finish. Pick a character, dress it up and keep your streak going.</p>
       </header>
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="mx-auto w-full max-w-6xl p-4 sm:p-6 space-y-4">
-          <MascotInsights />
-          <MascotWardrobe />
-          <MascotNudgeSetting />
-        </div>
-      </div>
+      <MascotWardrobe />
+      <MascotInsights />
+      <MascotNudgeSetting />
     </div>
-  );
-};
+  </div>
+);
 
 export default MascotPage;

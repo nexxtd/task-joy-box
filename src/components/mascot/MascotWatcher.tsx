@@ -3,8 +3,9 @@ import { createPortal } from 'react-dom';
 import Mascot from './MascotFigure';
 import { refreshXp, useXpSummary, XP_AWARDED_EVENT, type XpSummary } from './useXp';
 import { unlocksAtLevel, mascotName } from '../../../shared/mascots';
-import { toast } from '@/hooks/use-toast';
 import { NOTIFICATIONS_REFRESH_EVENT } from '@/lib/notifications';
+import MascotCheerBubble from './MascotCheerBubble';
+import { cheer } from './mascotCheer';
 import './mascot.css';
 
 interface Props { userId?: number | string | null }
@@ -24,8 +25,14 @@ export const LevelUpPopup: React.FC<{ summary: XpSummary; level: number; onClose
   const unlocks = unlocksAtLevel(level, summary.tier);
   return createPortal(
     <div className="levelup-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }} role="presentation">
-      <div className="levelup-card rounded-2xl border border-border bg-card p-6 text-center shadow-xl" role="dialog" aria-modal="true" aria-labelledby="levelup-title">
-        <div className="flex justify-center mb-2"><Mascot config={summary.mascot} level={level} size={120} mood="cheer" /></div>
+      <div className="levelup-card relative rounded-2xl border border-border bg-card p-6 text-center shadow-xl" role="dialog" aria-modal="true" aria-labelledby="levelup-title">
+        <div className="levelup-confetti" aria-hidden="true">
+          {Array.from({ length: 18 }).map((_, i) => (
+            <i key={i} style={{ left: ((i * 37) % 100) + '%', background: ['#f97316', '#facc15', '#22c55e', '#3b82f6', '#ec4899'][i % 5], animationDelay: (i % 6) * 0.12 + 's' }} />
+          ))}
+        </div>
+        <div className="flex justify-center mb-2">{/* Snapshot + CSS hop instead of a second live WebGL canvas (the mascot page already runs one). */}
+          <Mascot config={summary.mascot} level={level} size={150} mood="cheer" /></div>
         <h2 id="levelup-title" className="text-xl font-black text-foreground">Level {level}!</h2>
         <p className="text-sm text-muted-foreground mt-1">{mascotName(summary.mascot)} is proud of you. Keep it going.</p>
         {unlocks.length > 0 && (
@@ -45,14 +52,13 @@ export const LevelUpPopup: React.FC<{ summary: XpSummary; level: number; onClose
 
 /**
  * Global, render-light XP watcher (mounted once in App):
- * keeps the XP summary fresh, shows the level-up popup, small "+XP" toasts
+ * keeps the XP summary fresh, shows the level-up popup, the mascot's cheer bubble
  * and asks the server whether a mascot reminder is due.
  */
 export const MascotWatcher: React.FC<Props> = ({ userId }) => {
   const { summary } = useXpSummary();
   const [levelUp, setLevelUp] = useState<number | null>(null);
   const lastTotal = useRef<number | null>(null);
-  const suppressUntil = useRef(0);
   const storageKey = 'xp:lastLevel:' + (userId ?? 'anon');
 
   // Poll while visible + refresh on focus.
@@ -80,19 +86,15 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
     } else if (summary.level < stored) {
       try { localStorage.setItem(storageKey, String(summary.level)); } catch { /* ignore */ }
     }
-    const prev = lastTotal.current;
+    // "+N XP" feedback now comes from the mascot's cheer bubble (MascotCheerBubble).
     lastTotal.current = summary.totalXp;
-    if (prev != null && summary.totalXp > prev && Date.now() > suppressUntil.current) {
-      toast({ title: '+' + (summary.totalXp - prev) + ' XP', description: mascotName(summary.mascot) + ': nice work.', duration: 2500 });
-    }
   }, [summary, userId, storageKey]);
 
   // Explicit awards (Deep Focus): "Nice. +35 XP."
   useEffect(() => {
     const onAward = (e: Event) => {
       const amount = Number((e as CustomEvent).detail?.amount) || 0;
-      suppressUntil.current = Date.now() + 15_000;
-      if (amount > 0) toast({ title: 'Nice. +' + amount + ' XP.', duration: 3000 });
+      cheer('focus-done', { amount });
       void refreshXp().then(s => { if (s) lastTotal.current = s.totalXp; });
     };
     window.addEventListener(XP_AWARDED_EVENT, onAward);
@@ -110,7 +112,7 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
       if (!res.ok) return;
       const data = await res.json();
       if (data?.nudge?.message) {
-        toast({ title: mascotName(summary?.mascot), description: data.nudge.message, duration: 6000 });
+        cheer('custom', { text: String(data.nudge.message) });
         window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT));
       }
     } catch { /* offline: try later */ }
@@ -122,8 +124,13 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
     return () => { window.clearTimeout(first); window.clearInterval(id); };
   }, [userId, checkNudge]);
 
-  if (!userId || !summary || levelUp == null) return null;
-  return <LevelUpPopup summary={summary} level={levelUp} onClose={() => setLevelUp(null)} />;
+  if (!userId) return null;
+  return (
+    <>
+      <MascotCheerBubble userId={userId} />
+      {summary && levelUp != null && <LevelUpPopup summary={summary} level={levelUp} onClose={() => setLevelUp(null)} />}
+    </>
+  );
 };
 
 export default MascotWatcher;

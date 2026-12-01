@@ -74,6 +74,7 @@ export const TicketConversation: React.FC<Props> = ({
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   // Resizable bottom-right modal. Drag the top-left handle to resize.
   const [size, setSize] = useState({ w: 400, h: 560 });
@@ -116,7 +117,9 @@ export const TicketConversation: React.FC<Props> = ({
   }, [onResizeMove, endResize]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Scroll only the message list. scrollIntoView also scrolled the page behind the chat, which made it jump.
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
   useEffect(() => {
@@ -171,7 +174,7 @@ export const TicketConversation: React.FC<Props> = ({
 
   const conversationPanel = (
     <div
-      className="bg-card border border-border rounded-2xl shadow-2xl flex flex-col min-h-0 overflow-hidden relative"
+      className="bg-card border border-border/60 rounded-xl shadow-lg flex flex-col min-h-0 overflow-hidden relative"
       style={{ width: leftPanel ? undefined : size.w, height: size.h, maxWidth: 'calc(100vw - 32px)', maxHeight: 'calc(100vh - 32px)' }}
     >
       {/* Resize handle — top left, drag to resize */}
@@ -186,7 +189,7 @@ export const TicketConversation: React.FC<Props> = ({
       <div className="flex items-center justify-between pl-8 pr-4 py-3 border-b border-border flex-shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-xs font-mono text-muted-foreground flex-shrink-0">#{ticket.id}</span>
-          <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full flex-shrink-0 ${TYPE_COLORS[ticket.type] || 'bg-muted text-muted-foreground'}`}>{ticket.type}</span>
+          <span className={`text-[11px] font-medium capitalize px-2 py-0.5 rounded-md flex-shrink-0 ${TYPE_COLORS[ticket.type] || 'bg-muted text-muted-foreground'}`}>{ticket.type}</span>
           {viewAs === 'admin' && onUserNameClick ? (
             <button onClick={onUserNameClick} className="text-sm font-semibold text-primary hover:underline truncate">{headerLabel}</button>
           ) : (
@@ -201,7 +204,7 @@ export const TicketConversation: React.FC<Props> = ({
         </div>
       </div>
       <div className="px-3 py-1.5 border-b border-border bg-muted/30 flex-shrink-0"><p className="text-xs text-muted-foreground truncate">{ticket.subject}</p></div>
-      <div className="flex-1 overflow-y-auto p-3 space-y-3 min-h-0">
+      <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-3 min-h-0">
         {messages.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">No messages yet.</p>}
         {messages.map(msg => {
           const isMe = isCurrentUserMessage(msg);
@@ -258,9 +261,9 @@ export const TicketConversation: React.FC<Props> = ({
   );
 
   const lightboxOverlay = lightbox ? (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setLightbox(null)}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80" onClick={() => setLightbox(null)}>
       <div className="relative max-w-[90vw] max-h-[90vh] flex flex-col items-center" onClick={e => e.stopPropagation()}>
-        <button onClick={() => setLightbox(null)} className="absolute -top-2 -right-2 p-2 bg-white/10 hover:bg-white/20 rounded-full backdrop-blur-md transition-colors">
+        <button onClick={() => setLightbox(null)} className="absolute -top-2 -right-2 p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors">
           <X className="w-5 h-5 text-white" />
         </button>
         <img src={lightbox.url} alt={lightbox.name} loading="lazy" decoding="async" className="max-w-[90vw] max-h-[85vh] rounded-xl object-contain shadow-2xl" />
@@ -285,7 +288,7 @@ export const TicketConversation: React.FC<Props> = ({
       >
         {leftPanel && (
           <div
-            className="hidden sm:flex bg-card border border-border rounded-2xl shadow-2xl flex-col overflow-hidden flex-shrink-0"
+            className="hidden sm:flex bg-card border border-border/60 rounded-xl shadow-lg flex-col overflow-hidden flex-shrink-0"
             style={{ width: 380, height: size.h, maxHeight: 'calc(100vh - 32px)' }}
           >
             {leftPanel}

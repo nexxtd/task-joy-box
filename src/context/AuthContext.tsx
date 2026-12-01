@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { APP_VERSION, hasSeenVersion, setWhatsNewPending } from '@/lib/appVersion';
 import { consumeVersionSessionCleared } from '@/lib/versionGate';
+import { normalizePlanTier } from '@/lib/planLimits';
 
 interface AuthUser {
   id: number;
@@ -32,6 +33,13 @@ interface AuthContextType {
   resend2FA: (email: string) => Promise<{ message: string; emailSent?: boolean; debugCode?: string }>;
   toggle2FA: (enabled: boolean) => Promise<void>;
   refreshUser: () => Promise<any>;
+  /**
+   * True once the plan on `user` came from the server in this session (not
+   * just the localStorage cache). Destructive plan rules such as auto-deleting
+   * completed tasks after N days must wait for this, so a stale cached "free"
+   * never deletes a Pro user's completed work.
+   */
+  planConfirmed: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -102,15 +110,38 @@ function markLoginVersion(userId?: number | string | null) {
   } catch {}
 }
 
+/**
+ * Every consumer compares `user.subscriptionTier === 'pro'`, so the tier is
+ * normalized once here (any casing → 'free' | 'premium' | 'pro'). A cached or
+ * server value like "Pro" can then never make a paid plan look like Free.
+ */
+function normalizeAuthUser(u: any): AuthUser | null {
+  if (!u || typeof u !== 'object') return null;
+  return { ...u, subscriptionTier: normalizePlanTier(u.subscriptionTier) };
+}
+
+/** Re-check the plan at most this often when the tab regains focus. */
+const FOCUS_REFRESH_MS = 30_000;
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    try { const c = localStorage.getItem('auth_user_cache'); return c ? JSON.parse(c) : null; } catch { return null; }
+  const [user, setUserRaw] = useState<AuthUser | null>(() => {
+    try { const c = localStorage.getItem('auth_user_cache'); return c ? normalizeAuthUser(JSON.parse(c)) : null; } catch { return null; }
   });
+  const [planConfirmed, setPlanConfirmed] = useState(false);
+  // Every setUser call carries a fresh server response (the cache is only read
+  // by the initial state above), so a non-null user here confirms the plan.
+  const setUser = useCallback((u: any) => {
+    const next = u ? normalizeAuthUser(u) : null;
+    setUserRaw(next);
+    setPlanConfirmed(!!next);
+  }, []);
   const [loading, setLoading] = useState(() => {
     try { return !localStorage.getItem('auth_user_cache'); } catch { return true; }
   });
 
+  const lastRefreshRef = useRef(0);
   const refreshUserData = useCallback(async () => {
+    lastRefreshRef.current = Date.now();
     try {
       const data = await apiFetch('/api/auth/me', undefined, 8000);
       if (data && typeof data.user === 'object' && data.user !== null) {
@@ -189,6 +220,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const t = setTimeout(() => { if (!cancelled) setLoading(false); }, 600);
     refreshUserData().finally(() => { if (!cancelled) setLoading(false); clearTimeout(t); });
     return () => { cancelled = true; clearTimeout(t); };
+  }, [refreshUserData]);
+
+  // Keep the plan current without a reload: when the tab regains focus (e.g.
+  // after paying in a PayPal tab, or an org/admin grant) re-read /me so
+  // Billing, limits and auto-delete retention all reflect the real plan.
+  // Other code can also fire 'auth:refresh' after a checkout or plan change.
+  useEffect(() => {
+    const onFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (!localStorage.getItem('auth_user_cache')) return;
+      if (Date.now() - lastRefreshRef.current < FOCUS_REFRESH_MS) return;
+      void refreshUserData();
+    };
+    const onExplicit = () => { void refreshUserData(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener('auth:refresh', onExplicit);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+      window.removeEventListener('auth:refresh', onExplicit);
+    };
   }, [refreshUserData]);
 
   const login = useCallback(async (email: string, password: string) => {
@@ -311,8 +364,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
+  // Memoized so the whole tree doesn't re-render on every provider render.
+  const value = useMemo<AuthContextType>(() => ({
+    user, loading, login, signup, loginWithGoogle, logout, forgotPassword, resetPassword, verify2FA, resend2FA, toggle2FA, refreshUser: refreshUserData, planConfirmed,
+  }), [user, loading, planConfirmed, login, signup, loginWithGoogle, logout, forgotPassword, resetPassword, verify2FA, resend2FA, toggle2FA, refreshUserData]);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, signup, loginWithGoogle, logout, forgotPassword, resetPassword, verify2FA, resend2FA, toggle2FA, refreshUser: refreshUserData }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

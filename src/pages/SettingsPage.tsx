@@ -2,7 +2,7 @@ import '@/styles/pagePanels.css';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { notifyToast as appToast } from '@/components/shared/confirmDialog';
 import { dateLocale } from '@/i18n/format';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PLAN_LIMITS, normalizePlanTier, getLimitButtonProps } from '@/lib/planLimits';
 import {
@@ -23,12 +23,13 @@ import { useLanguage } from '@/context/LanguageContext';
 import { LANGUAGES, canonicalLanguageCode, resolveLanguageCode } from '@/i18n/translations';
 import { EnergyInsightsBody } from '@/components/insights/EnergyInsightsWidget';
 import EnergyLog from '@/components/EnergyLog';
-import SupportContent from '@/components/SupportContent';
 import DiscordCommunitySection from '@/components/shared/DiscordCommunitySection';
 import IntegrationsSection from '@/components/settings/IntegrationsSection';
 import BillingSection from '@/components/settings/BillingSection';
 import ReferralsSection, { ReferralNotificationSettings } from '@/components/settings/ReferralsSection';
 import CreatorSection from '@/components/settings/CreatorSection';
+import { SectionHeader } from '@/components/settings/SectionState';
+import { SettingsCard, PillSwitch } from '@/components/settings/SettingsUI';
 import { Gift, Megaphone } from 'lucide-react';
 import MascotSection from '@/components/settings/MascotSection';
 import { XpProfileBadge } from '@/components/mascot/XpWidgets';
@@ -99,6 +100,43 @@ const ACCENT_COLORS = [
   { hex: '#DB2777', hsl: '330 81% 51%', label: 'Pink' },
 ];
 
+
+/** Tickets from the last fetch, kept for the session so the Tickets tab renders instantly. */
+let settingsTicketCache: TicketData[] | null = null;
+
+const TICKET_CATEGORIES = ['all', 'support', 'bug', 'suggestion', 'report'];
+const ticketTypeColor = (type: string) =>
+  type === 'suggestion' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' :
+  type === 'bug' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' :
+  type === 'report' ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300' :
+  'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300';
+
+/**
+ * One ticket in the Settings list. Memoized so typing in search or the 3s
+ * conversation poll doesn't re-render every row; content-visibility skips
+ * painting rows that are off screen.
+ */
+const SettingsTicketRow = React.memo(function SettingsTicketRow({ ticket, resolved, onOpen }: { ticket: TicketData; resolved: boolean; onOpen: (t: TicketData) => void }) {
+  return (
+    <button
+      onClick={() => onOpen(ticket)}
+      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' } as React.CSSProperties}
+      className={`w-full flex items-center justify-between p-4 bg-card border border-border/60 rounded-xl hover:bg-muted/50 transition-colors text-left ${resolved ? 'opacity-75' : ''}`}
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        <span className={`text-xs font-medium capitalize px-2 py-0.5 rounded-full flex-shrink-0 ${ticketTypeColor(ticket.type)}`}>{ticket.type}</span>
+        <span className="text-sm font-medium truncate">{ticket.subject}</span>
+      </div>
+      <div className="flex items-center gap-2 flex-shrink-0 ml-3">
+        <span className="text-xs text-muted-foreground">{ticket.createdAt ? new Date(ticket.createdAt).toLocaleDateString(dateLocale()) : ''}</span>
+        {resolved
+          ? <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground">Resolved</span>
+          : <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300">Open</span>}
+      </div>
+    </button>
+  );
+});
+
 const SettingsPage: React.FC = () => {
   const { user, logout, refreshUser } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -165,9 +203,9 @@ const SettingsPage: React.FC = () => {
   const isTopTier = planTier === 'pro';
   const isMidTier = planTier === 'premium';
 
-  const [userTickets, setUserTickets] = useState<TicketData[]>([]);
-  const [hasTickets, setHasTickets] = useState(false);
-  const [ticketsLoaded, setTicketsLoaded] = useState(false);
+  const [userTickets, setUserTickets] = useState<TicketData[]>(() => settingsTicketCache || []);
+  const [hasTickets, setHasTickets] = useState(() => (settingsTicketCache?.length || 0) > 0);
+  const [ticketsLoaded, setTicketsLoaded] = useState(() => settingsTicketCache !== null);
   const [activePanelTicket, setActivePanelTicket] = useState<TicketData | null>(null);
   const [panelMessages, setPanelMessages] = useState<TicketMessage[]>([]);
   const [sendingMessage, setSendingMessage] = useState(false);
@@ -289,8 +327,8 @@ const SettingsPage: React.FC = () => {
   // Tabs grouped into categories so the sidebar is easy to scan.
   const sectionGroups: Array<{ label: string; items: Array<{ id: string; label: string; icon: typeof Palette }> }> = [
     { label: 'Account', items: [
-      { id: 'account', label: 'Profile & integrations', icon: User },
-      { id: 'security', label: 'Privacy & security', icon: Shield },
+      { id: 'account', label: 'Profile', icon: User },
+      { id: 'security', label: 'Security', icon: Shield },
       { id: 'organization', label: 'Organization', icon: Building2 },
     ] },
     { label: 'Preferences', items: [
@@ -310,7 +348,7 @@ const SettingsPage: React.FC = () => {
       { id: 'creator', label: 'Creator program', icon: Megaphone },
     ] },
     { label: 'Help', items: [
-      { id: 'tickets', label: 'Support tickets', icon: MessageSquare },
+      { id: 'tickets', label: 'Tickets', icon: MessageSquare },
     ] },
   ];
   const sections = sectionGroups.flatMap(g => g.items);
@@ -319,7 +357,9 @@ const SettingsPage: React.FC = () => {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const rawTab = params.get('tab') || params.get('section');
-    const tab = rawTab === 'integrations' ? 'account' : rawTab;
+    // Old deep links: Integrations now lives inside Profile, Privacy inside Security.
+    const TAB_ALIASES: Record<string, string> = { integrations: 'account', profile: 'account', privacy: 'security', 'privacy-security': 'security' };
+    const tab = rawTab ? (TAB_ALIASES[rawTab] || rawTab) : rawTab;
     if (tab && sections.some(s => s.id === tab)) {
       setActiveSection(tab);
     }
@@ -354,6 +394,7 @@ const SettingsPage: React.FC = () => {
       if (res.ok) {
         const data = await res.json();
         const list = Array.isArray(data) ? data : [];
+        settingsTicketCache = list;
         setUserTickets(list);
         setHasTickets(list.length > 0);
         setTicketsLoaded(true);
@@ -968,15 +1009,34 @@ const SettingsPage: React.FC = () => {
 
   const tasksWithDates = board.tasks.filter(t => t.dueDate).length;
 
+  // Ticket list filtering is memoized and the search is deferred, so typing
+  // never blocks scrolling or re-filters on unrelated renders.
+  const deferredTicketSearch = useDeferredValue(ticketSearch);
+  const ticketCounts = useMemo(() => ({
+    open: userTickets.filter(t => t.status === 'open').length,
+    closed: userTickets.filter(t => t.status === 'closed').length,
+  }), [userTickets]);
+  const visibleTickets = useMemo(() => {
+    const q = deferredTicketSearch.trim().toLowerCase();
+    const status = ticketTab === 'open' ? 'open' : 'closed';
+    return userTickets.filter(t => t.status === status
+      && (ticketCategory === 'all' || t.type === ticketCategory)
+      && (!q || String(t.subject || '').toLowerCase().includes(q)));
+  }, [userTickets, ticketTab, ticketCategory, deferredTicketSearch]);
+
   return (
     <div className="min-w-0 flex-1 flex flex-col min-h-0 overflow-hidden">
       <header className="px-4 sm:px-6 py-2 min-h-16 border-b border-border flex items-center justify-between gap-2 flex-shrink-0 bg-background">
-        <h1 className="text-base font-bold text-foreground truncate">Settings</h1>
-        {saved && (
-          <div className="flex items-center gap-1.5 text-xs text-green-600 dark:text-green-400 animate-fade-in">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">Settings</h1>
+          <p className="text-sm text-muted-foreground truncate">Manage your profile, preferences, plan and support in one place.</p>
+        </div>
+        {/* Fixed-width slot so the "Saved" note never shifts the header. */}
+        <div className="w-16 flex justify-end flex-shrink-0" aria-live="polite">
+          <span className={`flex items-center gap-1.5 text-xs text-green-600 dark:text-green-400 transition-opacity duration-200 ${saved ? 'opacity-100' : 'opacity-0'}`}>
             <CheckCircle className="w-3.5 h-3.5" /> Saved
-          </div>
-        )}
+          </span>
+        </div>
       </header>
 
       <div className="settings-panel-layout flex flex-1 min-h-0 overflow-hidden">
@@ -1029,12 +1089,14 @@ const SettingsPage: React.FC = () => {
           ))}
         </nav>
 
-        <div className="settings-panel-content flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
+        <div className="settings-panel-content flex-1 min-w-0 overflow-y-auto px-4 md:px-8 py-6">
           <div className="w-full">
           {activeSection === 'appearance' && (
             <div className="space-y-4">
-              <div>
-                <h2 className="text-sm font-semibold text-foreground mb-3">Theme</h2>
+              <SectionHeader title="Appearance" description="Make Planora comfortable to look at: theme, colour, font, language and motion." />
+              <div className="rounded-xl border border-border/60 bg-card p-5">
+                <h3 className="text-base font-semibold text-foreground">Theme</h3>
+                <p className="mt-0.5 mb-4 text-sm text-muted-foreground">Light, dark, or follow your device so the app matches your surroundings.</p>
                 <div className="flex flex-wrap gap-3">
                   {THEMES.map(t => (
                     <button
@@ -1054,8 +1116,9 @@ const SettingsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <h2 className="text-sm font-semibold text-foreground mb-3">Accent Color</h2>
+              <div className="rounded-xl border border-border/60 bg-card p-5">
+                <h3 className="text-base font-semibold text-foreground">Accent colour</h3>
+                <p className="mt-0.5 mb-4 text-sm text-muted-foreground">The colour used for buttons, highlights and selected items.</p>
                 <div className="flex gap-3 flex-wrap items-center">
                   {ACCENT_COLORS.map(c => (
                     <button
@@ -1128,8 +1191,9 @@ const SettingsPage: React.FC = () => {
                 )}
               </div>
 
-              <div>
-                <h2 className="text-sm font-semibold text-foreground mb-3">Font Family</h2>
+              <div className="rounded-xl border border-border/60 bg-card p-5">
+                <h3 className="text-base font-semibold text-foreground">Font</h3>
+                <p className="mt-0.5 mb-4 text-sm text-muted-foreground">The typeface used across the app.</p>
                 <div className="flex flex-wrap gap-2">
                   {FONTS.map(f => (
                     <button
@@ -1149,8 +1213,9 @@ const SettingsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <h2 className="text-sm font-semibold text-foreground mb-3">Language</h2>
+              <div className="rounded-xl border border-border/60 bg-card p-5">
+                <h3 className="text-base font-semibold text-foreground">Language</h3>
+                <p className="mt-0.5 mb-4 text-sm text-muted-foreground">Changes the language of the whole app straight away. Saved to your account.</p>
                 <Select
                   value={lang}
                   onValueChange={(newLanguage) => {
@@ -1176,27 +1241,11 @@ const SettingsPage: React.FC = () => {
                 </Select>
               </div>
               
-              <div className="p-4 bg-card border border-border rounded-xl">
-                <div className="flex items-center justify-between">
-                  <div className="flex-1 min-w-0 pr-3">
-                    <p className="text-sm text-foreground font-semibold">Reduce motion</p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Turns off most animations and transitions across the app. Saved to your account.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleReduceMotionToggle}
-                    disabled={savingReduceMotion}
-                    role="switch"
-                    aria-checked={reduceMotion}
-                    aria-label="Reduce motion"
-                    data-testid="toggle-reduce-motion"
-                    className={`w-11 h-6 rounded-full transition-all duration-200 relative flex-shrink-0 disabled:opacity-60 ${reduceMotion ? 'bg-primary' : 'bg-muted'}`}
-                  >
-                    <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform duration-200 absolute top-0.5 ${reduceMotion ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                  </button>
-                </div>
-              </div>
+              <SettingsCard
+                title="Reduce motion"
+                description="Turns off most animations and transitions across the app. Saved to your account."
+                action={<PillSwitch checked={reduceMotion} onChange={handleReduceMotionToggle} disabled={savingReduceMotion} label="Reduce motion" testId="toggle-reduce-motion" />}
+              />
 
               <div className="pt-2 flex flex-wrap items-center gap-2">
                 <button
@@ -1224,56 +1273,27 @@ const SettingsPage: React.FC = () => {
 
           {activeSection === 'notifications' && (
             <div className="space-y-4">
-              <div>
-                <h2 className="text-base font-bold text-foreground">Notification Preferences</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">Control your device alerts, momentum coaching, emails and weekly recaps.</p>
-              </div>
+              <SectionHeader title="Notifications" description="Choose which alerts, emails and weekly recaps reach you, so you hear about what matters and nothing else." />
 
-              {/* 1. Normal Alerts (Free) */}
-              <div className="p-4 bg-card border border-border rounded-xl">
-                <div className="flex items-center justify-between">
-                  <div className="flex-1 min-w-0 pr-3">
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm text-foreground font-semibold">Normal Alerts</p>
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      In-app and standard alerts for overdue tasks, project invitations, and upcoming deadlines.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleNormalAlertsToggle}
-                    aria-label="Toggle normal alerts"
-                    className={`w-11 h-6 rounded-full transition-all duration-200 relative flex-shrink-0 ${normalAlerts ? 'bg-primary' : 'bg-muted'}`}
-                  >
-                    <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform duration-200 absolute top-0.5 ${normalAlerts ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                  </button>
-                </div>
-              </div>
+              <SettingsCard
+                title="Normal alerts"
+                description="In-app alerts for overdue tasks, project invitations and upcoming deadlines."
+                action={<PillSwitch checked={normalAlerts} onChange={handleNormalAlertsToggle} label="Normal alerts" />}
+              />
 
-              {/* 2. Smart Alerts (Premium) */}
-              <div className={`p-4 bg-card border border-border rounded-xl ${!isPaid ? 'opacity-80' : ''}`}>
-                <div className="flex items-center justify-between">
-                  <div className="flex-1 min-w-0 pr-3">
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm text-foreground font-semibold flex items-center gap-1.5">
-                        Smart Alerts
-                      </p>
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Proactive AI momentum coaching (e.g., "Falling behind on 3 tasks, maybe prioritize these first") and scheduled energy checks delivered directly to your device.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleSmartAlertsToggle}
-                    disabled={savingSmart}
-                    aria-label="Toggle smart alerts"
-                    className={`w-11 h-6 rounded-full transition-all duration-200 relative flex-shrink-0 ${smartAlerts && isPaid ? 'bg-primary' : 'bg-muted'} disabled:opacity-60`}
-                  >
-                    <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform duration-200 absolute top-0.5 ${smartAlerts && isPaid ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                  </button>
-                </div>
-                {isPaid && smartAlerts && (
-                  <div className="mt-3 pt-3 border-t border-border text-xs" data-testid="smart-alerts-device-status">
+              <SettingsCard
+                title="Smart alerts"
+                description="AI nudges when you fall behind, plus scheduled energy check-ins, sent to this device."
+                action={<PillSwitch checked={smartAlerts && isPaid} onChange={handleSmartAlertsToggle} disabled={savingSmart} label="Smart alerts" />}
+              >
+                {!isPaid ? (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3" /> Included with Premium and Pro.
+                  </p>
+                ) : !smartAlerts ? (
+                  <p className="text-xs text-muted-foreground">Off. Turn it on to get nudges on this device.</p>
+                ) : (
+                  <div className="text-xs" data-testid="smart-alerts-device-status">
                     {!notificationsSupported() ? (
                       <span className="text-muted-foreground">Device notifications aren't supported in this browser.</span>
                     ) : notifPermission === 'granted' ? (
@@ -1291,12 +1311,12 @@ const SettingsPage: React.FC = () => {
                       </div>
                     ) : notifPermission === 'denied' ? (
                       <span className="text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                        <Bell className="w-3.5 h-3.5" /> Notifications are blocked in your browser. Enable them in your browser settings to receive Smart Alerts.
+                        <Bell className="w-3.5 h-3.5" /> Notifications are blocked in your browser. Enable them in your browser settings to receive smart alerts.
                       </span>
                     ) : (
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                         <span className="text-muted-foreground flex items-center gap-1.5">
-                          <Bell className="w-3.5 h-3.5" /> Allow device notifications to receive Smart Alerts on this device.
+                          <Bell className="w-3.5 h-3.5" /> Allow device notifications to receive smart alerts on this device.
                         </span>
                         <button
                           onClick={enableDeviceNotifications}
@@ -1313,75 +1333,37 @@ const SettingsPage: React.FC = () => {
                     )}
                   </div>
                 )}
+              </SettingsCard>
+
+              <SettingsCard
+                title="Email notifications"
+                description="Product updates, new features and security notices sent to your inbox."
+                action={<PillSwitch checked={emailNotifs && isPaid} onChange={handleEmailNotifsToggle} disabled={savingEmail} label="Email notifications" />}
+              >
                 {!isPaid && (
-                  <p className="mt-2.5 text-xs text-primary font-medium flex items-center gap-1.5">
-                    <Sparkles className="w-3 h-3" /> Upgrade to Premium to unlock Smart Alerts
+                  <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3" /> Included with Premium and Pro.
                   </p>
                 )}
-              </div>
+              </SettingsCard>
 
-              {/* 3. Email Notifications (Premium) */}
-              <div className={`p-4 bg-card border border-border rounded-xl ${!isPaid ? 'opacity-80' : ''}`}>
-                <div className="flex items-center justify-between">
-                  <div className="flex-1 min-w-0 pr-3">
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm text-foreground font-semibold flex items-center gap-1.5">
-                        Email Notifications
-                      </p>
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Product updates, new feature announcements, and security notices delivered straight to your inbox.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleEmailNotifsToggle}
-                    disabled={savingEmail}
-                    aria-label="Toggle email notifications"
-                    className={`w-11 h-6 rounded-full transition-all duration-200 relative flex-shrink-0 ${emailNotifs && isPaid ? 'bg-primary' : 'bg-muted'} disabled:opacity-60`}
-                  >
-                    <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform duration-200 absolute top-0.5 ${emailNotifs && isPaid ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                  </button>
-                </div>
-                {!isPaid && (
-                  <p className="mt-2.5 text-xs text-primary font-medium flex items-center gap-1.5">
-                    <Sparkles className="w-3 h-3" /> Upgrade to Premium to unlock email notifications
-                  </p>
-                )}
-              </div>
-
-              {/* 4. Weekly AI Summary Emails (Pro) */}
-              <div className={`p-4 bg-card border border-border rounded-xl ${!isTopTier ? 'opacity-80' : ''}`}>
-                <div className="flex items-center justify-between">
-                  <div className="flex-1 min-w-0 pr-3">
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm text-foreground font-semibold flex items-center gap-1.5">
-                        Weekly AI Summary Emails
-                      </p>
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Comprehensive weekly AI productivity recap, bottleneck diagnosis, habit streaks, and goal roadmap delivered every Monday morning.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleWeeklyAiSummaryToggle}
-                    aria-label="Toggle weekly AI summary emails"
-                    className={`w-11 h-6 rounded-full transition-all duration-200 relative flex-shrink-0 ${weeklyAiSummary && isTopTier ? 'bg-primary' : 'bg-muted'}`}
-                  >
-                    <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform duration-200 absolute top-0.5 ${weeklyAiSummary && isTopTier ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                  </button>
-                </div>
+              <SettingsCard
+                title="Weekly AI summary"
+                description="A Monday email recapping your week: what got done, what's stuck and what to focus on next."
+                action={<PillSwitch checked={weeklyAiSummary && isTopTier} onChange={handleWeeklyAiSummaryToggle} label="Weekly AI summary emails" />}
+              >
                 {!isTopTier && (
-                  <p className="mt-2.5 text-xs text-purple-600 dark:text-purple-400 font-medium flex items-center gap-1.5">
-                    <Sparkles className="w-3 h-3" /> Pro Feature — upgrade to unlock weekly AI summaries
+                  <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3" /> Included with Pro.
                   </p>
                 )}
                 {user?.isAdmin && isTopTier && (
-                  <div className="mt-3 pt-3 border-t border-border">
+                  <div>
                     <button
                       onClick={sendSummaryNow}
                       disabled={summarySending}
                       data-testid="button-send-summary-now"
-                      className="px-3 py-1.5 text-xs bg-secondary text-secondary-foreground rounded-lg hover:bg-secondary/80 transition-colors disabled:opacity-50 font-medium"
+                      className="px-3 py-1.5 text-xs border border-border rounded-lg hover:bg-muted transition-colors disabled:opacity-50 font-medium"
                     >
                       {summarySending ? 'Sending…' : 'Send summary now (admin)'}
                     </button>
@@ -1390,7 +1372,7 @@ const SettingsPage: React.FC = () => {
                     )}
                   </div>
                 )}
-              </div>
+              </SettingsCard>
 
               {notifError && (
                 <p className="text-xs text-destructive" role="alert">{notifError}</p>
@@ -1399,10 +1381,14 @@ const SettingsPage: React.FC = () => {
           )}
 
           {activeSection === 'referrals' && (
-            <div className="space-y-6">
+            <div className="space-y-4">
               <ReferralsSection />
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-foreground">Referral notifications</h3>
+                <div>
+                  <h3 className="text-base font-semibold text-foreground">Referral notifications</h3>
+                  <p className="text-sm text-muted-foreground">Choose when you hear about friends who join and rewards you earn.</p>
+                </div>
+                {/* Already renders as a card, so it is not wrapped in another one. */}
                 <ReferralNotificationSettings isAdmin={!!(user as any)?.isAdmin} />
               </div>
             </div>
@@ -1412,104 +1398,68 @@ const SettingsPage: React.FC = () => {
 
           {activeSection === 'energy' && (
             <div className="space-y-4">
-              <div className="bg-card border border-border rounded-2xl p-6">
-                <h2 className="text-lg font-bold text-foreground mb-2">Energy Levels</h2>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  Log how you're feeling at three daily checks 8:00am, 12:00pm and 4:00pm.
-                  Each answer is saved to your energy history, which MyPlanner uses to build your
-                  energy profile: your peak hours, how consistent your energy is day to day, and
-                  recommendations for scheduling demanding tasks during your high-energy periods
-                  while keeping routine work for low-energy ones.
-                </p>
-              </div>
+              <SectionHeader
+                title="Energy levels"
+                description="Log how you feel at 8:00am, 12:00pm and 4:00pm so Planora can learn your peak hours and suggest when to do demanding work."
+              />
 
-              <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
-                <div className="bg-gradient-to-r from-muted/50 to-muted/30 px-6 py-4 border-b border-border">
-                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-amber-500" />
-                    Energy Tracker
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Log your energy at 8:00am, 12:00pm and 4:00pm. Disabling pauses the checks — they resume at the next due slot.
-                  </p>
-                </div>
-                <div className={`p-5 flex items-center justify-between ${!isPaid && 'opacity-70'}`}>
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-                      <Battery className="w-4 h-4 text-primary" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-foreground">Daily Energy Checks</p>
-                      <p className="text-xs text-muted-foreground">
-                        {isPaid
-                          ? energyTrackerEnabled
-                            ? 'Pop-ups are enabled log your energy at each check'
-                            : 'Pop-ups are paused they resume at the next due slot'
-                          : 'Upgrade to log your energy and unlock insights'}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => {
-                      if (!isPaid) {
-                        window.location.href = '/pricing';
-                        return;
-                      }
+              <SettingsCard
+                icon={Zap}
+                title="Energy tracker"
+                description="Turns the three daily check-in pop-ups on or off. Turning it off pauses them until the next due slot after you turn it back on."
+                action={
+                  <PillSwitch
+                    checked={isPaid && energyTrackerEnabled}
+                    label="Energy tracker"
+                    onChange={() => {
+                      if (!isPaid) { window.location.href = '/pricing'; return; }
                       const next = !energyTrackerEnabled;
                       setEnergyTrackerEnabled(next);
                       localStorage.setItem('energyTrackerEnabled', String(next));
                       showSaved();
                     }}
-                    className={`w-11 h-6 rounded-full transition-all duration-200 relative flex-shrink-0 ml-3 ${energyTrackerEnabled ? 'bg-primary' : 'bg-muted'}`}
-                  >
-                    <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform duration-200 absolute top-0.5 ${energyTrackerEnabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                  </button>
-                </div>
-                {!isPaid && (
-                  <p className="px-5 pb-5 -mt-2 text-xs text-primary font-medium flex items-center gap-2">
-                    <Sparkles className="w-3 h-3" /> Premium Feature — upgrade to enable the Energy Tracker
-                  </p>
-                )}
-              </div>
+                  />
+                }
+              >
+                <p className="text-sm text-muted-foreground">
+                  {isPaid
+                    ? energyTrackerEnabled
+                      ? 'On. You will be asked how you feel at each check.'
+                      : 'Off. No check-in pop-ups until you turn it back on.'
+                    : 'The energy tracker is part of Premium and Pro. Upgrade to log your energy and unlock insights.'}
+                </p>
+              </SettingsCard>
 
-              {isPaid && (
-                <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
-                  <div className="px-6 py-4 border-b border-border">
-                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                      <Battery className="w-4 h-4 text-primary" />
-                      Today's check-in
-                    </h3>
-                    <p className="text-xs text-muted-foreground mt-1">Log now; your history, insights and dashboard update right away.</p>
-                  </div>
-                  <div className="p-5">
-                    <EnergyLog variant="checkin" />
-                  </div>
-                </div>
-              )}
+              <SettingsCard
+                icon={Battery}
+                title="Today's check-in"
+                description="Log how you feel right now; your history, insights and dashboard update straight away."
+                disabled={!isPaid || !energyTrackerEnabled}
+                disabledHint={!isPaid ? 'Upgrade to Premium or Pro to log your energy.' : 'Turn on the energy tracker above to log a check-in.'}
+              >
+                <EnergyLog variant="checkin" />
+              </SettingsCard>
 
-              <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
-                <div className="bg-gradient-to-r from-muted/50 to-muted/30 px-6 py-4 border-b border-border">
-                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <TrendingUp className="w-4 h-4 text-primary" />
-                    Energy Insights
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-1">Peak times, consistency and recommendations from your logged energy</p>
-                </div>
-                <div className="p-5">
-                  <EnergyInsightsBody />
-                </div>
-              </div>
+              <SettingsCard
+                icon={TrendingUp}
+                title="Energy insights"
+                description="Your peak times, how steady your energy is day to day, and when to schedule hard tasks."
+                disabled={!isPaid || !energyTrackerEnabled}
+                disabledHint={!isPaid ? 'Upgrade to Premium or Pro to see energy insights.' : 'Turn on the energy tracker above to keep your insights up to date.'}
+              >
+                <EnergyInsightsBody />
+              </SettingsCard>
             </div>
           )}
 
           {activeSection === 'history' && (
             <div className="space-y-4">
-              <h2 className="text-sm font-semibold text-foreground">History</h2>
+              <SectionHeader title="Focus history" description="Look back at your logged energy and finished deep focus sessions." />
               <div className="flex gap-1 p-1 bg-muted/40 rounded-xl w-fit">
                 <button
                   onClick={() => setHistoryTab('energy')}
                   className={`px-4 py-1.5 text-xs font-medium rounded-lg transition-all ${
-                    historyTab === 'energy' ? 'bg-card shadow text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    historyTab === 'energy' ? 'bg-card ring-1 ring-border/60 text-foreground' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Energy Tracker
@@ -1517,7 +1467,7 @@ const SettingsPage: React.FC = () => {
                 <button
                   onClick={() => setHistoryTab('deepfocus')}
                   className={`px-4 py-1.5 text-xs font-medium rounded-lg transition-all ${
-                    historyTab === 'deepfocus' ? 'bg-card shadow text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    historyTab === 'deepfocus' ? 'bg-card ring-1 ring-border/60 text-foreground' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Deep Focus
@@ -1583,7 +1533,7 @@ const SettingsPage: React.FC = () => {
           {activeSection === 'shortcuts' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <h2 className="text-sm font-semibold text-foreground">Keyboard Shortcuts</h2>
+                <SectionHeader title="Shortcuts" description="Key combos that jump to pages or run actions. Rebind, turn off or add your own." />
                 <div className="flex items-center gap-2">
                   {(() => {
                     const enabledCount = shortcuts.filter(s => s.enabled !== false).length;
@@ -1684,7 +1634,7 @@ const SettingsPage: React.FC = () => {
               </div>
               {addShortcutOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setAddShortcutOpen(false)}>
-                  <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
+                  <div className="absolute inset-0 bg-background/80" />
                   <div className="relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-card border border-border rounded-2xl shadow-2xl p-5 space-y-4 animate-in fade-in-0 zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
                     <h3 className="text-sm font-bold text-foreground">Add Shortcut</h3>
                     <div>
@@ -1798,79 +1748,85 @@ const SettingsPage: React.FC = () => {
           )}
 
           {activeSection === 'mascot' && (
-            <div className="animate-fade-in space-y-4">
-              <div>
-                <h2 className="text-base font-bold text-foreground">Mascot</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">Your character, its wardrobe and reminders. Every item unlocks as you level up.</p>
-              </div>
+            <div className="space-y-4">
+              <SectionHeader title="Mascot" description="Your character, its wardrobe and reminders. Every item unlocks as you level up." />
               <MascotSection />
             </div>
           )}
-          {activeSection === 'account' && <XpProfileBadge className="mb-4" />}
-
           {activeSection === 'templates' && (
-            <div className="animate-fade-in">
+            <div className="space-y-4">
+              <SectionHeader title="Templates" description="Reusable starting points for tasks and notes, so repeat work takes one click." />
               <TemplatesBrowser embedded />
             </div>
           )}
 
           {activeSection === 'account' && (
             <div className="space-y-4">
-              <div className="bg-card border border-border rounded-xl p-5">
+              <SectionHeader title="Profile" description="Your account details, progress, connected apps and account actions." />
+              <SettingsCard title="Your account" description="The name, email and plan Planora knows you by.">
                 <div className="flex items-center gap-4">
                   {user?.avatarUrl ? (
                     <img src={user.avatarUrl} alt={user.name} loading="lazy" decoding="async" className="w-14 h-14 rounded-full object-cover" />
                   ) : (
-                    <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-xl font-bold">
+                    <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-xl font-semibold">
                       {initials}
                     </div>
                   )}
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">{user?.name}</p>
-                    <p className="text-xs text-muted-foreground">{user?.email}</p>
-                    <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full uppercase mt-1 inline-block">
-                      {user?.subscriptionTier === 'free' ? 'Free Plan' : user?.subscriptionTier === 'pro' ? 'Pro Plan' : user?.subscriptionTier === 'premium' ? 'Premium Plan' : 'Free Plan'}
-                    </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground truncate">{user?.name}</p>
+                    <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('billing')}
+                      className="text-xs font-medium text-primary bg-primary/10 px-2 py-0.5 rounded-full mt-1 inline-block hover:bg-primary/15"
+                      title="Open Billing"
+                    >
+                      {user?.subscriptionTier === 'pro' ? 'Pro' : user?.subscriptionTier === 'premium' ? 'Premium' : 'Free'} plan
+                    </button>
                   </div>
                 </div>
-              </div>
-
-              <div className="flex gap-3 flex-wrap">
-                <button
-                  onClick={resetDefaults}
-                  data-testid="button-reset-defaults"
-                  className="px-4 py-2 text-sm text-muted-foreground border border-border rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                  Reset All Defaults
-                </button>
-                <button
-                  onClick={logout}
-                  data-testid="button-sign-out"
-                  className="px-4 py-2 text-sm text-destructive border border-destructive/30 rounded-lg hover:bg-destructive/10 transition-colors flex items-center gap-2"
-                >
-                  <LogOut className="w-4 h-4" />
-                  Sign Out
-                </button>
-                <button
-                  onClick={() => { setDeleteStep(1); setDeleteError(''); setDeleteDialogOpen(true); }}
-                  data-testid="button-delete-account"
-                  className="px-4 py-2 text-sm text-white bg-destructive border border-destructive rounded-lg hover:bg-destructive/90 transition-colors flex items-center gap-2"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  Delete Account
-                </button>
-              </div>
-              <div className="pt-6 mt-2 border-t border-border space-y-3">
+              </SettingsCard>
+              {/* Level and XP at a glance (already a card of its own). */}
+              <XpProfileBadge />
+              {/* Integrations moved here from their own tab; each provider is its own card. */}
+              <div className="space-y-3 pt-2">
                 <div>
-                  <h2 className="text-base font-bold text-foreground">Connected Accounts</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">Sign in to ClickUp or Trello and your work is imported automatically.</p>
+                  <h3 className="flex items-center gap-2 text-base font-semibold text-foreground"><Link2 className="h-4 w-4 text-muted-foreground" />Integrations</h3>
+                  <p className="text-sm text-muted-foreground">Connect ClickUp or Trello, or import a file, to bring your existing work into Planora.</p>
                 </div>
                 <IntegrationsSection />
               </div>
+              <SettingsCard title="Account actions" description="Reset your preferences, sign out of this device, or permanently delete your account.">
+                <div className="flex gap-3 flex-wrap">
+                  <button
+                    onClick={resetDefaults}
+                    data-testid="button-reset-defaults"
+                    className="px-4 py-2 text-sm text-foreground border border-border rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    Reset all defaults
+                  </button>
+                  <button
+                    onClick={logout}
+                    data-testid="button-sign-out"
+                    className="px-4 py-2 text-sm text-foreground border border-border rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Sign out
+                  </button>
+                  <button
+                    onClick={() => { setDeleteStep(1); setDeleteError(''); setDeleteDialogOpen(true); }}
+                    data-testid="button-delete-account"
+                    className="px-4 py-2 text-sm text-destructive border border-destructive/30 rounded-lg hover:bg-destructive/10 transition-colors flex items-center gap-2"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Delete account
+                  </button>
+                </div>
+              </SettingsCard>
               {deleteDialogOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                  <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setDeleteDialogOpen(false)} />
+                  <div className="absolute inset-0 bg-black/50" onClick={() => setDeleteDialogOpen(false)} />
                   <div className="relative bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 animate-in fade-in-0 zoom-in-95 duration-200">
                     <h3 className="text-base font-bold text-foreground mb-2">{deleteStep === 1 ? 'Delete your account?' : 'Are you absolutely sure?'}</h3>
                     <p className="text-sm text-muted-foreground mb-4">{deleteStep === 1 ? 'This will permanently delete all your tasks, notes, projects and settings. This cannot be undone.' : 'This is permanent and cannot be recovered. All your data will be erased.'}</p>
@@ -1907,147 +1863,96 @@ const SettingsPage: React.FC = () => {
             </div>
           )}
 
-          {activeSection === 'tickets' && ((ticketsLoaded && userTickets.length > 0) ? (() => {
-            const TICKET_CATEGORIES = ['all', 'support', 'bug', 'suggestion', 'report'];
-            const typeColor = (type: string) =>
-              type === 'suggestion' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' :
-              type === 'bug' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' :
-              type === 'report' ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300' :
-              'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300';
+          {activeSection === 'tickets' && (
+            <div className="space-y-4">
+              <SectionHeader title="Tickets" description="Your conversations with support. Open one to read replies or answer." />
 
-            const applyFilters = (list: TicketData[]) =>
-              list
-                .filter(t => ticketCategory === 'all' || t.type === ticketCategory)
-                .filter(t => !ticketSearch || t.subject.toLowerCase().includes(ticketSearch.toLowerCase()));
+              {/* Fixed-size chips: selection only changes colour, so nothing shifts. */}
+              <div className="flex flex-wrap items-center gap-2">
+                {(['open', 'resolved'] as const).map(tab => (
+                  <button
+                    key={tab}
+                    onClick={() => setTicketTab(tab)}
+                    aria-pressed={ticketTab === tab}
+                    className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                      ticketTab === tab ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {tab === 'open' ? 'Open' : 'Resolved'}
+                    <span className="ml-1.5 tabular-nums">{tab === 'open' ? ticketCounts.open : ticketCounts.closed}</span>
+                  </button>
+                ))}
+                <button onClick={() => { void fetchUserTickets(); }} className="ml-auto text-xs text-primary hover:underline">Refresh</button>
+              </div>
 
-            const openTickets = applyFilters(userTickets.filter(t => t.status === 'open'));
-            const resolvedTickets = applyFilters(userTickets.filter(t => t.status === 'closed'));
-            const displayList = ticketTab === 'open' ? openTickets : resolvedTickets;
-
-            return (
-              <div className="space-y-4">
-                <h2 className="text-sm font-semibold text-foreground">Your Tickets</h2>
-
-                {/* Tab switcher */}
-                <div className="flex gap-2">
-                  {(['open', 'resolved'] as const).map(tab => (
-                    <button
-                      key={tab}
-                      onClick={() => setTicketTab(tab)}
-                      className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${
-                        ticketTab === tab
-                          ? 'bg-foreground text-background'
-                          : 'bg-muted text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {tab === 'open' ? 'Open' : 'Resolved'}
-                      <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                        ticketTab === tab ? 'bg-background/20' : 'bg-border'
-                      }`}>
-                        {tab === 'open'
-                          ? userTickets.filter(t => t.status === 'open').length
-                          : userTickets.filter(t => t.status === 'closed').length}
-                      </span>
+              <div className="flex gap-2">
+                <div className="flex-1 flex items-center gap-2 bg-muted/40 border border-border rounded-lg px-3 py-2">
+                  <MessageSquare className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                  <input
+                    type="text"
+                    value={ticketSearch}
+                    onChange={e => setTicketSearch(e.target.value)}
+                    placeholder="Search tickets"
+                    aria-label="Search tickets"
+                    className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                  />
+                  {ticketSearch && (
+                    <button onClick={() => setTicketSearch('')} aria-label="Clear search" title="Clear search" className="text-muted-foreground hover:text-foreground">
+                      <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
+                  )}
+                </div>
+                <Select value={ticketCategory} onValueChange={setTicketCategory}>
+                  <SelectTrigger className="bg-muted/40 border border-border rounded-lg px-3 py-2 text-xs text-foreground outline-none cursor-pointer capitalize h-9 w-40">
+                    <SelectValue placeholder="Filter" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TICKET_CATEGORIES.map(c => (
+                      <SelectItem key={c} value={c} className="capitalize">{c === 'all' ? 'All categories' : c}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {!ticketsLoaded && userTickets.length === 0 ? (
+                <p className="rounded-xl border border-border/60 bg-card p-5 text-sm text-muted-foreground">Loading your tickets…</p>
+              ) : userTickets.length === 0 ? (
+                <p className="rounded-xl border border-border/60 bg-card p-5 text-sm text-muted-foreground">You don't have any tickets yet.</p>
+              ) : visibleTickets.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-4 text-center">No {ticketTab} tickets match your filters.</p>
+              ) : (
+                <div className="space-y-2">
+                  {visibleTickets.map(ticket => (
+                    <SettingsTicketRow key={ticket.id} ticket={ticket} resolved={ticketTab === 'resolved'} onOpen={setActivePanelTicket} />
                   ))}
                 </div>
+              )}
 
-                {/* Search + Category filter */}
-                <div className="flex gap-2">
-                  <div className="flex-1 flex items-center gap-2 bg-muted/40 border border-border rounded-lg px-3 py-2">
-                    <MessageSquare className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
-                    <input
-                      type="text"
-                      value={ticketSearch}
-                      onChange={e => setTicketSearch(e.target.value)}
-                      placeholder="Search tickets"
-                      aria-label="Search tickets"
-                      className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                    />
-                    {ticketSearch && (
-                      <button onClick={() => setTicketSearch('')} aria-label="Clear search" title="Clear search" className="text-muted-foreground hover:text-foreground">
-                        <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                  <Select value={ticketCategory} onValueChange={setTicketCategory}>
-                    <SelectTrigger className="bg-muted/40 border border-border rounded-lg px-3 py-2 text-xs text-foreground outline-none cursor-pointer capitalize h-9">
-                      <SelectValue placeholder="Filter" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {TICKET_CATEGORIES.map(c => (
-                        <SelectItem key={c} value={c} className="capitalize">{c === 'all' ? 'All categories' : c}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Ticket list */}
-                {userTickets.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No tickets yet.</p>
-                ) : displayList.length === 0 ? (
-                  <p className="text-sm text-muted-foreground py-4 text-center">No {ticketTab} tickets match your filters.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {displayList.map(ticket => (
-                      <button
-                        key={ticket.id}
-                        onClick={() => setActivePanelTicket(ticket)}
-                        className={`w-full flex items-center justify-between p-4 bg-card border border-border rounded-xl hover:bg-muted/50 transition-colors text-left ${ticketTab === 'resolved' ? 'opacity-75' : ''}`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full flex-shrink-0 ${typeColor(ticket.type)}`}>
-                            {ticket.type}
-                          </span>
-                          <span className="text-sm font-medium truncate">{ticket.subject}</span>
-                        </div>
-                        <div className="flex items-center gap-2 flex-shrink-0 ml-3">
-                          <span className="text-xs text-muted-foreground">{ticket.createdAt ? new Date(ticket.createdAt).toLocaleDateString(dateLocale()) : ''}</span>
-                          {ticketTab === 'open' ? (
-                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300">Open</span>
-                          ) : (
-                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-muted text-muted-foreground">Resolved</span>
-                          )}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <div className="mt-6 pt-6 border-t border-border">
-                  <SupportContent showWhatsNew={false} />
-                </div>
-              </div>
-            );
-           })() : !ticketsLoaded ? (
-            <div className="space-y-4">
-              <h2 className="text-sm font-semibold text-foreground">Your Tickets</h2>
-              <div className="flex justify-center py-8"><span className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div>
+              {/* The full help hub lives on its own page; embedding it here made this tab scroll slowly. */}
+              <SettingsCard
+                title="Need more help?"
+                description="Browse guides and FAQs or open a new ticket in the Help center."
+                action={
+                  <button onClick={() => navigate('/support')} className="px-3.5 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90">
+                    Open Help center
+                  </button>
+                }
+              />
             </div>
-          ) : (
-            <div className="space-y-4">
-              <h2 className="text-sm font-semibold text-foreground">Your Tickets</h2>
-              <p className="text-xs text-muted-foreground">
-                You don't have any tickets yet. Need help? Explore the support hub below.
-              </p>
-              <div className="flex gap-2 mb-2">
-                <button onClick={fetchUserTickets} className="text-xs text-primary hover:underline">Refresh</button>
-              </div>
-              <SupportContent showWhatsNew={false} />
-            </div>
-          ))}
+          )}
 
           {activeSection === 'security' && (
             <div className="space-y-4">
-              <h2 className="text-sm font-semibold text-foreground mb-3">Privacy & Security</h2>
-              <div className="p-4 bg-card border border-border rounded-xl flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-foreground">Two-factor authentication (email)</p>
-                  <p className="text-xs text-muted-foreground">Get a 6-digit code by email on every login</p>
-                </div>
-                <button
-                  aria-label="Toggle two-factor email authentication"
-                  disabled={disable2faSending}
-                  onClick={async () => {
+              <SectionHeader title="Security" description="Protect your sign-in and see how your data is kept private." />
+              <SettingsCard
+                title="Two-factor authentication"
+                description="Stops someone with your password from signing in: a 6-digit code is emailed on every login."
+                action={
+                  <PillSwitch
+                    checked={twoFactorEnabled}
+                    disabled={disable2faSending}
+                    label="Two-factor email authentication"
+                    onChange={() => { void (async () => {
                     if (twoFactorEnabled) {
                       // Disabling requires email verification code
                       setDisable2faError('');
@@ -2086,47 +1991,48 @@ const SettingsPage: React.FC = () => {
                     } catch {
                       setTwoFactorEnabled(prev);
                     }
-                  }}
-                  className={`w-11 h-6 rounded-full transition-all relative flex-shrink-0 ${twoFactorEnabled ? 'bg-primary' : 'bg-muted'}`}
-                >
-                  <div className={`w-5 h-5 bg-white rounded-full shadow absolute top-0.5 transition-transform ${twoFactorEnabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                </button>
-              </div>
-              {twoFactorEnabled && <p className="text-xs text-muted-foreground">A code will be emailed to you on next login. Check your inbox (and spam) for the 6-digit code.</p>}
-              <div className="space-y-3">
-                {[
-                  { label: 'Passwords hashed with bcrypt (cost 12)', desc: 'Your password is never stored in plain text' },
-                  { label: 'Session via httpOnly cookies', desc: 'JWT tokens are invisible to JavaScript — XSS protected' },
-                  { label: 'Google OAuth verified server-side', desc: 'Google sign-in tokens are verified server-side only' },
-                  { label: 'Input validation on every route', desc: 'All inputs are validated and sanitized with Zod' },
-                  { label: '10kb request body limit', desc: 'Prevents large payload denial-of-service attacks' },
-                  { label: 'Per-user data isolation', desc: 'Your tasks and notes are private and bound to your account' },
-                  { label: 'OAuth tokens encrypted in database', desc: 'Google Calendar tokens are stored securely in PostgreSQL' },
-                ].map((item, i) => (
-                  <div key={i} className="flex items-start gap-3 p-4 bg-card border border-border rounded-xl">
-                    <div className="w-8 h-8 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center flex-shrink-0">
-                      <Shield className="w-4 h-4 text-green-600 dark:text-green-400" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-foreground">{item.label}</p>
-                      <p className="text-xs text-muted-foreground">{item.desc}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  })(); }}
+                  />
+                }
+              >
+                {/* Reserved line so turning 2FA on or off never moves the page. */}
+                <p className="text-xs text-muted-foreground">
+                  {twoFactorEnabled
+                    ? 'On. Check your inbox (and spam) for the 6-digit code the next time you sign in.'
+                    : 'Off. Turn it on to require an emailed code on every sign-in.'}
+                </p>
+              </SettingsCard>
+              <SettingsCard title="Privacy and data protection" description="Safeguards that are always on for every account, so you know how your data is kept private.">
+                <ul className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                  {[
+                    { label: 'Passwords hashed with bcrypt', desc: 'Your password is never stored in plain text.' },
+                    { label: 'Sessions in httpOnly cookies', desc: 'Sign-in tokens are invisible to page scripts.' },
+                    { label: 'Google sign-in verified on the server', desc: 'Google tokens are checked server-side only.' },
+                    { label: 'Every request is validated', desc: 'All inputs are checked and sanitized before use.' },
+                    { label: 'Request size limits', desc: 'Oversized requests are refused to keep the service up.' },
+                    { label: 'Your data stays yours', desc: 'Tasks and notes are private and bound to your account.' },
+                    { label: 'Connected-app tokens stored securely', desc: 'Calendar and integration tokens are kept server-side.' },
+                  ].map((item) => (
+                    <li key={item.label} className="flex items-start gap-3">
+                      <Shield className="w-4 h-4 mt-0.5 text-muted-foreground flex-shrink-0" />
+                      <div>
+                        <p className="text-sm font-medium text-foreground">{item.label}</p>
+                        <p className="text-xs text-muted-foreground">{item.desc}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </SettingsCard>
             </div>
           )}
 
           {activeSection === 'billing' && <BillingSection />}
           {activeSection === 'organization' && (
             <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-foreground">Organization Memberships</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Organizations grant plan access to members. Your personal tasks, notes, habits and chats are never shared.
-                  </p>
-                </div>
+              <SectionHeader
+                title="Organization"
+                description="Organizations grant plan access to members. Your personal tasks, notes, habits and chats are never shared."
+                action={
                 <button
                   onClick={() => {
                     setJoinCodeInput('');
@@ -2135,29 +2041,31 @@ const SettingsPage: React.FC = () => {
                     setJoinModalOpen(true);
                   }}
                   data-testid="button-join-organization"
-                  className="px-3.5 py-2 rounded-xl bg-primary text-primary-foreground font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-primary/90 transition-all shadow-xs flex-shrink-0"
+                  className="px-3.5 py-2 rounded-lg bg-primary text-primary-foreground font-medium text-sm flex items-center justify-center gap-1.5 hover:bg-primary/90 transition-colors flex-shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Join Organization
+                  Join organization
                 </button>
-              </div>
+                }
+              />
 
               {/* Effective Plan / Pause / Reserve / 30-day Archive Status Banner (Rules 8-11) */}
               {(user?.planSource === 'organization' || user?.planSource === 'org' || user?.personalPlanPaused || user?.reservedOrgTier || (user?.archivedAttachmentCount || 0) > 0) && (
-                <div className="p-4 rounded-xl border border-primary/25 bg-primary/5 space-y-1.5 text-xs">
+                <SettingsCard title="Where your plan comes from" description="How your organization plans and your personal plan combine.">
+                <div className="space-y-1.5 text-sm">
                   {(user?.planSource === 'organization' || user?.planSource === 'org') && (
                     <p className="font-semibold text-foreground">
-                      Active Plan: <span className="uppercase text-primary font-bold">{user.subscriptionTier}</span> via organization{user.bestOrgName ? ` (${user.bestOrgName})` : ''}.
+                      Active Plan: <span className="capitalize text-primary font-semibold">{user.subscriptionTier}</span> via organization{user.bestOrgName ? ` (${user.bestOrgName})` : ''}.
                     </p>
                   )}
                   {user?.personalPlanPaused && user?.pausedPersonalTier && (
                     <p className="text-muted-foreground">
-                      Your personal <span className="uppercase font-semibold text-foreground">{user.pausedPersonalTier}</span> plan is paused while you have an equal or higher organization plan, and will resume automatically with its remaining time if you leave.
+                      Your personal <span className="capitalize font-semibold text-foreground">{user.pausedPersonalTier}</span> plan is paused while you have an equal or higher organization plan, and will resume automatically with its remaining time if you leave.
                     </p>
                   )}
                   {user?.reservedOrgTier && !['organization', 'org'].includes(String(user?.planSource || '')) && (
                     <p className="text-muted-foreground">
-                      Your personal <span className="uppercase font-semibold text-foreground">{user.subscriptionTier}</span> plan remains active. Your <span className="uppercase font-semibold text-foreground">{user.reservedOrgTier}</span> organization plan is held in reserve and will take over automatically if your personal plan ends.
+                      Your personal <span className="capitalize font-semibold text-foreground">{user.subscriptionTier}</span> plan remains active. Your <span className="capitalize font-semibold text-foreground">{user.reservedOrgTier}</span> organization plan is held in reserve and will take over automatically if your personal plan ends.
                     </p>
                   )}
                   {(user?.archivedAttachmentCount || 0) > 0 && (
@@ -2166,12 +2074,11 @@ const SettingsPage: React.FC = () => {
                     </p>
                   )}
                 </div>
+                </SettingsCard>
               )}
 
-              {orgsLoading ? (
-                <div className="flex justify-center py-12">
-                  <span className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                </div>
+              {orgsLoading && joinedOrgs.length === 0 && ownedOrgs.length === 0 ? (
+                <p className="rounded-xl border border-border/60 bg-card p-5 text-sm text-muted-foreground">Checking your organizations…</p>
               ) : (() => {
                 const byId = new Map<number, any>();
                 for (const o of joinedOrgs) byId.set(o.id, o);
@@ -2180,11 +2087,11 @@ const SettingsPage: React.FC = () => {
 
                 if (unifiedOrgs.length === 0) {
                   return (
-                    <div className="p-8 text-center bg-card border border-border rounded-2xl">
-                      <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-3">
+                    <div className="p-8 text-center bg-card border border-border/60 rounded-xl">
+                      <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-3">
                         <Building2 className="w-6 h-6" />
                       </div>
-                      <h3 className="text-sm font-bold text-foreground">Not in any organization</h3>
+                      <h3 className="text-base font-semibold text-foreground">Not in any organization</h3>
                       <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto leading-relaxed">
                         Have an invite code from a school or family plan? Click Join Organization above to enter your code and unlock their plan.
                       </p>
@@ -2197,7 +2104,7 @@ const SettingsPage: React.FC = () => {
                     {unifiedOrgs.map((org: any) => {
                       const canManage = Boolean(org.isOwner || org.isAdmin || org.isGroupAdmin);
                       return (
-                        <div key={org.id} className="p-4 bg-card border border-border rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div key={org.id} className="p-5 bg-card border border-border/60 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                           <div className="flex items-center gap-3 min-w-0">
                             <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 font-bold ${
                               canManage ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400' : 'bg-primary/10 text-primary'
@@ -2206,14 +2113,14 @@ const SettingsPage: React.FC = () => {
                             </div>
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
-                                <p className="text-sm font-bold text-foreground truncate">{org.name}</p>
-                                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                                <p className="text-base font-semibold text-foreground truncate">{org.name}</p>
+                                <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
                                   {org.tier}
                                 </span>
-                                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+                                <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
                                   {org.type}
                                 </span>
-                                <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${
+                                <span className={`text-xs font-medium px-2 py-0.5 rounded-full border ${
                                   org.isOwner
                                     ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
                                     : org.isAdmin
@@ -2280,7 +2187,7 @@ const SettingsPage: React.FC = () => {
 
           {/* 2FA Disable Verification Modal */}
           {disable2faModalOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-in fade-in duration-200">
               <div className="bg-card border border-border rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl space-y-4 animate-in fade-in-0 zoom-in-95 duration-200">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
@@ -2392,7 +2299,7 @@ const SettingsPage: React.FC = () => {
 
           {/* Join Organization Modal */}
           {joinModalOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-in fade-in duration-200">
               <div className="bg-card border border-border rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl space-y-4 animate-in fade-in-0 zoom-in-95 duration-200">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">

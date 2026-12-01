@@ -47,6 +47,7 @@ import { toast } from '@/hooks/use-toast';
 import BoardColumn from '@/components/BoardColumn';
 import ProjectUsersTab from '@/components/projects/ProjectUsersTab';
 import ProjectMilestonesTab from '@/components/projects/ProjectMilestonesTab';
+import AddExistingItemsPicker from '@/components/projects/AddExistingItemsPicker';
 import CenteredDragClone from '@/components/CenteredDragClone';
 import ListView from '@/components/ListView';
 import ProjectConversation, { ConversationMode } from '@/components/ProjectConversation';
@@ -71,7 +72,7 @@ import { CircleToggle } from '@/components/ToggleComponents';
 import { trackUsage, trackPageVisit } from '@/lib/usage';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useResizablePanelWidth } from '@/hooks/useResizablePanelWidth';
-import { beginPointerPlannerDrag, finishPointerPlannerDrag } from '@/lib/plannerDrag';
+import { beginPointerPlannerDrag, finishPointerPlannerDrag, runKeepingDraggableAnchored } from '@/lib/plannerDrag';
 import { ROLE_OPTIONS, RolePermissionSelect } from '@/components/projects/RolePermissionSelect';
 import { CustomDatePicker } from '@/components/shared/CustomPickers';
 import { writeCachedProjects } from '@/lib/projectsCache';
@@ -1318,7 +1319,12 @@ const Projects: React.FC = () => {
   // shared 'tasks-expanded-ids' key, so writing it + dispatching the event
   // collapses every column synchronously pre-lift.
   const preDragExpandedRef = useRef<string[] | null>(null);
+  // True from the dnd lift until onDragEnd (drop included) so the window
+  // pointer-up safety net can't clear drag flags mid-drop (which unmounted
+  // drop targets under the dropping card and made it jump).
+  const dndActiveRef = useRef(false);
   const collapseForDrag = (isTask: boolean) => {
+    dndActiveRef.current = true;
     if (preDragExpandedRef.current !== null) return; // onDragStart after onBeforeCapture already collapsed
     let current: string[] = [];
     try {
@@ -1352,6 +1358,7 @@ const Projects: React.FC = () => {
   // hints can't stick around and the next lift measures cleanly.
   useEffect(() => {
     const onWindowUp = () => {
+      if (dndActiveRef.current) return;
       setIsBoardDragging(false);
       setIsTaskDragging(false);
       document.body.classList.remove('is-dragging');
@@ -1382,6 +1389,7 @@ const Projects: React.FC = () => {
   };
 
   const handleDragEnd = (result: DropResult) => {
+    dndActiveRef.current = false;
     document.body.classList.remove('is-dragging');
     setIsBoardDragging(false);
     setIsTaskDragging(false);
@@ -2087,9 +2095,9 @@ const Projects: React.FC = () => {
             // drag starts with consistent dimensions. Changing Droppable
             // children later (onDragStart) would invalidate the measurement
             // and leave the card frozen in its lift animation.
-            flushSync(() => {
+            runKeepingDraggableAnchored(before.draggableId, () => flushSync(() => {
               collapseForDrag(!projectColumns.some(c => c.id === before.draggableId));
-            });
+            }));
           }}
           onDragStart={handleBoardDragStart}
           onDragUpdate={handleBoardDragUpdate}
@@ -2950,13 +2958,13 @@ const conversationProps = {
       {addPopupOpen && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 px-4" onClick={() => setAddPopupOpen(false)}>
           <div
-            className="bg-card border border-border rounded-2xl shadow-2xl p-6 w-full max-w-md space-y-4"
+            className={`bg-card border border-border rounded-xl shadow-lg p-6 w-full ${addExistingStep ? 'max-w-xl' : 'max-w-md'} space-y-4`}
             onClick={e => e.stopPropagation()}
           >
             {addPopupType === null ? (
               <>
                 <div>
-                  <h3 className="text-base font-bold text-foreground">Add to {selectedProject?.name}</h3>
+                  <h3 className="text-base font-semibold text-foreground">Add to {selectedProject?.name}</h3>
                   <p className="text-xs text-muted-foreground mt-0.5">What do you want to add?</p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -2964,11 +2972,11 @@ const conversationProps = {
                     <button
                       key={t.id}
                       onClick={() => { setAddPopupType(t.id); setAddExistingStep(false); setAddExistingSelected(new Set()); }}
-                      className="flex flex-col items-start gap-2 p-3 rounded-xl border border-border bg-muted/30 hover:bg-muted hover:border-primary/50 transition-all text-left"
+                      className="flex flex-col items-start gap-2 p-3 rounded-lg border border-border bg-muted/30 hover:bg-muted hover:border-primary/50 transition-colors text-left"
                     >
                       <t.icon className="w-5 h-5 text-primary" />
                       <div>
-                        <p className="text-sm font-bold text-foreground">{t.label}</p>
+                        <p className="text-sm font-semibold text-foreground">{t.label}</p>
                         <p className="text-[11px] text-muted-foreground leading-tight">{t.description}</p>
                       </div>
                     </button>
@@ -2982,7 +2990,7 @@ const conversationProps = {
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <div>
-                    <h3 className="text-base font-bold text-foreground">Add {ADD_TYPES.find(t => t.id === addPopupType)?.label}</h3>
+                    <h3 className="text-base font-semibold text-foreground">Add {ADD_TYPES.find(t => t.id === addPopupType)?.label}</h3>
                     <p className="text-xs text-muted-foreground mt-0.5">{selectedProject?.name}</p>
                   </div>
                 </div>
@@ -2998,61 +3006,51 @@ const conversationProps = {
                         setShowCreateModal(true);
                         setAddPopupOpen(false);
                       }}
-                      className="w-full flex items-center gap-3 p-3 rounded-xl border border-border bg-muted/30 hover:bg-muted hover:border-primary/50 transition-all text-left"
+                      className="w-full flex items-center gap-3 p-3 rounded-lg border border-border bg-muted/30 hover:bg-muted hover:border-primary/50 transition-colors text-left"
                     >
                       <Plus className="w-5 h-5 text-primary" />
                       <div>
-                        <p className="text-sm font-bold text-foreground">Add New</p>
+                        <p className="text-sm font-semibold text-foreground">Add New</p>
                         <p className="text-[11px] text-muted-foreground">Create a new item — it will be assigned to this project automatically.</p>
                       </div>
                     </button>
                     <button
                       onClick={() => setAddExistingStep(true)}
-                      className="w-full flex items-center gap-3 p-3 rounded-xl border border-border bg-muted/30 hover:bg-muted hover:border-primary/50 transition-all text-left"
+                      className="w-full flex items-center gap-3 p-3 rounded-lg border border-border bg-muted/30 hover:bg-muted hover:border-primary/50 transition-colors text-left"
                     >
                       <Check className="w-5 h-5 text-primary" />
                       <div>
-                        <p className="text-sm font-bold text-foreground">Add Existing</p>
+                        <p className="text-sm font-semibold text-foreground">Add Existing</p>
                         <p className="text-[11px] text-muted-foreground">Pick from your existing items that aren't in this project yet.</p>
                       </div>
                     </button>
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <p className="text-xs text-muted-foreground">Select one or more items to add to this project:</p>
-                    <div className="max-h-64 overflow-y-auto space-y-1.5 border border-border rounded-xl p-2">
-                      {existingItemsFor(addPopupType).length === 0 && (
-                        <p className="text-xs text-muted-foreground p-2">Nothing to add — every {addPopupType} is already in this project.</p>
-                      )}
-                      {existingItemsFor(addPopupType).map(item => (
-                        <label key={item.id} className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-muted/60 cursor-pointer transition-all">
-                          <input
-                            type="checkbox"
-                            checked={addExistingSelected.has(item.id)}
-                            onChange={e => {
-                              setAddExistingSelected(prev => {
-                                const next = new Set(prev);
-                                if (e.target.checked) next.add(item.id);
-                                else next.delete(item.id);
-                                return next;
-                              });
-                            }}
-                            className="accent-primary w-4 h-4"
-                          />
-                          <span className="flex-1 min-w-0 text-sm text-foreground truncate">{item.title}</span>
-                          <span className="text-[10px] text-muted-foreground flex-shrink-0">{item.columnId ? 'task' : ''}</span>
-                        </label>
-                      ))}
-                    </div>
+                    <AddExistingItemsPicker
+                      kind={addPopupType === 'note' ? 'note' : 'task'}
+                      items={existingItemsFor(addPopupType)}
+                      columns={addPopupType === 'note'
+                        ? [...notesCtx.board.columns, ...board.columns.filter(c => !notesCtx.board.columns.some(n => n.id === c.id))]
+                        : board.columns}
+                      projects={projects}
+                      selected={addExistingSelected}
+                      onToggle={(id, checked) => setAddExistingSelected(prev => {
+                        const next = new Set(prev);
+                        if (checked) next.add(id); else next.delete(id);
+                        return next;
+                      })}
+                      onSelectAll={ids => setAddExistingSelected(new Set(ids))}
+                    />
                     <div className="flex items-center gap-2">
                       <button
                         onClick={handleAddExisting}
                         disabled={addExistingSelected.size === 0}
-                        className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-xl text-sm font-semibold disabled:opacity-40 transition-all"
+                        className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium disabled:opacity-40 transition-colors hover:bg-primary/90"
                       >
                         Add {addExistingSelected.size > 0 ? `(${addExistingSelected.size})` : ''} to project
                       </button>
-                      <button onClick={() => setAddExistingStep(false)} className="px-4 py-2 bg-muted text-foreground rounded-xl text-sm font-semibold">
+                      <button onClick={() => setAddExistingStep(false)} className="px-4 py-2 bg-muted text-foreground rounded-lg text-sm font-medium hover:bg-muted/80 transition-colors">
                         Back
                       </button>
                     </div>

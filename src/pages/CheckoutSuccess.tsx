@@ -32,11 +32,11 @@ const CheckoutSuccess: React.FC = () => {
   }, [id]);
 
   return (
-    <div className="flex-1 overflow-y-auto bg-background/50">
+    <div className="h-full min-h-0 flex-1 overflow-y-auto bg-background">
       <div className="mx-auto max-w-lg px-4 py-10 sm:py-16">
-        <div className="rounded-[2rem] border-2 border-border bg-card p-6 text-center shadow-sm animate-in fade-in zoom-in-95 duration-200 motion-reduce:animate-none sm:p-8">
+        <div className="rounded-xl border border-border/60 bg-card p-6 text-center shadow-sm sm:p-8">
           <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" />
-          <h1 className="mt-4 text-2xl font-black text-foreground">You're all set</h1>
+          <h1 className="mt-4 text-2xl font-semibold tracking-tight text-foreground">You're all set</h1>
           {loading ? (
             <Loader2 className="mx-auto mt-6 h-5 w-5 animate-spin text-muted-foreground" />
           ) : receipt ? (

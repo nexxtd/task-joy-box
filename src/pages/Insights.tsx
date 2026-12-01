@@ -158,7 +158,7 @@ const LockedAiWidget: React.FC<{ onUpgrade: () => void; label?: string }> = ({ o
       <div className="w-9 h-9 rounded-full bg-muted/60 flex items-center justify-center">
         <Lock className="w-4 h-4 text-muted-foreground" />
       </div>
-      <p className="text-[11px] font-bold text-foreground uppercase tracking-wide">{t('{{tier}} widget', { tier: label })}</p>
+      <p className="text-xs font-semibold text-foreground">{t('{{tier}} widget', { tier: label })}</p>
       <p className="text-xs text-muted-foreground max-w-[220px] leading-snug">{t('Upgrade your plan to unlock this widget on your insights board.')}</p>
       <button onClick={onUpgrade} className="mt-1 px-4 py-2 text-xs font-bold text-white rounded-lg bg-primary hover:bg-primary/90 transition-all">
         {t('Upgrade')}
@@ -692,10 +692,10 @@ const Insights: React.FC = () => {
 
   return (
     <div ref={scrollElRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto" style={{ background: 'hsl(var(--background))' }}>
-      <header className="page-toolbar px-4 sm:px-6 py-2 min-h-16 border-b border-border bg-card/30 backdrop-blur-sm shrink-0 flex items-center justify-between gap-2">
-        <div className="page-toolbar-title flex items-baseline gap-2 min-w-0 flex-1">
-          <h1 className="text-base font-bold text-foreground truncate">{t('Insights & Analytics')}</h1>
-          <p className="hidden lg:block text-xs text-muted-foreground truncate">{t('Live analytics — recalculated on every change')}</p>
+      <header className="page-toolbar w-full px-4 md:px-8 py-4 min-h-16 border-b border-border shrink-0 flex items-center justify-between gap-2">
+        <div className="page-toolbar-title min-w-0 flex-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">{t('Insights & Analytics')}</h1>
+          <p className="mt-1 text-sm text-muted-foreground truncate">{t('See how your work is going — recalculated on every change')}</p>
         </div>
         <div className="page-toolbar-actions flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           <div className="relative" ref={exportMenuRef}>
@@ -765,7 +765,7 @@ const Insights: React.FC = () => {
                 <Sparkles className="w-3.5 h-3.5" style={{ color: 'hsl(var(--label-purple))' }} />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-bold text-foreground uppercase tracking-wide flex items-center gap-2 flex-wrap">
+                <p className="text-sm font-semibold text-foreground flex items-center gap-2 flex-wrap">
                   {t('AI Analysis · {{time}}', { time: lastAnalysis.time })}
                   {aiLoading && <span className="w-3.5 h-3.5 rounded-full border-2 border-primary/30 border-t-primary animate-spin shrink-0" />}
                 </p>
@@ -850,7 +850,7 @@ const Insights: React.FC = () => {
                       <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
                         {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
                       </div>
-                      <h3 className="text-[11px] font-bold text-foreground truncate uppercase tracking-wide">{tt(widget.title)}</h3>
+                      <h3 className="text-xs font-semibold text-foreground truncate">{tt(widget.title)}</h3>
                     </div>
                     <div className={`insights-widget-actions flex items-center gap-0.5 transition-opacity ${draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
                       <button
@@ -905,7 +905,7 @@ const Insights: React.FC = () => {
                     <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
                       {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
                     </div>
-                    <h3 className="text-[11px] font-bold text-foreground truncate uppercase tracking-wide flex-1">{tt(widget.title)}</h3>
+                    <h3 className="text-xs font-semibold text-foreground truncate flex-1">{tt(widget.title)}</h3>
                     <button
                       onClick={() => removeWidget(widget.id)}
                       className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-md text-muted-foreground hover:bg-red-50 hover:text-red-500"

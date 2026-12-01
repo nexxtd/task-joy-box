@@ -474,7 +474,7 @@ export function EnergyInsightsBody() {
           <span className="absolute inset-0 flex items-center justify-center text-sm font-black text-foreground">{score}</span>
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-[11px] font-bold text-foreground uppercase tracking-wide">{t('Energy Analysis')}</p>
+          <p className="text-xs font-semibold text-foreground">{t('Energy Analysis')}</p>
           <p className="text-xs text-muted-foreground leading-snug mt-1">
             {t('{{days}} of the last {{window}} days logged · {{checks}} check-ins', {
               days: analysis.daysLogged,
@@ -490,7 +490,7 @@ export function EnergyInsightsBody() {
           const s = analysis.slots[slot];
           return (
             <div key={slot} className="rounded-xl border border-border bg-muted/30 px-2 py-2 text-center">
-              <p className="text-[9px] font-black uppercase tracking-wide text-muted-foreground">{t(SLOT_LABELS[slot])}</p>
+              <p className="text-[11px] font-medium text-muted-foreground">{t(SLOT_LABELS[slot])}</p>
               <p className="text-sm font-black text-foreground mt-0.5">{s.logged > 0 ? `${fmt(s.avg)}/3` : '—'}</p>
               <p className="text-[9px] text-muted-foreground mt-0.5">{s.logged > 0 ? `${s.logged} ${t('logged')}` : t('No logs')}</p>
             </div>

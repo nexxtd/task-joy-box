@@ -196,7 +196,7 @@ const calculateNextDate = (dateStr: string, pattern: string) => {
 };
 
 export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
+  const { user, planConfirmed } = useAuth();
   const [board, setBoard] = useState<Board>({ ...emptyBoard });
   const [loading, setLoading] = useState(true);
   const boardRef = useRef<Board>({ ...emptyBoard });
@@ -557,7 +557,9 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const autoDeleteDays = PLAN_LIMITS.noteAutoDeleteDays[normalizePlanTier(user?.subscriptionTier)];
   useEffect(() => {
     const cleanup = () => {
-      if (!user || !Number.isFinite(autoDeleteDays)) return;
+      // Wait until /me has confirmed the plan: a stale cached "free" tier would
+      // otherwise delete a Pro user's completed items after 5 days.
+      if (!user || !planConfirmed || !Number.isFinite(autoDeleteDays)) return;
       const cutoff = Date.now() - Number(autoDeleteDays) * 24 * 60 * 60 * 1000;
       const isOld = (t: Task) => !!t.completed && !!t.completedAt && new Date(t.completedAt).getTime() < cutoff;
       if (!boardRef.current.tasks.some(isOld)) return;
@@ -570,7 +572,7 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     cleanup(); // Run on mount
     const timer = setInterval(cleanup, 60 * 60 * 1000); // Check every hour
     return () => clearInterval(timer);
-  }, [user, autoDeleteDays, persist]);
+  }, [user, planConfirmed, autoDeleteDays, persist]);
 
   const addColumn = useCallback((title: string, projectId?: number | null) => {
     persist(b => {

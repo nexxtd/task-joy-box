@@ -1,27 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Check, X, Ban, Pause, Play, Trash2, Plus, Upload, Eye, EyeOff, RefreshCw, Save } from 'lucide-react';
+import { Loader2, Check, X, Ban, Pause, Play, Trash2, Plus, Upload, Eye, EyeOff, RefreshCw, Save, MessageSquare, ChevronDown, ExternalLink, Users, UserCheck, Wallet, MousePointerClick, AlertTriangle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from '@/hooks/use-toast';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { CustomSelect } from '@/components/shared/CustomPickers';
 import { dateLocale } from '@/i18n/format';
 import { referralApi, StatusPill, Toggle } from '@/components/settings/ReferralsSection';
-import { KIT_CATEGORY_LABELS } from '@/components/settings/CreatorSection';
+import { KIT_CATEGORY_LABELS, CreatorAnswersSummary } from '@/components/settings/CreatorSection';
 import { DEFAULT_REFERRAL_TERMS } from '@/pages/ReferralTerms';
 
 type Sub = 'users' | 'creators' | 'blocked' | 'rewards' | 'codes' | 'settings' | 'audit';
-const SUBS: Array<{ id: Sub; label: string }> = [
-  { id: 'users', label: 'Users' },
-  { id: 'creators', label: 'Creators' },
-  { id: 'blocked', label: 'Blocked' },
-  { id: 'rewards', label: 'Rewards' },
-  { id: 'codes', label: 'Codes' },
-  { id: 'settings', label: 'Leaderboard, kit & terms' },
-  { id: 'audit', label: 'Audit log' },
+const SUBS: Array<{ id: Sub; label: string; purpose: string }> = [
+  { id: 'creators', label: 'Creator applications', purpose: 'Review applications, talk to applicants and manage approved creators and payouts.' },
+  { id: 'users', label: 'Referrers', purpose: 'Who is inviting people, every referral, and manual credit adjustments.' },
+  { id: 'blocked', label: 'Blocked', purpose: 'Referrals stopped by the device lock or an admin. Approve real ones here.' },
+  { id: 'rewards', label: 'Rewards', purpose: 'The credit shop users spend on, and the automatic milestone ladder.' },
+  { id: 'codes', label: 'Codes', purpose: 'Every live referral code. Reserve, rename, pause or ban codes.' },
+  { id: 'settings', label: 'Program settings', purpose: 'Amounts, leaderboard, creator kit files and the public terms.' },
+  { id: 'audit', label: 'Audit log', purpose: 'Every change to credits, codes, creators and settings.' },
 ];
 
 const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleString(dateLocale(), { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const usd = (n: unknown) => `$${(Number(n) || 0).toFixed(2)}`;
-const card = 'bg-card border border-border rounded-xl';
+const card = 'bg-card border border-border/60 rounded-xl';
 const th = 'text-left text-[11px] font-semibold text-muted-foreground px-3 py-2 whitespace-nowrap';
 const td = 'px-3 py-2 text-sm align-middle';
 const btn = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-xs font-medium hover:bg-muted transition-colors disabled:opacity-50';
@@ -29,7 +30,7 @@ const btn = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border bord
 export default function AdminReferralsSection() {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
-  const [sub, setSub] = useState<Sub>('users');
+  const [sub, setSub] = useState<Sub>('creators');
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -44,29 +45,60 @@ export default function AdminReferralsSection() {
   };
   const post = (path: string, body: unknown = {}, method = 'POST') => referralApi(`/admin${path}`, { method, body: JSON.stringify(body) });
 
-  if (err && !data) return <div className={`${card} p-4 text-sm`}><p className="text-destructive">{err}</p><button onClick={load} className="mt-2 text-xs text-primary hover:underline">Try again</button></div>;
-  if (!data) return <div className="space-y-3">{[0, 1, 2].map(i => <div key={i} className="h-16 rounded-xl bg-muted animate-pulse" />)}</div>;
+  if (err && !data) return <div className={`${card} p-5 text-sm`}><p className="font-medium text-foreground">The referral admin data couldn't load</p><p className="text-destructive mt-1">{err}</p><button onClick={load} className="mt-3 text-sm text-primary hover:underline">Try again</button></div>;
+  if (!data) return <div className="space-y-3">{[0, 1, 2].map(i => <div key={i} className="h-20 rounded-xl border border-border/60 bg-card" />)}</div>;
+
+  const t = data.totals || {};
+  const pending = Number(t.pending_creators) || 0;
+  const current = SUBS.find(s => s.id === sub)!;
+  const stats = [
+    { icon: Users, label: 'Referrals', value: t.referrals ?? 0, sub: `${t.paid ?? 0} paid` },
+    { icon: UserCheck, label: 'Creators', value: t.active_creators ?? 0, sub: pending ? `${pending} waiting for review` : 'No applications waiting' },
+    { icon: Wallet, label: 'Owed to creators', value: usd(t.creator_owed), sub: 'Ready to pay out' },
+    { icon: MousePointerClick, label: 'Link clicks', value: t.clicks_30d ?? 0, sub: `Last 30 days · ${t.credits_given ?? 0} credits given` },
+  ];
 
   return (
-    <div className="space-y-4 min-w-0">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold">Referrals & creators</h2>
-          <p className="text-xs text-muted-foreground">{data.totals?.referrals ?? 0} referrals · {data.totals?.paid ?? 0} paid · {data.totals?.credits_given ?? 0} credits given</p>
+    <div className="space-y-5 min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-2xl font-semibold tracking-tight">Referrals & creators</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">Run the invite program and the creator program: approvals, payouts, rewards and abuse checks.</p>
         </div>
-        <button onClick={() => act('maint', () => post('/maintenance'), 'Maintenance done')} disabled={busy === 'maint'} className={btn}>
+        <button onClick={() => act('maint', () => post('/maintenance'), 'Maintenance done')} disabled={busy === 'maint'} className={btn} title="Moves finished holds to payable, sends reward reminders and applies banked days">
           {busy === 'maint' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Run maintenance
         </button>
       </div>
-      <div className="flex gap-1.5 overflow-x-auto overscroll-contain pb-1">
-        {SUBS.map(s => (
-          <button key={s.id} onClick={() => setSub(s.id)} aria-pressed={sub === s.id}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${sub === s.id ? 'bg-primary/10 text-primary' : 'bg-muted/50 text-muted-foreground hover:text-foreground'}`}>
-            {s.label}{s.id === 'creators' && data.creators?.some((c: any) => c.status === 'pending') ? ' •' : ''}{s.id === 'blocked' && data.blocked?.length ? ` (${data.blocked.length})` : ''}
-          </button>
+
+      {data.errors?.length > 0 && (
+        <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+          <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" /> Some parts couldn't load ({data.errors.join(', ')}). The rest of the page still works. Check the server log.
+        </div>
+      )}
+
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+        {stats.map(s => (
+          <div key={s.label} className={`${card} p-4 min-w-0`}>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><s.icon className="w-3.5 h-3.5" /> {s.label}</div>
+            <p className="mt-1 text-2xl font-semibold tabular-nums">{s.value}</p>
+            <p className="text-xs text-muted-foreground truncate">{s.sub}</p>
+          </div>
         ))}
       </div>
 
+      <div role="tablist" className="flex flex-wrap gap-1.5">
+        {SUBS.map(s => (
+          <button key={s.id} role="tab" onClick={() => setSub(s.id)} aria-selected={sub === s.id}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium whitespace-nowrap transition-colors ${sub === s.id ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/50'}`}>
+            {s.label}
+            {s.id === 'creators' && pending > 0 && <span className="text-xs tabular-nums rounded-full bg-primary text-primary-foreground px-1.5">{pending}</span>}
+            {s.id === 'blocked' && data.blocked?.length > 0 && <span className="text-xs tabular-nums text-muted-foreground">{data.blocked.length}</span>}
+          </button>
+        ))}
+      </div>
+      <p className="text-sm text-muted-foreground -mt-2">{current.purpose}</p>
+
+      <div className="min-h-[24rem]">
       {sub === 'users' && <UsersTab data={data} act={act} post={post} busy={busy} />}
       {sub === 'creators' && <CreatorsTab data={data} act={act} post={post} busy={busy} />}
       {sub === 'blocked' && (
@@ -81,6 +113,7 @@ export default function AdminReferralsSection() {
         <Table empty="Nothing logged yet." rows={data.audit} head={['When', 'Who', 'Action', 'User', 'Amount', 'Details']}
           render={(r: any) => [fmt(r.created_at), r.actor_email || 'system', r.action, r.target_email || '-', r.amount ?? '', <span className="text-[11px] text-muted-foreground break-all line-clamp-2">{r.details || ''}</span>]} />
       )}
+      </div>
     </div>
   );
 }
@@ -102,6 +135,11 @@ function Table({ head, rows, render, empty }: { head: string[]; rows: any[]; ren
 type TabProps = { data: any; act: (k: string, fn: () => Promise<unknown>, ok?: string) => Promise<void>; post: (p: string, b?: unknown, m?: string) => Promise<any>; busy: string | null };
 
 function UsersTab({ data, act, post, busy }: TabProps) {
+  const openTicket = useOpenTicket();
+  const message = (r: any) => act(`msg${r.id}`, async () => {
+    const res = await post(`/users/${r.id}/conversation`, {});
+    if (res?.ticketId) openTicket(res.ticketId);
+  }, 'Conversation opened in Tickets');
   const [adjust, setAdjust] = useState<{ userId: number; email: string } | null>(null);
   const [delta, setDelta] = useState('');
   const [reason, setReason] = useState('');
@@ -115,7 +153,12 @@ function UsersTab({ data, act, post, busy }: TabProps) {
           <button className={btn} disabled={busy === `lb${r.id}`} onClick={() => act(`lb${r.id}`, () => post(`/users/${r.id}/leaderboard`, { hidden: !r.hidden }), r.hidden ? 'Shown on leaderboard' : 'Hidden from leaderboard')}>
             {r.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />} {r.hidden ? 'Hidden' : 'Visible'}
           </button>,
-          <button className={btn} onClick={() => { setAdjust({ userId: r.id, email: r.email }); setDelta(''); setReason(''); }}>Adjust credits</button>,
+          <div className="flex gap-1.5">
+            <button className={btn} title="Opens a support ticket with this user (or their open one) in Tickets" disabled={busy === `msg${r.id}`} onClick={() => message(r)}>
+              {busy === `msg${r.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare className="w-3.5 h-3.5" />} Message
+            </button>
+            <button className={btn} onClick={() => { setAdjust({ userId: r.id, email: r.email }); setDelta(''); setReason(''); }}>Adjust credits</button>
+          </div>,
         ]} />
       {adjust && (
         <div className={`${card} p-4 space-y-2`}>
@@ -141,42 +184,114 @@ function UsersTab({ data, act, post, busy }: TabProps) {
   );
 }
 
+const ticketHref = (id: number) => `/admin?section=tickets&ticket=${id}`;
+/** Jumps to the ticket inside the admin Tickets section (same tab, no reload). */
+function useOpenTicket() {
+  const navigate = useNavigate();
+  return useCallback((id: number) => navigate(ticketHref(id)), [navigate]);
+}
+
 function CreatorsTab({ data, act, post, busy }: TabProps) {
+  const openTicket = useOpenTicket();
+  const [open, setOpen] = useState<number | null>(() => data.creators?.find((c: any) => c.status === 'pending')?.id ?? null);
+  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'denied'>('all');
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const rows = useMemo(() => (data.creators || []).filter((c: any) => filter === 'all' || c.status === filter), [data.creators, filter]);
+
   const decide = async (c: any, approve: boolean) => {
-    let note = '';
+    const note = (notes[c.id] || '').trim();
     if (!approve) {
-      const ok = await confirmDialog({ title: `Deny ${c.name}?`, description: 'They will see a message and can apply again.', confirmLabel: 'Deny' });
+      const ok = await confirmDialog({ title: `Deny ${c.name}?`, description: note ? `They will see: "${note}"` : 'They will see a standard message and can apply again.', confirmLabel: 'Deny' });
       if (!ok) return;
-      note = 'Your application does not meet the program requirements right now.';
     }
-    act(`dec${c.id}`, () => post(`/creators/${c.id}/decide`, { approve, note }), approve ? 'Creator approved' : 'Application denied');
+    act(`dec${c.id}`, () => post(`/creators/${c.id}/decide`, { approve, note: note || (approve ? '' : 'Your application does not meet the program requirements right now.') }), approve ? 'Creator approved' : 'Application denied');
   };
+  const converse = (c: any) => act(`conv${c.id}`, async () => {
+    const r = await post(`/creators/${c.id}/conversation`, notes[c.id]?.trim() ? { message: notes[c.id].trim() } : {});
+    if (r?.ticketId) openTicket(r.ticketId);
+  }, c.ticket_id ? 'Message sent in the existing ticket' : 'Conversation started. The applicant can reply in their Tickets page.');
+
+  if (!data.creators?.length) return <div className={`${card} p-5 text-sm text-muted-foreground`}>No creator applications yet.</div>;
   return (
-    <Table empty="No creator applications yet." rows={data.creators} head={['Applicant', 'Posts on', 'Status', 'Sign-ups', 'Paying', 'Held', 'Owed', 'Paid', '']}
-      render={(c: any) => {
+    <div className="space-y-3">
+      <div className="inline-flex rounded-lg border border-border/60 p-0.5">
+        {(['all', 'pending', 'approved', 'denied'] as const).map(f => (
+          <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} className={`px-3 py-1 text-sm font-medium rounded-md capitalize transition-colors ${filter === f ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>{f}</button>
+        ))}
+      </div>
+      {rows.length === 0 && <div className={`${card} p-5 text-sm text-muted-foreground`}>No {filter} applications.</div>}
+      {rows.map((c: any) => {
         const st = c.creator_status && c.status === 'approved' ? c.creator_status : c.status;
-        return [
-          <span className="block max-w-[14rem]"><span className="block truncate">{c.name}</span><a href={c.content_link} target="_blank" rel="noreferrer" className="text-[11px] text-primary hover:underline truncate block">{c.email}</a></span>,
-          <span className="block max-w-[10rem] truncate" title={c.platforms}>{c.platforms}</span>,
-          <span className="capitalize text-xs font-medium">{st}</span>,
-          c.signups, c.paying, usd(c.held), <strong>{usd(c.owed)}</strong>, usd(c.paid),
-          <div className="flex flex-wrap gap-1.5">
-            {c.status === 'pending' && <>
-              <button className={btn} disabled={busy === `dec${c.id}`} onClick={() => decide(c, true)}><Check className="w-3.5 h-3.5" /> Approve</button>
-              <button className={btn} disabled={busy === `dec${c.id}`} onClick={() => decide(c, false)}><X className="w-3.5 h-3.5" /> Deny</button>
-            </>}
-            {c.status === 'approved' && <>
-              <button className={btn} disabled={busy === `mp${c.user_id}` || !(Number(c.owed) > 0)} onClick={async () => {
-                if (await confirmDialog({ title: `Mark ${usd(c.owed)} as paid?`, description: 'Only do this after the money has been sent.', confirmLabel: 'Mark as paid' })) act(`mp${c.user_id}`, () => post(`/creators/${c.user_id}/mark-paid`, {}), 'Marked as paid');
-              }}>Mark as paid</button>
-              {c.creator_status === 'approved'
-                ? <button className={btn} onClick={() => act(`cs${c.user_id}`, () => post(`/creators/${c.user_id}/status`, { status: 'paused' }), 'Creator paused')}><Pause className="w-3.5 h-3.5" /> Pause</button>
-                : <button className={btn} onClick={() => act(`cs${c.user_id}`, () => post(`/creators/${c.user_id}/status`, { status: 'approved' }), 'Creator resumed')}><Play className="w-3.5 h-3.5" /> Resume</button>}
-              {c.creator_status !== 'banned' && <button className={btn} onClick={async () => { if (await confirmDialog({ title: `Ban ${c.name}?`, description: 'Their code stops earning immediately.', confirmLabel: 'Ban' })) act(`cs${c.user_id}`, () => post(`/creators/${c.user_id}/status`, { status: 'banned' }), 'Creator banned'); }}><Ban className="w-3.5 h-3.5" /> Ban</button>}
-            </>}
-          </div>,
-        ];
-      }} />
+        const a = c.answers;
+        const followers = (a?.channels || []).reduce((s: number, ch: any) => s + (Number(ch.followers) || 0), 0);
+        const isOpen = open === c.id;
+        return (
+          <div key={c.id} className={card}>
+            <button type="button" onClick={() => setOpen(isOpen ? null : c.id)} aria-expanded={isOpen} className="w-full text-left p-4 flex flex-wrap items-center gap-x-4 gap-y-1">
+              <div className="flex-1 min-w-[12rem]">
+                <p className="text-sm font-semibold text-foreground truncate">{c.name} <span className="font-normal text-muted-foreground">{c.email}</span></p>
+                <p className="text-xs text-muted-foreground truncate">
+                  {a ? `${a.niche} · ${followers.toLocaleString()} followers · ${a.region}` : c.platforms} · applied {fmt(c.created_at)}{c.application_count > 1 ? ` · application #${c.application_count}` : ''}
+                </p>
+              </div>
+              <span className={`text-xs font-medium px-2 py-0.5 rounded-full capitalize ${st === 'pending' ? 'bg-primary/10 text-primary' : st === 'approved' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-muted text-muted-foreground'}`}>{st}</span>
+              {c.status === 'approved' && <span className="text-xs text-muted-foreground tabular-nums">{c.signups} sign-ups · {c.paying} paying · <strong className="text-foreground">{usd(c.owed)}</strong> owed</span>}
+              <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {isOpen && (
+              <div className="border-t border-border/60 p-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+                <div className="min-w-0">
+                  {a ? <CreatorAnswersSummary answers={a} /> : (
+                    <div className="text-sm space-y-1">
+                      <p><span className="text-muted-foreground">Posts on:</span> {c.platforms}</p>
+                      <p><span className="text-muted-foreground">Content:</span> <a href={c.content_link} target="_blank" rel="noreferrer" className="text-primary hover:underline break-all">{c.content_link}</a></p>
+                      <p className="text-xs text-muted-foreground">Sent with the old short form, so there are no detailed answers.</p>
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-4">
+                  <div className="rounded-lg border border-border/60 p-4 space-y-2">
+                    <p className="text-sm font-semibold">Conversation</p>
+                    <p className="text-xs text-muted-foreground">Opens a support ticket with the applicant so you can ask questions before deciding.</p>
+                    <textarea aria-label="Message or decision note" rows={3} value={notes[c.id] || ''} onChange={e => setNotes(n => ({ ...n, [c.id]: e.target.value }))} placeholder="Optional message (also used as the note if you deny)" className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm resize-y" />
+                    <div className="flex flex-wrap gap-1.5">
+                      <button className={btn} disabled={busy === `conv${c.id}`} onClick={() => converse(c)}>
+                        {busy === `conv${c.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare className="w-3.5 h-3.5" />} {c.ticket_id ? 'Send message' : 'Start conversation'}
+                      </button>
+                      {c.ticket_id && <button type="button" className={btn} onClick={() => openTicket(c.ticket_id)}><ExternalLink className="w-3.5 h-3.5" /> Open ticket #{c.ticket_id}</button>}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border/60 p-4 space-y-2">
+                    <p className="text-sm font-semibold">Decision</p>
+                    {c.status === 'pending' && (
+                      <div className="flex flex-wrap gap-1.5">
+                        <button className={btn} disabled={busy === `dec${c.id}`} onClick={() => decide(c, true)}><Check className="w-3.5 h-3.5" /> Approve</button>
+                        <button className={btn} disabled={busy === `dec${c.id}`} onClick={() => decide(c, false)}><X className="w-3.5 h-3.5" /> Deny</button>
+                      </div>
+                    )}
+                    {c.status === 'denied' && <p className="text-xs text-muted-foreground">Denied {fmt(c.decided_at)}{c.admin_note ? `: ${c.admin_note}` : ''}</p>}
+                    {c.status === 'approved' && (
+                      <>
+                        <p className="text-xs text-muted-foreground tabular-nums">Held {usd(c.held)} · owed {usd(c.owed)} · paid {usd(c.paid)}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button className={btn} disabled={busy === `mp${c.user_id}` || !(Number(c.owed) > 0)} onClick={async () => {
+                            if (await confirmDialog({ title: `Mark ${usd(c.owed)} as paid?`, description: 'Only do this after the money has been sent.', confirmLabel: 'Mark as paid' })) act(`mp${c.user_id}`, () => post(`/creators/${c.user_id}/mark-paid`, {}), 'Marked as paid');
+                          }}><Wallet className="w-3.5 h-3.5" /> Mark as paid</button>
+                          {c.creator_status === 'approved'
+                            ? <button className={btn} onClick={() => act(`cs${c.user_id}`, () => post(`/creators/${c.user_id}/status`, { status: 'paused' }), 'Creator paused')}><Pause className="w-3.5 h-3.5" /> Pause</button>
+                            : <button className={btn} onClick={() => act(`cs${c.user_id}`, () => post(`/creators/${c.user_id}/status`, { status: 'approved' }), 'Creator resumed')}><Play className="w-3.5 h-3.5" /> Resume</button>}
+                          {c.creator_status !== 'banned' && <button className={btn} onClick={async () => { if (await confirmDialog({ title: `Ban ${c.name}?`, description: 'Their code stops earning immediately.', confirmLabel: 'Ban' })) act(`cs${c.user_id}`, () => post(`/creators/${c.user_id}/status`, { status: 'banned' }), 'Creator banned'); }}><Ban className="w-3.5 h-3.5" /> Ban</button>}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -206,6 +321,20 @@ function RewardsTab({ data, act, post, busy }: TabProps) {
             <button className={btn} onClick={() => setDraft({ id: r.id, name: r.name, tier: r.tier, days: r.days, cost: r.cost, active: r.active, sortOrder: r.sort_order })}>Edit</button>
             <button className={btn} onClick={async () => { if (await confirmDialog({ title: `Delete ${r.name}?`, confirmLabel: 'Delete' })) act(`rwd${r.id}`, () => post(`/rewards/${r.id}`, {}, 'DELETE'), 'Reward deleted'); }}><Trash2 className="w-3.5 h-3.5" /></button>
           </div>]} />
+      <div className={`${card} p-5`}>
+        <p className="text-base font-semibold">Milestone ladder</p>
+        <p className="text-sm text-muted-foreground mt-0.5 mb-3">Granted automatically by the server when a user's paid friends reach each step. Plan time stacks like a redeemed reward.</p>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {(data.milestoneLadder || []).map((m: any) => (
+            <div key={m.threshold} className="rounded-lg border border-border/60 px-3 py-2 text-sm">
+              <span className="font-medium">{m.threshold} paid · {m.name}</span>
+              <span className="block text-xs text-muted-foreground">{m.description}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <Table empty="No milestones granted yet." rows={data.milestones || []} head={['When', 'User', 'Milestone', 'Credits', 'Plan time']}
+        render={(m: any) => [fmt(m.created_at), m.email || '-', `${m.threshold} paid · ${m.name}`, m.credits || '-', m.days ? `${m.days} days ${m.tier === 'pro' ? 'Pro' : 'Premium'}` : '-']} />
     </div>
   );
 }

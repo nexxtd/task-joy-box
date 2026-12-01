@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import AppSidebar from './AppSidebar';
 import MobileNav from './MobileNav';
@@ -77,7 +77,11 @@ const AppLayout: React.FC = () => {
       <MobileNav />
       <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden pb-[64px] md:pb-0">
         <SplitView>
-          <Outlet />
+          {/* Persistent boundary: with router transitions the previous page stays
+              visible until the next page is ready, so there is no loading flash. */}
+          <Suspense fallback={null}>
+            <Outlet />
+          </Suspense>
         </SplitView>
       </main>
       <GlobalSearchModal />

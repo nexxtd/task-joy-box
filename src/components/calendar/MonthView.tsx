@@ -46,10 +46,10 @@ const MonthView: React.FC<MonthViewProps> = ({ selectedDate, slots, onDateChange
 
   return (
     <div className="flex flex-col h-full min-h-0 min-w-0 max-w-full overflow-auto overscroll-contain rounded-xl border border-border/60 bg-card/50 shadow-sm">
-      <div className="grid grid-cols-7 shrink-0 border-b border-border/60 bg-gradient-to-r from-muted/30 via-muted/10 to-muted/30 min-w-[560px]">
+      <div className="grid grid-cols-7 shrink-0 border-b border-border/60 bg-muted/30 min-w-[560px]">
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => (
           <div key={d} className={cn(
-            "p-2 sm:p-3 text-center text-[10px] font-bold uppercase tracking-[0.15em]",
+            "p-2 sm:p-3 text-center text-xs font-medium",
             i >= 5 ? "text-muted-foreground/50" : "text-muted-foreground/70"
           )}>
             <span className="sm:hidden">{d.charAt(0)}</span><span className="hidden sm:inline">{d}</span>
@@ -78,7 +78,7 @@ const MonthView: React.FC<MonthViewProps> = ({ selectedDate, slots, onDateChange
             >
               {/* Top gradient for today */}
               {today && (
-                <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-primary/60 via-primary to-primary/60" />
+                <div className="absolute top-0 left-0 right-0 h-0.5 bg-primary" />
               )}
 
               <div className={cn(

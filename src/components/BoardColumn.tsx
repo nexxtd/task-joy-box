@@ -383,7 +383,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
         onClick={() => onTaskClick(task)}
         className={`group border rounded-xl bg-card transition-[opacity,box-shadow,border-color] duration-200 cursor-pointer max-w-full ${
           isDraggingRow
-            ? 'border-primary/40 shadow-lg rotate-[2deg]'
+            ? 'border-primary/40 shadow-lg ring-1 ring-primary/20'
             : 'border-border hover:border-border/80 hover:shadow-sm'
         }`}
       >
@@ -615,7 +615,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
         onClick={() => { if (onNoteClick) onNoteClick(note); else onTaskClick(note); }}
         className={`group border rounded-xl bg-card transition-[opacity,box-shadow,border-color] duration-200 cursor-pointer max-w-full ${
           isDraggingRow
-            ? 'border-primary/40 shadow-lg rotate-[2deg]'
+            ? 'border-primary/40 shadow-lg ring-1 ring-primary/20'
             : 'border-border hover:border-border/80 hover:shadow-sm'
         }`}
       >

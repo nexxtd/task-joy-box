@@ -24,17 +24,11 @@
 .si-text { fill: hsl(var(--foreground) / 0.85); font-family: inherit; font-weight: 700; }
 .si-text-muted { fill: hsl(var(--muted-foreground)); font-family: inherit; font-weight: 600; }
 .si-text-white { fill: #fff; font-family: inherit; font-weight: 700; }
-.si-shadow { filter: drop-shadow(0 4px 10px hsl(var(--foreground) / 0.08)); }
+/* No SVG filters: drop-shadow on many SVG groups forced a full repaint on every scroll frame. */
+.si-shadow { }
 
-@media (prefers-reduced-motion: no-preference) {
-  .si-float { animation: si-float 5s ease-in-out infinite; transform-box: fill-box; }
-  .si-spin { animation: si-spin 14s linear infinite; transform-box: fill-box; transform-origin: center; }
-  .si-pulse { animation: si-pulse 2.6s ease-in-out infinite; }
-}
-@keyframes si-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-@keyframes si-spin { to { transform: rotate(360deg); } }
-@keyframes si-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+/* Decorative loops (float/spin/pulse) were removed: dozens of them kept the page compositing every frame. */
+.si-float, .si-spin, .si-pulse { animation: none; }
 
-/* Narrow page panes (split view): drop decorative art before text gets squeezed. */
-@container app-page (max-width: 900px) { .support-hero-art { display: none !important; } }
-@container app-page (max-width: 380px) { .support-topic-art { display: none; } }
+/* Each drawing is isolated so repainting one never forces layout/paint of the rest of the page. */
+.support-illustration { contain: content; }

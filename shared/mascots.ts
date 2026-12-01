@@ -12,7 +12,7 @@ export type MascotTier = 'free' | 'premium' | 'pro';
 export type MascotSpecies =
   | 'red-panda'
   | 'otter' | 'owl' | 'axolotl' | 'corgi' | 'cat'
-  | 'capybara' | 'octopus' | 'beaver' | 'fox';
+  | 'capybara' | 'octopus' | 'beaver' | 'fox' | 'dragon';
 export type MascotMood = 'happy' | 'calm' | 'cheer' | 'sleepy' | 'focus';
 export type WearableSlot = 'hat' | 'top' | 'bottom' | 'feet' | 'accessory';
 
@@ -58,6 +58,7 @@ export const MASCOT_SPECIES: MascotSpeciesItem[] = [
   { id: 'octopus', name: 'Inky', animal: 'Octopus', label: 'Inky the Octopus', blurb: 'Eight arms, zero dropped tasks.', level: 1, tier: 'pro', color: '#9b6cf0', accent: '#c9b2ff' },
   { id: 'beaver', name: 'Timber', animal: 'Beaver', label: 'Timber the Beaver', blurb: 'Builds big things one log at a time.', level: 1, tier: 'pro', color: '#7d4f2e', accent: '#d9b48a' },
   { id: 'fox', name: 'Ember', animal: 'Fox', label: 'Ember the Fox', blurb: 'Quick, clever and always on time.', level: 1, tier: 'pro', color: '#ec7a2e', accent: '#fffaf2' },
+  { id: 'dragon', name: 'Ziggy', animal: 'Dragon', label: 'Ziggy the Dragon', blurb: 'Guards your goals and breathes fire at deadlines.', level: 1, tier: 'pro', color: '#3fae6a', accent: '#f5d77a' },
 ];
 
 export const MASCOT_SPECIES_IDS: MascotSpecies[] = MASCOT_SPECIES.map(s => s.id);

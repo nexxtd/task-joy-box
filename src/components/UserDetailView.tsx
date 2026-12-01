@@ -459,7 +459,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({ details, onBack,
         <div className="mx-2 h-px bg-border" />
 
         <div className="p-2 space-y-1 flex-1 overflow-y-auto">
-          <p className="px-2 pt-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Pages</p>
+          <p className="px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">Pages</p>
           {PAGES.map(p => {
             const isActive = page === p.id;
             return (
@@ -519,7 +519,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({ details, onBack,
                 <p className="text-sm font-bold text-foreground truncate">{user.name}</p>
                 <p className="text-xs text-muted-foreground truncate">{user.email}</p>
               </div>
-              <span className={`ml-auto px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide ${user.tier === 'premium' ? 'bg-amber-500/10 text-amber-600' : user.tier === 'pro' ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'}`}>
+              <span className={`ml-auto px-2.5 py-1 rounded-md text-xs font-medium ${user.tier === 'premium' ? 'bg-amber-500/10 text-amber-600' : user.tier === 'pro' ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'}`}>
                 {user.tier || 'free'}
               </span>
             </div>
@@ -580,16 +580,16 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({ details, onBack,
                     <p className="text-[11px] font-semibold text-foreground">Plan</p>
                     <p className="text-xs text-muted-foreground capitalize">{user.tier || 'free'} <span className="text-[11px]">— {user.status || 'inactive'}</span></p>
                   </div>
-                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${user.tier === 'free' ? 'bg-muted text-muted-foreground' : 'bg-primary/10 text-primary'}`}>{user.tier || 'free'}</span>
+                  <span className={`px-2.5 py-1 rounded-md text-xs font-medium capitalize ${user.tier === 'free' ? 'bg-muted text-muted-foreground' : 'bg-primary/10 text-primary'}`}>{user.tier || 'free'}</span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-0 divide-x divide-border/50">
                   <div className="px-3.5 py-2.5">
-                    <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Joined</p>
+                    <p className="text-xs text-muted-foreground">Joined</p>
                     <p className="text-xs font-semibold text-foreground mt-0.5">{user.createdAt ? format(new Date(user.createdAt), 'MMM dd, yyyy') : '—'}</p>
                   </div>
                   <div className="px-3.5 py-2.5">
-                    <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Last active</p>
+                    <p className="text-xs text-muted-foreground">Last active</p>
                     <p className="text-xs font-semibold text-foreground mt-0.5">{user.lastActiveAt ? format(new Date(user.lastActiveAt), 'MMM dd, yyyy') : '—'}</p>
                   </div>
                 </div>
@@ -622,15 +622,15 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({ details, onBack,
                 <div className="p-3.5 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">Name</label>
+                      <label className="text-xs font-medium text-muted-foreground block mb-1">Name</label>
                       <input className="w-full bg-background border border-border rounded-lg px-3 py-2 text-xs focus:border-primary outline-none" value={form.name || ''} onChange={e => setForm({ ...form, name: e.target.value })} />
                     </div>
                     <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">Location</label>
+                      <label className="text-xs font-medium text-muted-foreground block mb-1">Location</label>
                       <input className="w-full bg-background border border-border rounded-lg px-3 py-2 text-xs focus:border-primary outline-none" placeholder="e.g. Paris, France" value={form.location || ''} onChange={e => setForm({ ...form, location: e.target.value })} />
                     </div>
                     <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">Tier</label>
+                      <label className="text-xs font-medium text-muted-foreground block mb-1">Tier</label>
                       <Select value={form.tier} onValueChange={v => setForm({ ...form, tier: v })}>
                         <SelectTrigger className="w-full bg-background border border-border rounded-lg px-3 py-2 text-xs h-8">
                           <SelectValue />
@@ -643,7 +643,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({ details, onBack,
                       </Select>
                     </div>
                     <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">Status</label>
+                      <label className="text-xs font-medium text-muted-foreground block mb-1">Status</label>
                       <Select value={form.status} onValueChange={v => setForm({ ...form, status: v })}>
                         <SelectTrigger className="w-full bg-background border border-border rounded-lg px-3 py-2 text-xs h-8">
                           <SelectValue />
@@ -656,7 +656,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({ details, onBack,
                       </Select>
                     </div>
                     <div className="col-span-2">
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">Language</label>
+                      <label className="text-xs font-medium text-muted-foreground block mb-1">Language</label>
                       <Select value={form.language} onValueChange={v => setForm({ ...form, language: v })}>
                         <SelectTrigger className="w-full bg-background border border-border rounded-lg px-3 py-2 text-xs h-8">
                           <SelectValue />

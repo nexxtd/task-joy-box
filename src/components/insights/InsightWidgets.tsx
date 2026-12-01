@@ -171,15 +171,15 @@ function CompletionOverviewBody({ widget, tasks, ctx, onUpdate }: {
 
       <div className="grid grid-cols-3 gap-2">
         <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
-          <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{t('Total')}</p>
+          <p className="text-[11px] font-medium text-muted-foreground">{t('Total')}</p>
           <p className="text-lg font-black text-foreground mt-0.5">{data.total}</p>
         </div>
         <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
-          <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{t('Completed')}</p>
+          <p className="text-[11px] font-medium text-muted-foreground">{t('Completed')}</p>
           <p className="text-lg font-black text-emerald-600 mt-0.5">{data.completed}</p>
         </div>
         <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
-          <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{t('Active')}</p>
+          <p className="text-[11px] font-medium text-muted-foreground">{t('Active')}</p>
           <p className="text-lg font-black text-orange-500 mt-0.5">{data.active}</p>
         </div>
       </div>

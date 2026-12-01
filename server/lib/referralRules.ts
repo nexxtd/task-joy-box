@@ -219,3 +219,129 @@ export function rankLeaderboard(rows: LeaderRow[], viewerId: number | null): Arr
     return { rank, userId: r.userId, displayName: r.showName || isYou ? (r.name || 'User') : 'Hidden user', paidFriends: r.paidFriends, isYou };
   });
 }
+
+
+// ---------------------------------------------------------------- milestones
+
+/**
+ * Automatic rewards for reaching a number of PAID friends. Granted once per
+ * user per threshold by the server (see grantReferralMilestones), on top of
+ * the per-friend credits. Plan time stacks like a redeemed reward.
+ */
+export type ReferralMilestone = {
+  threshold: number;
+  name: string;
+  description: string;
+  credits: number;
+  tier: 'premium' | 'pro' | null;
+  days: number;
+};
+
+export const REFERRAL_MILESTONES: readonly ReferralMilestone[] = [
+  { threshold: 1, name: 'First friend', description: '5 bonus credits', credits: 5, tier: null, days: 0 },
+  { threshold: 3, name: 'Getting started', description: '7 days of Premium', credits: 0, tier: 'premium', days: 7 },
+  { threshold: 5, name: 'Connector', description: '25 bonus credits', credits: 25, tier: null, days: 0 },
+  { threshold: 10, name: 'Ambassador', description: '1 month of Pro', credits: 0, tier: 'pro', days: 30 },
+  { threshold: 25, name: 'Champion', description: '3 months of Pro and 50 bonus credits', credits: 50, tier: 'pro', days: 90 },
+  { threshold: 50, name: 'Legend', description: '6 months of Pro and 100 bonus credits', credits: 100, tier: 'pro', days: 180 },
+  { threshold: 100, name: 'Hall of fame', description: '1 year of Pro and 250 bonus credits', credits: 250, tier: 'pro', days: 365 },
+] as const;
+
+/** Milestones the user has reached but not been given yet, lowest first. */
+export function milestonesDue(paidFriends: number, granted: number[], ladder: readonly ReferralMilestone[] = REFERRAL_MILESTONES): ReferralMilestone[] {
+  const have = new Set(granted.map(Number));
+  return ladder.filter(m => paidFriends >= m.threshold && !have.has(m.threshold)).sort((a, b) => a.threshold - b.threshold);
+}
+
+/** The next milestone still ahead of the user, or null when all are reached. */
+export function nextMilestone(paidFriends: number, ladder: readonly ReferralMilestone[] = REFERRAL_MILESTONES): ReferralMilestone | null {
+  return [...ladder].sort((a, b) => a.threshold - b.threshold).find(m => m.threshold > paidFriends) ?? null;
+}
+
+// ---------------------------------------------------------------- creator application
+
+export const CREATOR_PLATFORMS = ['YouTube', 'TikTok', 'Instagram', 'X / Twitter', 'LinkedIn', 'Twitch', 'Blog / website', 'Newsletter', 'Podcast', 'Other'] as const;
+export const CREATOR_FREQUENCIES = ['Daily', 'A few times a week', 'Weekly', 'A few times a month', 'Monthly or less'] as const;
+export const CREATOR_AUDIENCE_AGES = ['Under 18', '18-24', '25-34', '35-44', '45+', 'Mixed'] as const;
+export const CREATOR_EXPECTED_REFERRALS = ['1-5 a month', '5-20 a month', '20-50 a month', '50+ a month', 'Not sure yet'] as const;
+
+export type CreatorChannel = { platform: string; url: string; followers: number };
+export type CreatorAnswers = {
+  region: string;
+  languages: string;
+  /** Main age group of the audience (optional on older applications). */
+  audienceAge?: string;
+  channels: CreatorChannel[];
+  niche: string;
+  contentFormats: string;
+  postingFrequency: string;
+  avgViews: number;
+  examples: string[];
+  planoraUsage: string;
+  contentPlan: string;
+  whyPlanora: string;
+  partnerships: string;
+  /** How many sign-ups a month the creator expects to drive (optional on older applications). */
+  expectedReferrals?: string;
+  extra: string;
+  agreedDisclosure: boolean;
+};
+
+const isUrl = (s: string) => /^https?:\/\/\S+\.\S+/i.test(s);
+const clip = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+const count = (v: unknown) => {
+  const n = Math.floor(Number(String(v ?? '').replace(/[^0-9.]/g, '')));
+  return Number.isFinite(n) && n >= 0 ? Math.min(n, 2_000_000_000) : 0;
+};
+
+/**
+ * Cleans and validates the in-depth creator application. Returns the cleaned
+ * answers or an error message for the first problem found.
+ */
+export function parseCreatorAnswers(body: Record<string, unknown>): { answers: CreatorAnswers } | { error: string } {
+  const rawChannels = Array.isArray(body.channels) ? body.channels.slice(0, 8) : [];
+  const channels: CreatorChannel[] = rawChannels
+    .map((c: any) => ({ platform: clip(c?.platform, 40), url: clip(c?.url, 300), followers: count(c?.followers) }))
+    .filter(c => c.platform || c.url);
+  const examples = (Array.isArray(body.examples) ? body.examples : []).map(e => clip(e, 300)).filter(Boolean).slice(0, 5);
+  const a: CreatorAnswers = {
+    region: clip(body.region, 80),
+    languages: clip(body.languages, 120),
+    audienceAge: clip(body.audienceAge, 40),
+    channels,
+    niche: clip(body.niche, 120),
+    contentFormats: clip(body.contentFormats, 200),
+    postingFrequency: clip(body.postingFrequency, 40),
+    avgViews: count(body.avgViews),
+    examples,
+    planoraUsage: clip(body.planoraUsage, 60),
+    contentPlan: clip(body.contentPlan, 2000),
+    whyPlanora: clip(body.whyPlanora, 1500),
+    partnerships: clip(body.partnerships, 1000),
+    expectedReferrals: clip(body.expectedReferrals, 40),
+    extra: clip(body.extra, 1000),
+    agreedDisclosure: body.agreedDisclosure === true,
+  };
+  if (!a.region) return { error: 'Tell us which country or region your audience is mostly in.' };
+  if (!a.languages) return { error: 'Tell us which languages you create in.' };
+  if (!channels.length) return { error: 'Add at least one channel you post on.' };
+  for (const c of channels) {
+    if (!c.platform) return { error: 'Pick a platform for each channel.' };
+    if (!isUrl(c.url)) return { error: `Enter a full link starting with https:// for your ${c.platform} channel.` };
+  }
+  if (!a.niche) return { error: 'Describe your niche or main topic.' };
+  if (!a.postingFrequency) return { error: 'Tell us how often you post.' };
+  if (!examples.length) return { error: 'Share at least one link to a past post or video.' };
+  const badExample = examples.find(e => !isUrl(e));
+  if (badExample) return { error: 'Example links must start with https://' };
+  if (!a.planoraUsage) return { error: 'Tell us how long you have used Planora.' };
+  if (a.contentPlan.length < 80) return { error: 'Describe your content plan for Planora in a bit more detail (at least 80 characters).' };
+  if (a.whyPlanora.length < 40) return { error: 'Tell us a bit more about why you want to promote Planora (at least 40 characters).' };
+  if (!a.agreedDisclosure) return { error: 'You must agree to clearly disclose that you earn from your link.' };
+  return { answers: a };
+}
+
+/** Total followers across all channels (for admin sorting and the summary). */
+export function totalFollowers(channels: CreatorChannel[] | null | undefined): number {
+  return (channels || []).reduce((s, c) => s + (Number(c.followers) || 0), 0);
+}

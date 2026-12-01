@@ -8,7 +8,8 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
 import { requireAdmin } from '../middleware/admin.js';
 import { getSetting, getSettingBoolean, getSettingNumber, invalidateSettingCache } from '../lib/settings.js';
-import { reconcileUserOrgState } from '../lib/orgLifecycle.js';
+import { reconcileUserOrgState, resolveEffectiveUserPlan } from '../lib/orgLifecycle.js';
+import { tierRank } from '../lib/tier.js';
 import { capturePayPalOrder, createPayPalOrder, isPayPalConfigured } from '../lib/paypal.js';
 import { ensureBillingSchema, ensureReferralSchema, requireSchema } from '../lib/schemaGuards.js';
 import {
@@ -1006,10 +1007,26 @@ billingRouter.get('/summary', async (req: AuthRequest, res: Response) => {
     const renewBase = renewTier === 'free' ? 0 : prices[renewTier][renewPeriod];
     const renewalPrice = roundMoney(renewBase - (carried ? discountAmount(renewBase, carried, { currency: cur.code, rate: cur.rate, period: renewPeriod }) : 0), cur.code);
     const receipts = await db.select().from(billingReceipts).where(eq(billingReceipts.userId, userId)).orderBy(desc(billingReceipts.createdAt)).limit(50);
+    // Billing used to look only at the personal paid subscription, so a plan
+    // that comes from an organization, a trial, or a personal plan paused
+    // behind an org plan showed "Free" while /api/auth/me (and every limit)
+    // said Pro. Use the same effective-plan resolver as the rest of the app
+    // and tell the client where the plan comes from.
+    let managed: { source: string; tier: PersonalTier; orgName: string | null } | null = null;
+    try {
+      const eff = await resolveEffectiveUserPlan(userId);
+      const effTier = normalizePersonalTier(eff.tier);
+      if (tierRank(effTier) > tierRank(state.tier)) {
+        const source = eff.source === 'organization' ? 'organization' : eff.status === 'trialing' ? 'trial' : 'granted';
+        managed = { source, tier: effTier, orgName: eff.bestOrgName ?? null };
+      }
+    } catch { /* fall back to the personal plan */ }
     res.json({
       email: state.user?.email || '',
-      tier: state.tier,
-      planName: content.plans[state.tier].name,
+      tier: managed ? managed.tier : state.tier,
+      planName: content.plans[managed ? managed.tier : state.tier].name,
+      managed,
+      personalTier: state.tier,
       period: state.period,
       price, priceCurrency,
       currency: cur.code,

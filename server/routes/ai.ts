@@ -1065,7 +1065,10 @@ function cleanReplyText(text: string): string {
     .replace(/```/g, '')
     .replace(/\*\*|__/g, '')
     .replace(/\*|_/g, '')
-    .replace(/\s+/g, ' ')
+    // Keep the model's line breaks (short lists read better), collapse the rest.
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
@@ -1076,6 +1079,11 @@ function defaultReplyFor(action: string): string {
     case 'move': return 'Okay — moving that task now.';
     case 'update': return 'Okay — updating that task now.';
     case 'update_note': return 'Okay — updating that note now.';
+    case 'create_note': return 'Done — creating that note now.';
+    case 'delete_note': return 'Okay — looking for that note to remove.';
+    case 'complete': return 'Okay — updating that task now.';
+    case 'open_page': return 'Opening that page.';
+    case 'batch': return 'Done — applying those changes.';
     case 'show_overdue': return 'Here are your overdue tasks.';
     case 'clear_completed': return 'Here are the completed tasks I can clear.';
     case 'find_duplicates': return 'Here are the duplicate tasks I found.';
@@ -1235,7 +1243,7 @@ function localChatFallback(
 }
 
 router.post('/chat', requireAuth, async (req: AuthRequest, res: Response) => {
-  const { message, context } = req.body;
+  const { message, context, history } = req.body;
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ error: 'Message is required' });
   }
@@ -1395,36 +1403,83 @@ router.post('/chat', requireAuth, async (req: AuthRequest, res: Response) => {
 
   const safeMessage = sanitize(message);
 
-  const systemPrompt = `You are Planora, a helpful task-management assistant.
-The user's message may ask you to CREATE, DELETE, MOVE, UPDATE a task or note, or answer a question.
-If the user asks for a board action, you MUST reply with ONLY a JSON object like:
-{"action": "create", "title": "Task Title", "description": "", "priority": "medium", "columnName": "To Do", "message": "Short friendly confirmation"}
-{"action": "delete", "taskTitle": "Task Title", "message": "..."}
-{"action": "move", "taskTitle": "Task Title", "targetColumnName": "Done", "message": "..."}
-{"action": "update", "taskId": "Optional ID", "taskTitle": "Existing Task Title", "newTitle": "Optional New Title", "description": "Updated description", "priority": "high", "dueDate": "YYYY-MM-DD", "subtasks": [{"id": "1", "title": "Step", "completed": false}], "checklists": [{"id": "1", "title": "Checklist", "items": [{"id": "1", "text": "Item", "completed": false}]}], "message": "Updated task details"}
-{"action": "update_note", "noteId": "Optional ID", "noteTitle": "Existing Note Title", "newTitle": "Optional New Title", "content": "Updated content", "color": "#hex", "subtasks": [{"id": "1", "title": "Step", "completed": false}], "checklists": [{"id": "1", "title": "Checklist", "items": [{"id": "1", "text": "Item", "completed": false}]}], "message": "Updated note details"}
-{"action": "show_overdue", "message": "..."}
-{"action": "clear_completed", "message": "..."}
-{"action": "find_duplicates", "message": "..."}
-{"action": "summarize", "message": "..."}
-{"action": "chat", "message": "your helpful reply"}
-Available columns: ${(context?.columns || []).map((c: any) => c.title).join(', ') || 'none'}
-Current tasks: ${JSON.stringify(mergedTasks.slice(0, 25))}
-Current notes: ${JSON.stringify(promptNotes)}
-User data snapshot (goals, habits, notes, projects, insights):
+  // Prompt task list: prefer the client's tasks (their ids are the ones the app
+  // deep-links with), compacted so more of the board fits in the context.
+  const contextColumns: Array<{ id: string; title: string }> = Array.isArray(context?.columns) ? context.columns : [];
+  const columnTitleById = new Map(contextColumns.map((c: any) => [String(c.id), String(c.title)]));
+  const promptTasks = (contextTasks.length > 0 ? contextTasks : mergedTasks).slice(0, 80).map((t: any) => ({
+    id: t.id,
+    title: t.title,
+    column: columnTitleById.get(String(t.columnId)) || t.columnName || undefined,
+    priority: t.priority && t.priority !== 'none' ? t.priority : undefined,
+    dueDate: t.dueDate || undefined,
+    dueTime: t.dueTime || undefined,
+    completed: t.completed ? true : undefined,
+    description: t.description ? String(t.description).slice(0, 300) : undefined,
+    subtasks: Array.isArray(t.subtasks) && t.subtasks.length ? t.subtasks.slice(0, 10) : undefined,
+    checklists: Array.isArray(t.checklists) && t.checklists.length ? t.checklists.slice(0, 5) : undefined,
+  }));
+  const promptProjects = extraData.projects
+    .filter((p: any) => !p.archived)
+    .slice(0, 40)
+    .map((p: any) => ({ id: p.id, name: p.name }));
+
+  const systemPrompt = `You are Planora, the built-in assistant of the Planora planner app. You help the user plan, organise and act on their tasks, notes, projects, goals, habits and calendar.
+
+HOW TO REPLY
+Reply with ONE JSON object and nothing else (no code fences, no prose outside it). Every object has a "message": a short, friendly, plain-text answer (no markdown; use plain line breaks for short lists) telling the user what you did or answering them. Every object may also have "suggestions": up to 3 short follow-up requests (max 60 characters each, written as the user would type them) that make sense as the next step.
+
+THE APP (so you can point the user to the right place)
+Dashboard (overview and widgets), Tasks (kanban board of tasks with columns, subtasks, checklists, due dates), Notes (note board), Projects (groups of tasks/notes with a conversation), Calendar (due dates and Google Calendar events), Insights (productivity stats), Templates, Documents, Collaboration, Organizations, Mascot (companion character), Support, Pricing (plans) and Settings.
+
+ACTIONS (use the ids from the data below whenever the item exists)
+{"action":"create","title":"...","description":"","priority":"none|low|medium|high|urgent","dueDate":"YYYY-MM-DD","dueTime":"HH:MM","columnName":"To Do","message":"..."}
+{"action":"update","taskId":"id","taskTitle":"current title","newTitle":"optional","description":"optional","priority":"optional","dueDate":"optional","dueTime":"optional","subtasks":[{"title":"Step","completed":false}],"checklists":[{"title":"Checklist","items":[{"text":"Item","completed":false}]}],"message":"..."}
+{"action":"complete","taskId":"id","taskTitle":"title","completed":true,"message":"..."}
+{"action":"move","taskId":"id","taskTitle":"title","targetColumnName":"Done","message":"..."}
+{"action":"delete","taskId":"id","taskTitle":"title","message":"..."}
+{"action":"create_note","title":"...","content":"...","message":"..."}
+{"action":"update_note","noteId":"id","noteTitle":"current title","newTitle":"optional","content":"optional full new content","color":"#hex","subtasks":[...],"checklists":[...],"message":"..."}
+{"action":"delete_note","noteId":"id","noteTitle":"title","message":"..."}
+{"action":"open_page","page":"dashboard|tasks|notes|projects|calendar|insights|templates|documents|collaboration|organizations|support|pricing|mascot|settings","message":"..."}
+{"action":"batch","actions":[ ...two to ten of the action objects above... ],"message":"..."}
+{"action":"show_overdue","message":"..."}
+{"action":"clear_completed","message":"..."}
+{"action":"find_duplicates","message":"..."}
+{"action":"summarize","message":"..."}
+{"action":"chat","message":"your answer","refs":[{"type":"task|note|project","id":"id"}]}
+
+RULES
+- Questions and conversation use "chat". When your answer talks about specific tasks, notes or projects, list them in "refs" (max 8) with their ids so the user can open them.
+- Use "batch" when the user asks for several changes at once (e.g. "break this into 3 tasks", "mark all of these done").
+- To edit a task or note, start from its current content below, apply only what was asked and keep everything else. Only include fields that change.
+- If the message contains [Referenced task: "..." (id: X)] or [Referenced note: ...], that item is the target.
+- Never invent items. If the target is ambiguous or missing, use "chat", say what you found and ask which one.
+- Resolve relative dates ("tomorrow", "next friday") against today's date below and always output YYYY-MM-DD.
+- Pick columnName from the available columns; default to the first one.
+- You already have the user's data below. Never say you cannot see it.
+- Be concise, specific and encouraging. Prefer concrete next steps over generic advice. Act instead of describing how the user could do it themselves.
+- Deleting is always confirmed by the user in the app, so use the delete actions directly when asked; never delete something the user did not ask to delete.
+- When the user asks where something is or how to do something in the app, answer briefly and add an "open_page" action (or a batch containing it) for the page that does it.
+
+DATA
+Available columns: ${contextColumns.map((c: any) => c.title).join(', ') || 'none'}
+Tasks (${promptTasks.length}): ${JSON.stringify(promptTasks)}
+Notes: ${JSON.stringify(promptNotes)}
+Projects: ${JSON.stringify(promptProjects)}
+Snapshot:
 ${userDataLines.join('\n')}
-Calendar context:
-${calendarLines.join('\n')}
-Rules:
-- For ordinary questions or conversation, respond with {"action": "chat", "message": "your answer"}.
-- When asked to fix or update a task (e.g. "can you fix this in task X", "update task X description to ..."): inspect the current task in Current tasks, apply the requested fix while keeping unrelated content intact, only include changed fields in the JSON, and return {"action": "update", ...}.
-- When asked to fix or update a note (e.g. "can you fix this in note Y", "update note Y content to ..."): inspect the current note in Current notes, apply the requested fix while keeping unrelated content intact, only include changed fields in the JSON, and return {"action": "update_note", ...}.
-- If the message includes [Referenced task: "..."] or [Referenced note: "..."], target that referenced item first.
-- Only use an action key when you actually must perform that board action based on the user's request.
-- Never invent tasks that don't exist. If a task or note name is unclear, use action "chat" and ask the user to confirm.
-- You HAVE full access to ALL the user's data: tasks, columns, goals, habits, notes, projects, insights, and their calendar (tasks with due dates plus connected Google Calendar events). When asked about any of these — the calendar, today's schedule, goal progress, habit streaks, notes, productivity insights — answer directly from the data above. Never claim you lack access to the user's data or that they must show it to you; it is already provided.
-- Keep messages concise, friendly, without markdown bold/italics.
-- Reply with ONLY the JSON object, no code fences, no extra text.`.trim();
+Calendar:
+${calendarLines.join('\n')}`.trim();
+
+  // Recent turns of this conversation so follow-ups ("make it high priority",
+  // "and the other one?") resolve correctly.
+  const historyMessages: Array<{ role: 'user' | 'assistant'; content: string }> = Array.isArray(history)
+    ? history
+        .filter((h: any) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.text === 'string' && h.text.trim())
+        .slice(-8)
+        .map((h: any) => ({ role: h.role, content: sanitize(String(h.text)).slice(0, 1500) }))
+    : [];
 
   let responseText = '';
   let aiOk = false;
@@ -1440,10 +1495,11 @@ Rules:
           try {
             const completion = await client.chat.completions.create({
               model,
-              temperature: 0.6,
-              max_tokens: 1600,
+              temperature: 0.3,
+              max_tokens: 2000,
               messages: [
                 { role: 'system', content: systemPrompt },
+                ...historyMessages,
                 { role: 'user', content: safeMessage }
               ],
             });
@@ -1488,12 +1544,16 @@ Rules:
       parsed = null;
     }
     if (parsed && typeof parsed === 'object') {
-      const knownActions = ['create', 'delete', 'move', 'update', 'update_note', 'show_overdue', 'clear_completed', 'find_duplicates', 'summarize'];
+      const knownActions = ['create', 'delete', 'move', 'update', 'complete', 'update_note', 'create_note', 'delete_note', 'open_page', 'batch', 'show_overdue', 'clear_completed', 'find_duplicates', 'summarize'];
       if (typeof parsed.action === 'string' && knownActions.includes(parsed.action)) {
         action = parsed.action;
         actionData = parsed;
       } else {
         action = 'chat';
+        // Keep the item references a chat answer cites so the client can link them.
+        if (Array.isArray(parsed.refs) && parsed.refs.length > 0) {
+          actionData = { refs: parsed.refs.slice(0, 8) };
+        }
       }
       reply = cleanReplyText(String(parsed.message ?? parsed.reply ?? parsed.answer ?? parsed.text ?? ''));
     }
@@ -1526,10 +1586,28 @@ Rules:
 
   const automated = !aiOk;
 
+  // Short follow-up prompts the client shows as one-click chips under the reply.
+  const suggestions: string[] = aiOk && parsed && Array.isArray(parsed.suggestions)
+    ? parsed.suggestions
+        .filter((s: unknown): s is string => typeof s === 'string' && s.trim().length > 0)
+        .map((s: string) => cleanReplyText(s).slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 3)
+    : [];
+
+  // Give cited projects their real name so the client can label the link.
+  if (actionData?.refs && Array.isArray(actionData.refs)) {
+    const projectNameById = new Map(extraData.projects.map((p: any) => [String(p.id), String(p.name || 'Project')]));
+    actionData.refs = actionData.refs
+      .filter((r: any) => r && typeof r === 'object' && (r.type === 'task' || r.type === 'note' || r.type === 'project') && r.id !== undefined && r.id !== null)
+      .map((r: any) => (r.type === 'project' ? { type: 'project', id: String(r.id), title: projectNameById.get(String(r.id)) || r.title || 'Project' } : { type: r.type, id: String(r.id) }))
+      .filter((r: any) => r.type !== 'project' || projectNameById.has(String(r.id)));
+  }
+
   if (action === 'chat') {
-    res.json({ action: 'chat', reply, automated });
+    res.json({ action: 'chat', reply, automated, suggestions, ...(actionData?.refs?.length ? { data: { refs: actionData.refs } } : {}) });
   } else {
-    res.json({ action, reply, data: actionData || {}, automated });
+    res.json({ action, reply, data: actionData || {}, automated, suggestions });
   }
 });
 

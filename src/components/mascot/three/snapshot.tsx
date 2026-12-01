@@ -68,7 +68,13 @@ const SnapScene: React.FC<{ o: SnapRequest; done: (url: string) => void; fail: (
       }
       gl.setClearColor(0x000000, 0);
       gl.render(scene, cam);
-      done(gl.domElement.toDataURL('image/png'));
+      // toBlob encodes off the main thread (toDataURL blocked it for every tile).
+      const canvas = gl.domElement;
+      if (typeof canvas.toBlob === 'function') {
+        canvas.toBlob(b => { if (b) done(URL.createObjectURL(b)); else done(canvas.toDataURL('image/png')); }, 'image/png');
+      } else {
+        done(canvas.toDataURL('image/png'));
+      }
     } catch (e) {
       fail(e);
     }
@@ -97,12 +103,18 @@ function renderOne(o: SnapRequest): Promise<string> {
   });
 }
 
+/** Wait for an idle moment between renders so scrolling and clicks stay smooth. */
+function idle(fn: () => void) {
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  if (ric) ric(fn, { timeout: 120 }); else window.setTimeout(fn, 16);
+}
+
 async function pump() {
   if (busy) return;
   const job = queue.shift();
   if (!job) return;
   busy = true;
-  try { job.res(await renderOne(job.o)); } catch (e) { job.rej(e); } finally { busy = false; void pump(); }
+  try { job.res(await renderOne(job.o)); } catch (e) { job.rej(e); } finally { busy = false; idle(() => { void pump(); }); }
 }
 
 export function renderMascotSnapshot(o: SnapRequest): Promise<string> {

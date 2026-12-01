@@ -59,12 +59,12 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-200 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 animate-in fade-in duration-200 p-4">
       <div
-        className="bg-gradient-to-b from-card to-background rounded-2xl shadow-2xl shadow-black/10 border border-border/60 w-full max-w-md max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
+        className="bg-card rounded-xl shadow-xl border border-border/60 w-full max-w-md max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border/60 bg-gradient-to-r from-primary/[0.02] to-transparent">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border/60">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-primary/10">
               {type === 'fixed-event' ? <Calendar className="w-4 h-4 text-purple-500" /> :
@@ -88,7 +88,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
         <div className="p-5 space-y-5">
           {type !== 'fixed-event' && type !== 'break' && (
             <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.12em] flex items-center gap-1.5">
+              <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                 <ListChecks className="w-3 h-3" />
                 {type === 'task' ? 'Task Name' : type === 'goal' ? 'Goal Name' : 'Habit Name'}
               </label>
@@ -100,7 +100,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
 
           {type === 'fixed-event' && (
             <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.12em] flex items-center gap-1.5">
+              <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                 <Calendar className="w-3 h-3 text-purple-500" />
                 Event Name
               </label>
@@ -115,7 +115,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
 
           {(type === 'fixed-event' || type === 'break') && (
             <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.12em] flex items-center gap-1.5">
+              <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                 {type === 'fixed-event' ? <Calendar className="w-3 h-3" /> : <Coffee className="w-3 h-3" />}
                 Description
               </label>
@@ -131,7 +131,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
 
           {subItems && subItems.length > 0 && (type === 'task' || type === 'goal') && (
             <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.12em]">
+              <label className="text-xs font-medium text-muted-foreground">
                 {type === 'task' ? 'Sub-task to focus on' : 'Sub-goal to focus on'}
               </label>
               <Select
@@ -152,7 +152,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
           )}
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.12em] flex items-center gap-1.5">
+            <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
               <Clock className="w-3 h-3" />
               Duration (minutes)
             </label>
@@ -185,7 +185,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
 
           {(type === 'fixed-event' || type === 'break') && (
             <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.12em] flex items-center gap-1.5">
+              <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                 <div className="w-3 h-3 rounded-full border border-current" style={{ backgroundColor: color }} />
                 Colour
               </label>
@@ -207,7 +207,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
 
           {(type === 'fixed-event' || type === 'break') && (
             <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.12em]">
+              <label className="text-xs font-medium text-muted-foreground">
                 Icon
               </label>
               <input
@@ -220,7 +220,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
           )}
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.12em] flex items-center gap-1.5">
+            <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
               <RotateCcw className="w-3 h-3" />
               Recurring
             </label>
@@ -253,7 +253,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 px-3.5 py-3 bg-gradient-to-r from-muted/40 to-muted/10 rounded-xl border border-border/50 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2 px-3.5 py-3 bg-muted/40 rounded-xl border border-border/50 text-xs text-muted-foreground">
             <Clock className="w-3.5 h-3.5 text-primary/60" />
             <span className="font-medium">{formatTimeDisplay(startTime)}</span>
             <span className="text-muted-foreground/40">→</span>
@@ -263,7 +263,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
           </div>
         </div>
 
-        <div className="flex gap-3 px-5 py-4 border-t border-border/60 bg-gradient-to-b from-muted/10 to-transparent">
+        <div className="flex gap-3 px-5 py-4 border-t border-border/60">
           <button
             onClick={onClose}
             className="flex-1 py-2.5 text-sm font-bold text-muted-foreground bg-muted/50 rounded-xl hover:bg-muted/80 hover:text-foreground transition-all active:scale-[0.98]"
@@ -272,7 +272,7 @@ const SchedulingPopup: React.FC<SchedulingPopupProps> = ({
           </button>
           <button
             onClick={handleSave}
-            className="flex-1 py-2.5 text-sm font-bold text-primary-foreground bg-gradient-to-r from-primary to-primary/90 rounded-xl hover:shadow-lg hover:shadow-primary/20 hover:scale-[1.01] active:scale-[0.98] transition-all duration-200"
+            className="flex-1 py-2.5 text-sm font-bold text-primary-foreground bg-primary rounded-lg hover:bg-primary/90 transition-colors"
           >
             {type === 'fixed-event' || type === 'break' ? 'Save' : 'Create Slot'}
           </button>

@@ -111,7 +111,7 @@ export const FAQS: FaqItem[] = [
   { id: 'xp-undo', category: 'mascot', question: 'Why did my XP go down?', answer: 'Undoing an action takes back exactly the XP it gave. If you un-tick a task, sub-task or checklist, or mark a note unfinished, those XP are removed. Ticking it again gives them back once.' },
   { id: 'levels', category: 'mascot', guideId: 'mascot-xp', question: 'How do levels work?', answer: 'Your total XP decides your level. Level 2 needs 50 XP, level 3 needs 120, level 5 needs 350, and level 10 needs 1,650. Each level takes a bit more than the last. The level bar on your dashboard shows how many XP you need for the next one, and a pop-up tells you what you unlocked.' },
   { id: 'mascot-what', category: 'mascot', guideId: 'mascot-customise', question: 'What does the mascot do?', answer: 'Your mascot sits on the dashboard and keeps you company in Deep Focus. It cheers when you finish things and can nudge you about due tasks, your streak in the evening and focus time.\n\nChange how often it nudges you in Settings > Notifications: Off, Low (1 a day), Normal (3 a day) or High (6 a day).' },
-  { id: 'mascot-unlock', category: 'mascot', guideId: 'mascot-customise', question: 'How do I unlock outfits and new mascots?', answer: 'Outfits (hats, tops, bottoms, shoes and accessories) unlock as you level up. Most are free, and a few rare ones need Premium.\n\nCharacters depend on your plan: Free keeps the original mascot, Premium unlocks more characters as you level up, and Pro unlocks every character straight away. Pick them in Settings > Mascot.' },
+  { id: 'mascot-unlock', category: 'mascot', guideId: 'mascot-customise', question: 'How do I unlock outfits and new mascots?', answer: 'Outfits (hats, tops, bottoms, shoes and accessories) unlock as you level up. Most are free, and a few rare ones need Premium.\n\nAnimals depend on your plan: Free keeps the red panda, Premium unlocks the otter, owl, axolotl, corgi and cat as you level up, and Pro unlocks every animal straight away (including the capybara, octopus, beaver and fox). Pick them in Settings > Mascot.' },
   { id: 'mascot-downgrade', category: 'mascot', question: 'What happens to my mascot if my plan ends?', answer: 'Your choices are kept. Anything your plan no longer includes switches back to the default while you are on Free, and comes back as soon as you renew.' },
   { id: 'streak-how', category: 'mascot', popular: true, guideId: 'mascot-streaks', question: 'How do streaks work?', answer: 'Your streak counts days in a row on which you earned XP. Today doesn\'t break it until the day is over. If you haven\'t done anything yet today, your streak is "at risk" and the mascot may remind you in the evening.\n\nDays use your local time zone.' },
   { id: 'freezes', category: 'mascot', guideId: 'mascot-streaks', question: 'What are streak freezes?', answer: 'A freeze covers one missed day so your streak survives. Freezes are used automatically. By default you get 1 per 30 days on Free, 2 on Premium and 4 on Pro.\n\nTwo missed days in a row always break the streak, even if you have freezes left. Frozen days keep your streak alive but don\'t count toward your best streak.' },
@@ -136,13 +136,13 @@ export const FAQS: FaqItem[] = [
   { id: 'currency', category: 'billing', question: 'Can I pay in my own currency?', answer: 'Yes. Pick your currency on the Pricing page or at checkout. Prices are converted and rounded to clean amounts.' },
 
   // Integrations
-  { id: 'trello', category: 'integrations', popular: true, guideId: 'int-trello', question: 'How do I import from Trello?', answer: 'Go to Settings > Integrations and click Connect on the Trello card. Approve access on Trello\'s screen and your cards are imported as tasks. If the sign-in can\'t complete, paste a Trello API token instead.' },
-  { id: 'clickup', category: 'integrations', guideId: 'int-clickup', question: 'How do I import from ClickUp?', answer: 'In Settings > Integrations, connect ClickUp with your account or a personal API token. Then choose a workspace and import everything, or pick the spaces and lists you want. You can also upload a ClickUp CSV or JSON export.\n\nDisconnecting ClickUp keeps every task you already imported.' },
+  { id: 'trello', category: 'integrations', popular: true, guideId: 'int-trello', question: 'How do I import from Trello?', answer: 'Go to Settings > Profile > Integrations and click Connect on the Trello card. Approve access on Trello\'s screen and your cards are imported as tasks. If the sign-in can\'t complete, paste a Trello API token instead.' },
+  { id: 'clickup', category: 'integrations', guideId: 'int-clickup', question: 'How do I import from ClickUp?', answer: 'In Settings > Profile > Integrations, connect ClickUp with your account or a personal API token. Then choose a workspace and import everything, or pick the spaces and lists you want. You can also upload a ClickUp CSV or JSON export.\n\nDisconnecting ClickUp keeps every task you already imported.' },
   { id: 'google-calendar', category: 'integrations', guideId: 'cal-google', question: 'How do I connect Google Calendar?', answer: 'Open Settings, find Google Calendar Sync and click Connect Google Calendar. Approve access in Google. Tasks with due dates are then sent to your Google Calendar, and you can import Google events as tasks. Disconnect from the same place at any time.' },
   { id: 'integration-safe', category: 'integrations', question: 'Is it safe to connect other services?', answer: 'Connection tokens are stored encrypted on our servers and are only used to import or sync your data. We never post anything to your Trello, ClickUp or Google account. You can disconnect at any time, and you can revoke access from the other service too.' },
 
   // Account & security
-  { id: '2fa', category: 'account', popular: true, guideId: 'acc-2fa', question: 'How do I turn on two-factor authentication?', answer: 'Go to Settings > Privacy and switch on Two-factor authentication (email). When you sign in, we email you a 6-digit code to enter. To turn it off, we send a code to confirm it\'s really you.' },
+  { id: '2fa', category: 'account', popular: true, guideId: 'acc-2fa', question: 'How do I turn on two-factor authentication?', answer: 'Go to Settings > Security and switch on Two-factor authentication (email). When you sign in, we email you a 6-digit code to enter. To turn it off, we send a code to confirm it\'s really you.' },
   { id: 'password', category: 'account', question: 'How is my password protected?', answer: 'Passwords are hashed with bcrypt and never stored in plain text. Your session uses secure httpOnly cookies, which page scripts can\'t read. Use a password you don\'t reuse anywhere else.' },
   { id: 'profile', category: 'account', guideId: 'gs-profile', question: 'How do I change my name or email preferences?', answer: 'Settings > Account lets you update your display name and see your plan. Settings > Notifications controls email notifications, overdue alerts, Smart Alerts and how often your mascot nudges you.' },
   { id: 'delete-account', category: 'account', question: 'How do I delete my account?', answer: 'Settings > Account > Delete Account. You\'ll be asked to confirm twice. Deleting removes your tasks, notes, projects you own and your settings permanently. Cancel any paid plan first if you don\'t want it to renew.' },
@@ -170,6 +170,8 @@ export interface Guide {
   summary: string;
   minutes: number;
   illustration: IllustrationKey;
+  /** Optional screenshot for this guide only (path under public/, e.g. "/support/guides/tasks-managing.png"). Overrides SUPPORT_SCREENSHOTS. */
+  image?: string;
   intro: string;
   steps?: GuideStep[];
   sections?: GuideSection[];
@@ -481,7 +483,7 @@ export const RESOURCES: ResourceCategory[] = [
       steps: [
         { title: 'Open Settings > Mascot', body: 'See your character, its wardrobe and what each item needs.' },
         { title: 'Pick an outfit', body: 'Hats, tops, bottoms, shoes and accessories unlock at different levels. Most are free, and a few rare ones need Premium.' },
-        { title: 'Choose a character', body: 'Free keeps the original mascot. Premium unlocks more characters as you level up. Pro unlocks every character.' },
+        { title: 'Choose an animal', body: 'Free keeps the red panda. Premium unlocks more animals as you level up. Pro unlocks every animal.' },
         { title: 'Set nudges', body: 'In Settings > Notifications, choose Off, Low (1 a day), Normal (3) or High (6).' },
       ],
       sections: [{ heading: 'If your plan ends', body: 'Items your plan no longer includes go back to the default, and your choices return when you renew.' }],
@@ -575,7 +577,7 @@ export const RESOURCES: ResourceCategory[] = [
       summary: 'Bring your Trello cards in as tasks.',
       intro: 'Move from Trello without retyping anything.',
       steps: [
-        { title: 'Open integrations', body: 'Go to Settings > Integrations and find the Trello card.' },
+        { title: 'Open integrations', body: 'Go to Settings > Profile > Integrations and find the Trello card.' },
         { title: 'Connect', body: 'Click Connect and approve access on Trello\'s Allow screen.' },
         { title: 'Import', body: 'You come back to My Planner and your cards are imported as tasks. A message tells you how many came across.' },
         { title: 'If sign-in fails', body: 'Paste a Trello API token into the token form shown on the card instead.' },
@@ -587,7 +589,7 @@ export const RESOURCES: ResourceCategory[] = [
       summary: 'Connect ClickUp or upload an export file.',
       intro: 'Import a whole ClickUp workspace, or only the lists you want.',
       steps: [
-        { title: 'Connect', body: 'In Settings > Integrations, click Connect on ClickUp and sign in. Alternatively, paste a personal API token.' },
+        { title: 'Connect', body: 'In Settings > Profile > Integrations, click Connect on ClickUp and sign in. Alternatively, paste a personal API token.' },
         { title: 'Choose what to import', body: 'Pick a workspace, then import everything or choose specific spaces and lists.' },
         { title: 'Or upload a file', body: 'Drop a ClickUp CSV or JSON export into the file import card and name the project it goes into.' },
         { title: 'Disconnect', body: 'Disconnecting keeps every task you already imported.' },
@@ -613,7 +615,7 @@ export const RESOURCES: ResourceCategory[] = [
       summary: 'Two-factor authentication and good habits.',
       intro: 'Two-factor authentication stops someone from signing in with only your password.',
       steps: [
-        { title: 'Open Settings > Privacy', body: 'Find "Two-factor authentication (email)".' },
+        { title: 'Open Settings > Security', body: 'Find "Two-factor authentication (email)".' },
         { title: 'Turn it on', body: 'Flip the switch. From now on, signing in needs a 6-digit code we email you.' },
         { title: 'Turning it off', body: 'We email a code to confirm it\'s really you before switching it off.' },
       ],
@@ -768,3 +770,33 @@ export const QUICK_LINKS: QuickLink[] = [
   { kind: 'guide', catId: 'integrations', guideId: 'cal-google', label: 'Connect Google Calendar' },
   { kind: 'guide', catId: 'focus', guideId: 'focus-start', label: 'Run a Deep Focus session' },
 ];
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Screenshots
+// Real screenshots of the app live in public/support/<key>.png. Each guide and
+// topic picks its picture by its illustration key below; a guide can also set
+// its own `image`. To swap a picture, drop a new PNG over the file. Keys with
+// no entry fall back to the drawn illustration.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const SUPPORT_SCREENSHOTS: Partial<Record<IllustrationKey, string>> = {
+  welcome: '/support/dashboard.png',
+  dashboard: '/support/dashboard.png',
+  kanban: '/support/kanban.png',
+  taskDetail: '/support/taskDetail.png',
+  notes: '/support/notes.png',
+  ai: '/support/ai.png',
+  security: '/support/security.png',
+  organizations: '/support/organizations.png',
+  integrations: '/support/integrations.png',
+  // Closest real screen until a dedicated capture exists: project boards use the same board
+  // as Tasks, due dates and repeats are set in the task detail panel, and the streak lives on the dashboard.
+  projects: '/support/kanban.png',
+  calendar: '/support/taskDetail.png',
+  streak: '/support/dashboard.png',
+  // No screenshot yet (page needs live account data or is being redesigned): deepFocus, mascot,
+  // referrals, creator, plans, codes. Add '/support/<key>.png' here when captured.
+};
+
+export const guideImage = (g: { image?: string; illustration: IllustrationKey }): string | undefined =>
+  g.image || SUPPORT_SCREENSHOTS[g.illustration];

@@ -1156,7 +1156,7 @@ export async function initDatabase() {
       // Referral program (server-only)
       'referral_codes', 'referral_profiles', 'referrals', 'referral_credit_ledger', 'referral_rewards',
       'creator_applications', 'creator_earnings', 'creator_payouts', 'referral_clicks', 'referral_devices',
-      'referral_signup_intents', 'referral_audit_log', 'creator_kit_files',
+      'referral_signup_intents', 'referral_audit_log', 'creator_kit_files', 'referral_milestones',
     ];
     for (const tbl of rlsTables) {
       try {

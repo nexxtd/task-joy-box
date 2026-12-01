@@ -268,3 +268,38 @@ export function finishPointerPlannerDrag(): boolean {
   detachGlobalPointerBridge();
   return handled;
 }
+
+/**
+ * Run a synchronous layout change (collapsing expanded rows, mounting drop
+ * hints) right before a @hello-pangea/dnd lift, and keep the grabbed row at
+ * the same spot on screen.
+ *
+ * Without this, content above the grabbed row grows or shrinks during
+ * onBeforeCapture, the row slides away from the cursor, and dnd measures the
+ * lift from the moved position — the card then floats offset from the pointer
+ * and the drop index feels wrong. We measure the row before and after, and
+ * scroll its nearest scroll container by the difference.
+ */
+export function runKeepingDraggableAnchored(draggableId: string | undefined, mutate: () => void): void {
+  const find = () => (draggableId && typeof document !== 'undefined'
+    ? document.querySelector<HTMLElement>(`[data-rfd-draggable-id="${CSS.escape(draggableId)}"]`)
+    : null);
+  const before = find()?.getBoundingClientRect().top;
+  mutate();
+  if (before == null) return;
+  const el = find();
+  if (!el) return;
+  const delta = el.getBoundingClientRect().top - before;
+  if (Math.abs(delta) < 1) return;
+  let node: HTMLElement | null = el.parentElement;
+  while (node && node !== document.body) {
+    const oy = getComputedStyle(node).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight) {
+      node.scrollTop += delta;
+      return;
+    }
+    node = node.parentElement;
+  }
+  // Page-level scrolling fallback.
+  window.scrollBy(0, delta);
+}

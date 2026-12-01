@@ -15,7 +15,8 @@ import {
   REFERRAL_DEFAULTS, REFERRAL_SETTING_KEYS as K, DEFAULT_REWARDS, DAY_MS, DEVICE_BLOCK_MESSAGE,
   normalizeCode, validateCustomCodeFormat, generateRandomCode, computeCreatorEarning, isWithinEarningWindow,
   earningAvailableAt, isPayoutEligible, canAffordReward, stackRewardEnd, creditsForPayment, checkDeviceLock,
-  checkCodeUse, monthStart, rankLeaderboard, roundUsd,
+  checkCodeUse, monthStart, rankLeaderboard, roundUsd, REFERRAL_MILESTONES, milestonesDue, nextMilestone,
+  parseCreatorAnswers, totalFollowers, type CreatorAnswers,
 } from './referralRules.js';
 
 export { DEVICE_BLOCK_MESSAGE } from './referralRules.js';
@@ -386,6 +387,7 @@ export async function recordReferralPayment(
           result.creditsAwarded = credits;
           await notify(referrerId, 'friendPaid', `+${credits} credits`, `${friendName} paid for a plan. You earned ${credits} credits.`);
         }
+        await grantReferralMilestones(referrerId);
       }
     }
 
@@ -457,13 +459,19 @@ async function clawBackCredits(ref: Row, reason: string, actorUserId: number | n
 
 export async function getUserOverview(userId: number) {
   await seedRewards();
+  // Catch-up: grants any milestone reached while a payment hook was missed.
+  await grantReferralMilestones(userId);
   const [profile, codeRow, cfg] = await Promise.all([ensureProfile(userId), ensureUserCode(userId), getReferralConfig()]);
-  const [friends, history, rewards] = await Promise.all([
+  const [friends, history, rewards, milestoneRows, paidCount] = await Promise.all([
     q(`SELECT r.id, r.status, r.block_reason, r.created_at, r.first_payment_at, r.credits_awarded, r.code_kind, u.name
        FROM referrals r LEFT JOIN users u ON u.id = r.referred_user_id WHERE r.referrer_user_id = $1 ORDER BY r.created_at DESC LIMIT 200`, [userId]),
     q('SELECT id, delta, kind, description, created_at FROM referral_credit_ledger WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200', [userId]),
     q('SELECT id, name, tier, days, cost FROM referral_rewards WHERE active = TRUE ORDER BY sort_order, cost'),
+    q('SELECT threshold, created_at FROM referral_milestones WHERE user_id = $1', [userId]),
+    paidFriendCount(userId),
   ]);
+  const grantedAt = new Map(milestoneRows.map(r => [Number(r.threshold), r.created_at]));
+  const next = nextMilestone(paidCount);
   const app = await one('SELECT status, admin_note, created_at FROM creator_applications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [userId]);
   return {
     code: codeRow.code,
@@ -493,6 +501,12 @@ export async function getUserOverview(userId: number) {
     })),
     history: history.map(h => ({ id: Number(h.id), delta: Number(h.delta), kind: h.kind, description: h.description, createdAt: h.created_at })),
     rewards: rewards.map(r => ({ id: Number(r.id), name: r.name, tier: r.tier, days: Number(r.days), cost: Number(r.cost) })),
+    paidFriends: paidCount,
+    nextMilestone: next ? next.threshold : null,
+    milestones: REFERRAL_MILESTONES.map(m => ({
+      threshold: m.threshold, name: m.name, description: m.description, credits: m.credits, tier: m.tier, days: m.days,
+      granted: grantedAt.has(m.threshold), grantedAt: grantedAt.get(m.threshold) ?? null,
+    })),
   };
 }
 
@@ -558,14 +572,33 @@ export async function redeemReward(userId: number, rewardId: number): Promise<{ 
   await q('INSERT INTO referral_credit_ledger (user_id, delta, kind, description, reward_id) VALUES ($1,$2,$3,$4,$5)', [userId, -Number(reward.cost), 'spend', `Redeemed: ${reward.name}`, reward.id]);
   await audit(userId, 'credits_spend', userId, -Number(reward.cost), { rewardId: reward.id, name: reward.name });
 
-  const days = Number(reward.days) || 0;
-  const tier = normalizeTier(reward.tier);
+  let endsAt: string | null = null;
+  let bankedDays = 0;
+  try {
+    ({ endsAt, bankedDays } = await applyRewardTime(userId, reward.tier, Number(reward.days) || 0));
+  } catch (e) {
+    // Plan update failed: refund the credits so nothing is lost.
+    await addCredits(userId, Number(reward.cost), 'admin', `Refund: ${reward.name} could not be applied`, { rewardId: Number(reward.id) });
+    throw new ReferralError('Could not apply the reward. Your credits were returned.', 500);
+  }
+  await notify(userId, 'creditsSpent', 'Reward redeemed', `You spent ${reward.cost} credits on ${reward.name}.`);
+  return { credits: Number(spent.credits), endsAt, bankedDays };
+}
+
+
+/**
+ * Adds plan time for a reward (redeemed or milestone). Time stacks on the
+ * current plan, is banked while an open-ended paid plan runs, and goes into
+ * the paused personal plan while an organization covers the user.
+ */
+async function applyRewardTime(userId: number, rawTier: string | null | undefined, days: number): Promise<{ endsAt: string | null; bankedDays: number }> {
+  const tier = normalizeTier(rawTier);
   const u = await one('SELECT subscription_tier, subscription_status, subscription_ends_at, paused_personal_tier, paused_personal_remaining_ms FROM users WHERE id = $1', [userId]);
   let endsAt: string | null = null;
   let bankedDays = 0;
   const status = String(u?.subscription_status || '').toLowerCase();
   const curTier = normalizeTier(u?.subscription_tier);
-  try {
+  {
     if (status === 'paused') {
       // An organization covers the user: add the time to the paused personal plan.
       const remaining = Number(u?.paused_personal_remaining_ms);
@@ -593,32 +626,147 @@ export async function redeemReward(userId: number, rewardId: number): Promise<{ 
       const { reconcileUserOrgState } = await import('./orgLifecycle.js');
       await reconcileUserOrgState(userId);
     } catch { /* org reconcile is best effort */ }
-  } catch (e) {
-    // Plan update failed: refund the credits so nothing is lost.
-    await addCredits(userId, Number(reward.cost), 'admin', `Refund: ${reward.name} could not be applied`, { rewardId: Number(reward.id) });
-    throw new ReferralError('Could not apply the reward. Your credits were returned.', 500);
   }
-  await notify(userId, 'creditsSpent', 'Reward redeemed', `You spent ${reward.cost} credits on ${reward.name}.`);
-  return { credits: Number(spent.credits), endsAt, bankedDays };
+  return { endsAt, bankedDays };
+}
+
+// ---------------------------------------------------------------- milestones
+
+/** Paid friends that count toward milestones (normal referral codes only; creators earn money instead). */
+async function paidFriendCount(userId: number): Promise<number> {
+  const r = await one(`SELECT COUNT(*)::int AS n FROM referrals WHERE referrer_user_id = $1 AND status = 'paid' AND code_kind = 'user'`, [userId]);
+  return Number(r?.n) || 0;
+}
+
+/**
+ * Grants every milestone the user has reached but not received. Idempotent:
+ * the unique (user_id, threshold) row is claimed before anything is given,
+ * so concurrent calls can't double-grant.
+ */
+export async function grantReferralMilestones(userId: number): Promise<Array<{ threshold: number; name: string }>> {
+  const granted: Array<{ threshold: number; name: string }> = [];
+  try {
+    await ensureProfile(userId);
+    const [paid, rows] = await Promise.all([
+      paidFriendCount(userId),
+      q('SELECT threshold FROM referral_milestones WHERE user_id = $1', [userId]),
+    ]);
+    for (const m of milestonesDue(paid, rows.map(r => Number(r.threshold)))) {
+      const claimed = await one(
+        'INSERT INTO referral_milestones (user_id, threshold, name, credits, tier, days) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id, threshold) DO NOTHING RETURNING id',
+        [userId, m.threshold, m.name, m.credits, m.tier, m.days]);
+      if (!claimed) continue;
+      if (m.credits > 0) await addCredits(userId, m.credits, 'bonus', `Milestone: ${m.name} (${m.threshold} paid friends)`);
+      if (m.tier && m.days > 0) {
+        try {
+          await applyRewardTime(userId, m.tier, m.days);
+          await q('INSERT INTO referral_credit_ledger (user_id, delta, kind, description) VALUES ($1,0,$2,$3)', [userId, 'bonus', `Milestone: ${m.name} - ${m.description}`]);
+        } catch (e: any) {
+          // Free the claim so the next sweep retries the plan time.
+          await q('DELETE FROM referral_milestones WHERE id = $1', [claimed.id]);
+          if (m.credits > 0) await addCredits(userId, -m.credits, 'reverse', `Milestone ${m.name} retry`);
+          console.error('[referrals] milestone plan time failed', e?.message || e);
+          continue;
+        }
+      }
+      await audit(null, 'milestone_granted', userId, m.credits || null, { threshold: m.threshold, name: m.name, tier: m.tier, days: m.days });
+      await notify(userId, 'friendPaid', `Milestone reached: ${m.name}`, `${m.threshold} friends have paid with your code. You got ${m.description}.`);
+      granted.push({ threshold: m.threshold, name: m.name });
+    }
+  } catch (e: any) {
+    console.error('[referrals] grantReferralMilestones failed', e?.message || e);
+  }
+  return granted;
 }
 
 // ---------------------------------------------------------------- creator
 
-export async function submitCreatorApplication(userId: number, body: { name?: unknown; platforms?: unknown; contentLink?: unknown; agreed?: unknown }): Promise<Row> {
+function parseAnswers(raw: unknown): CreatorAnswers | null {
+  if (!raw) return null;
+  try { const v = JSON.parse(String(raw)); return v && typeof v === 'object' ? v as CreatorAnswers : null; } catch { return null; }
+}
+
+/** In-depth creator application. Answers are validated by parseCreatorAnswers and stored as JSON. */
+export async function submitCreatorApplication(userId: number, body: Record<string, unknown>): Promise<Row> {
   const name = String(body.name || '').trim().slice(0, 120);
-  const platforms = String(body.platforms || '').trim().slice(0, 500);
-  const contentLink = String(body.contentLink || '').trim().slice(0, 500);
-  if (!name || !platforms || !contentLink) throw new ReferralError('Fill in your name, where you post and a content link.');
-  if (!/^https?:\/\/\S+\.\S+/i.test(contentLink)) throw new ReferralError('Enter a full link starting with https://');
+  if (!name) throw new ReferralError('Enter your name or creator name.');
+  const parsed = parseCreatorAnswers(body);
+  if ('error' in parsed) throw new ReferralError(parsed.error);
   if (body.agreed !== true) throw new ReferralError('You must agree to the referral terms.');
+  const a = parsed.answers;
   const last = await one('SELECT status FROM creator_applications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [userId]);
   if (last?.status === 'pending') throw new ReferralError('Your application is already being reviewed.');
   if (last?.status === 'approved') throw new ReferralError('You are already an approved creator.');
-  const row = await one('INSERT INTO creator_applications (user_id, name, platforms, content_link, agreed_terms) VALUES ($1,$2,$3,$4,TRUE) RETURNING *', [userId, name, platforms, contentLink]);
+  // platforms / content_link keep a readable summary for older admin views and exports.
+  const platforms = a.channels.map(c => `${c.platform}${c.followers ? ` (${c.followers.toLocaleString('en-US')})` : ''}`).join(', ').slice(0, 500);
+  const contentLink = a.channels[0].url;
+  const row = await one('INSERT INTO creator_applications (user_id, name, platforms, content_link, agreed_terms, answers) VALUES ($1,$2,$3,$4,TRUE,$5) RETURNING *',
+    [userId, name, platforms, contentLink, JSON.stringify(a)]);
   await ensureProfile(userId);
   await q(`UPDATE referral_profiles SET creator_status = 'pending' WHERE user_id = $1 AND (creator_status IS NULL OR creator_status = 'denied')`, [userId]);
-  await notifyAdmins('adminNewApplication', 'New creator application', `${name} applied to the creator program.`);
+  await notifyAdmins('adminNewApplication', 'New creator application', `${name} applied to the creator program (${totalFollowers(a.channels).toLocaleString('en-US')} followers, ${a.niche}).`);
   return row!;
+}
+
+/**
+ * Admin "Start conversation": opens a support ticket with the applicant (or
+ * returns the one already opened) so both sides can talk in the normal ticket
+ * thread. The ticket id is stored on the application.
+ */
+export async function adminStartCreatorConversation(appId: number, actorUserId: number, message: string | null): Promise<{ ticketId: number; created: boolean }> {
+  const app = await one('SELECT ca.*, u.name AS user_name FROM creator_applications ca JOIN users u ON u.id = ca.user_id WHERE ca.id = $1', [appId]);
+  if (!app) throw new ReferralError('Application not found.', 404);
+  if (app.ticket_id) {
+    const existing = await one('SELECT id, status FROM support_tickets WHERE id = $1', [app.ticket_id]);
+    if (existing) {
+      if (message) {
+        await q(`INSERT INTO ticket_messages (ticket_id, sender_id, sender_type, message, read_by_user, read_by_staff) VALUES ($1,$2,'staff',$3,FALSE,TRUE)`, [existing.id, actorUserId, message]);
+        await q(`UPDATE support_tickets SET status = 'open', staff_replied = TRUE, updated_at = NOW() WHERE id = $1`, [existing.id]);
+      }
+      return { ticketId: Number(existing.id), created: false };
+    }
+  }
+  const first = String(app.name || app.user_name || 'there').split(/\s+/)[0];
+  const text = message || `Hi ${first},\n\nThanks for applying to the Planora creator program. We'd like to talk about your application before we make a decision. Reply here and we'll get back to you.\n\nThe Planora team`;
+  const ticket = await openStaffTicket(Number(app.user_id), actorUserId, 'creator', `Creator application: ${app.name}`, text);
+  await q('UPDATE creator_applications SET ticket_id = $2 WHERE id = $1', [appId, ticket.id]);
+  await audit(actorUserId, 'creator_conversation_started', Number(app.user_id), null, { appId, ticketId: ticket.id });
+  await notify(Number(app.user_id), 'creatorDecision', 'Message about your creator application', 'The Planora team sent you a message about your application.', { link: '/settings?tab=tickets' });
+  return { ticketId: Number(ticket.id), created: true };
+}
+
+/**
+ * Opens a support ticket started by staff: the first message comes from the
+ * admin, so the user sees it as an unread reply in their Tickets page.
+ */
+async function openStaffTicket(userId: number, staffId: number, type: string, subject: string, message: string): Promise<{ id: number }> {
+  const t = await one(`INSERT INTO support_tickets (user_id, type, subject, status, staff_replied, updated_at) VALUES ($1,$2,$3,'open',TRUE,NOW()) RETURNING id`,
+    [userId, type, subject.slice(0, 200)]);
+  if (!t) throw new ReferralError('Could not open the ticket.', 500);
+  await q(`INSERT INTO ticket_messages (ticket_id, sender_id, sender_type, message, read_by_user, read_by_staff) VALUES ($1,$2,'staff',$3,FALSE,TRUE)`, [t.id, staffId, message]);
+  return { id: Number(t.id) };
+}
+
+/**
+ * Admin "Message" on a referrer: reuses their open referral ticket when there
+ * is one (adding the message), otherwise opens a new one.
+ */
+export async function adminStartUserConversation(userId: number, actorUserId: number, message: string | null): Promise<{ ticketId: number; created: boolean }> {
+  const u = await one('SELECT id, name FROM users WHERE id = $1', [userId]);
+  if (!u) throw new ReferralError('User not found.', 404);
+  const existing = await one(`SELECT id FROM support_tickets WHERE user_id = $1 AND type = 'referral' AND status <> 'closed' ORDER BY id DESC LIMIT 1`, [userId]);
+  if (existing) {
+    if (message) {
+      await q(`INSERT INTO ticket_messages (ticket_id, sender_id, sender_type, message, read_by_user, read_by_staff) VALUES ($1,$2,'staff',$3,FALSE,TRUE)`, [existing.id, actorUserId, message]);
+      await q(`UPDATE support_tickets SET status = 'open', staff_replied = TRUE, updated_at = NOW() WHERE id = $1`, [existing.id]);
+    }
+    return { ticketId: Number(existing.id), created: false };
+  }
+  const first = String(u.name || 'there').trim().split(/\s+/)[0] || 'there';
+  const text = message || `Hi ${first},\n\nThanks for inviting people to Planora. We'd like to talk with you about your referrals. Reply here and we'll get back to you.\n\nThe Planora team`;
+  const ticket = await openStaffTicket(userId, actorUserId, 'referral', 'About your Planora referrals', text);
+  await audit(actorUserId, 'referrer_conversation_started', userId, null, { ticketId: ticket.id });
+  return { ticketId: ticket.id, created: true };
 }
 
 export async function decideCreatorApplication(appId: number, approve: boolean, note: string | null, actorUserId: number): Promise<void> {
@@ -644,7 +792,8 @@ export async function decideCreatorApplication(appId: number, approve: boolean, 
 export async function getCreatorDashboard(userId: number) {
   const cfg = await getReferralConfig();
   const profile = await ensureProfile(userId);
-  const app = await one('SELECT id, name, platforms, content_link, status, admin_note, created_at FROM creator_applications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [userId]);
+  const appRow = await one('SELECT id, name, platforms, content_link, status, admin_note, created_at, answers, ticket_id FROM creator_applications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [userId]);
+  const app: Row | null = appRow ? { ...appRow, answers: parseAnswers(appRow.answers), ticket_id: appRow.ticket_id ? Number(appRow.ticket_id) : null } : null;
   const base = { status: profile.creator_status || app?.status || null, application: app, minPayoutUsd: cfg.minPayoutUsd, holdDays: cfg.holdDays, cutPct: Number(profile.creator_cut_pct) || cfg.creatorCutPct, months: Number(profile.creator_months) || cfg.creatorEarningMonths };
   if (!['approved', 'paused', 'banned'].includes(String(profile.creator_status))) return base;
   const code = await ensureUserCode(userId);
@@ -762,38 +911,57 @@ export async function runReferralMaintenance(): Promise<{ madePayable: number; r
 
 // ---------------------------------------------------------------- admin
 
+/** One failing query (e.g. a table missing on an old database) must not take down the whole admin page. */
+async function safeRows(label: string, p: Promise<Row[]>, errors: string[]): Promise<Row[]> {
+  try { return await p; } catch (e: any) { console.error('[referrals] admin query failed:', label, e?.message || e); errors.push(label); return []; }
+}
+
 export async function adminOverview() {
-  await seedRewards();
+  await seedRewards().catch(() => {});
   const cfg = await getReferralConfig();
-  const [topReferrers, referralsList, creators, blocked, rewards, codes, auditRows, kit, totals] = await Promise.all([
-    q(`SELECT u.id, u.name, u.email, COUNT(r.*) FILTER (WHERE r.status = 'paid')::int AS paid, COUNT(r.*)::int AS total,
-        COALESCE(SUM(r.credits_awarded), 0)::int AS credits_given, COALESCE(rp.leaderboard_hidden, FALSE) AS hidden, COALESCE(rp.credits, 0) AS balance
+  const errors: string[] = [];
+  const [topReferrers, referralsList, creators, blocked, rewards, codes, auditRows, kit, totalsRows, milestones] = await Promise.all([
+    safeRows('top referrers', q(`SELECT u.id, u.name, u.email, COUNT(r.id) FILTER (WHERE r.status = 'paid')::int AS paid, COUNT(r.id)::int AS total,
+        COALESCE(SUM(r.credits_awarded), 0)::int AS credits_given, COALESCE(rp.leaderboard_hidden, FALSE) AS hidden, COALESCE(rp.credits, 0)::int AS balance
        FROM referrals r JOIN users u ON u.id = r.referrer_user_id LEFT JOIN referral_profiles rp ON rp.user_id = u.id
-       GROUP BY u.id, u.name, u.email, rp.leaderboard_hidden, rp.credits ORDER BY paid DESC, total DESC LIMIT 100`),
-    q(`SELECT r.id, r.status, r.block_reason, r.code, r.code_kind, r.created_at, r.first_payment_at, r.credits_awarded, r.device_id,
+       GROUP BY u.id, u.name, u.email, rp.leaderboard_hidden, rp.credits ORDER BY paid DESC, total DESC LIMIT 100`), errors),
+    safeRows('referrals', q(`SELECT r.id, r.status, r.block_reason, r.code, r.code_kind, r.created_at, r.first_payment_at, r.credits_awarded, r.device_id,
         a.name AS referrer_name, a.email AS referrer_email, b.name AS friend_name, b.email AS friend_email
-       FROM referrals r LEFT JOIN users a ON a.id = r.referrer_user_id LEFT JOIN users b ON b.id = r.referred_user_id ORDER BY r.created_at DESC LIMIT 300`),
-    q(`SELECT ca.id, ca.user_id, ca.name, ca.platforms, ca.content_link, ca.status, ca.admin_note, ca.created_at, u.email,
-        rp.creator_status,
+       FROM referrals r LEFT JOIN users a ON a.id = r.referrer_user_id LEFT JOIN users b ON b.id = r.referred_user_id ORDER BY r.created_at DESC LIMIT 300`), errors),
+    // Was failing with "missing FROM-clause entry for table rp": referral_profiles was never joined.
+    safeRows('creators', q(`SELECT ca.id, ca.user_id, ca.name, ca.platforms, ca.content_link, ca.status, ca.admin_note, ca.created_at, ca.decided_at, ca.answers, ca.ticket_id,
+        u.email, rp.creator_status,
+        (SELECT COUNT(*)::int FROM creator_applications c2 WHERE c2.user_id = ca.user_id) AS application_count,
         (SELECT COUNT(*)::int FROM referrals r WHERE r.referrer_user_id = ca.user_id AND r.code_kind = 'creator' AND r.status <> 'blocked') AS signups,
         (SELECT COUNT(*)::int FROM referrals r WHERE r.referrer_user_id = ca.user_id AND r.code_kind = 'creator' AND r.status = 'paid') AS paying,
         (SELECT COALESCE(SUM(earning_usd),0) FROM creator_earnings e WHERE e.creator_user_id = ca.user_id AND (e.status = 'payable' OR (e.status = 'held' AND e.available_at <= NOW()))) AS owed,
         (SELECT COALESCE(SUM(earning_usd),0) FROM creator_earnings e WHERE e.creator_user_id = ca.user_id AND e.status = 'held' AND e.available_at > NOW()) AS held,
         (SELECT COALESCE(SUM(earning_usd),0) FROM creator_earnings e WHERE e.creator_user_id = ca.user_id AND e.status = 'paid') AS paid
-       FROM creator_applications ca JOIN users u ON u.id = ca.user_id
-       WHERE ca.id IN (SELECT MAX(id) FROM creator_applications GROUP BY user_id) ORDER BY (ca.status = 'pending') DESC, ca.created_at DESC LIMIT 300`),
-    q(`SELECT r.id, r.block_reason, r.created_at, r.device_id, r.code, a.email AS referrer_email, b.email AS friend_email
-       FROM referrals r LEFT JOIN users a ON a.id = r.referrer_user_id LEFT JOIN users b ON b.id = r.referred_user_id WHERE r.status = 'blocked' ORDER BY r.created_at DESC LIMIT 200`),
-    q('SELECT * FROM referral_rewards ORDER BY sort_order, cost'),
-    q(`SELECT rc.id, rc.code, rc.kind, rc.status, rc.reserved, rc.user_id, rc.created_at, u.email FROM referral_codes rc LEFT JOIN users u ON u.id = rc.user_id
-       WHERE rc.status <> 'retired' ORDER BY rc.created_at DESC LIMIT 500`),
-    q(`SELECT l.*, a.email AS actor_email, t.email AS target_email FROM referral_audit_log l LEFT JOIN users a ON a.id = l.actor_user_id LEFT JOIN users t ON t.id = l.target_user_id ORDER BY l.created_at DESC LIMIT 300`),
-    q('SELECT id, category, name, file_name, file_type, file_size, updated_at FROM creator_kit_files ORDER BY category, name'),
-    one(`SELECT (SELECT COALESCE(SUM(delta),0) FROM referral_credit_ledger WHERE kind = 'earn')::int AS credits_given,
-        (SELECT COUNT(*)::int FROM referrals) AS referrals, (SELECT COUNT(*)::int FROM referrals WHERE status = 'paid') AS paid`),
+       FROM creator_applications ca JOIN users u ON u.id = ca.user_id LEFT JOIN referral_profiles rp ON rp.user_id = ca.user_id
+       WHERE ca.id IN (SELECT MAX(id) FROM creator_applications GROUP BY user_id) ORDER BY (ca.status = 'pending') DESC, ca.created_at DESC LIMIT 300`), errors),
+    safeRows('blocked', q(`SELECT r.id, r.block_reason, r.created_at, r.device_id, r.code, a.email AS referrer_email, b.email AS friend_email
+       FROM referrals r LEFT JOIN users a ON a.id = r.referrer_user_id LEFT JOIN users b ON b.id = r.referred_user_id WHERE r.status = 'blocked' ORDER BY r.created_at DESC LIMIT 200`), errors),
+    safeRows('rewards', q('SELECT * FROM referral_rewards ORDER BY sort_order, cost'), errors),
+    safeRows('codes', q(`SELECT rc.id, rc.code, rc.kind, rc.status, rc.reserved, rc.user_id, rc.created_at, u.email FROM referral_codes rc LEFT JOIN users u ON u.id = rc.user_id
+       WHERE rc.status <> 'retired' ORDER BY rc.created_at DESC LIMIT 500`), errors),
+    safeRows('audit log', q(`SELECT l.*, a.email AS actor_email, t.email AS target_email FROM referral_audit_log l LEFT JOIN users a ON a.id = l.actor_user_id LEFT JOIN users t ON t.id = l.target_user_id ORDER BY l.created_at DESC LIMIT 300`), errors),
+    safeRows('creator kit', q('SELECT id, category, name, file_name, file_type, file_size, updated_at FROM creator_kit_files ORDER BY category, name'), errors),
+    safeRows('totals', q(`SELECT (SELECT COALESCE(SUM(delta),0) FROM referral_credit_ledger WHERE kind IN ('earn','bonus'))::int AS credits_given,
+        (SELECT COUNT(*)::int FROM referrals) AS referrals, (SELECT COUNT(*)::int FROM referrals WHERE status = 'paid') AS paid,
+        (SELECT COUNT(*)::int FROM creator_applications ca WHERE ca.status = 'pending' AND ca.id IN (SELECT MAX(id) FROM creator_applications GROUP BY user_id)) AS pending_creators,
+        (SELECT COUNT(*)::int FROM referral_profiles WHERE creator_status = 'approved') AS active_creators,
+        (SELECT COALESCE(SUM(earning_usd),0) FROM creator_earnings WHERE status = 'payable' OR (status = 'held' AND available_at <= NOW())) AS creator_owed,
+        (SELECT COUNT(*)::int FROM referral_clicks WHERE created_at >= NOW() - INTERVAL '30 days') AS clicks_30d`), errors),
+    safeRows('milestones', q(`SELECT m.id, m.threshold, m.name, m.credits, m.tier, m.days, m.created_at, u.email FROM referral_milestones m LEFT JOIN users u ON u.id = m.user_id ORDER BY m.created_at DESC LIMIT 200`), errors),
   ]);
-  const terms = await getSetting(K.termsText, '');
-  return { config: cfg, terms, totals, topReferrers, referrals: referralsList, creators, blocked, rewards, codes, audit: auditRows, kit };
+  const terms = await getSetting(K.termsText, '').catch(() => '');
+  return {
+    config: cfg, terms, totals: totalsRows[0] || {}, topReferrers, referrals: referralsList,
+    creators: creators.map(c => ({ ...c, answers: parseAnswers(c.answers), ticket_id: c.ticket_id ? Number(c.ticket_id) : null })),
+    blocked, rewards, codes, audit: auditRows, kit,
+    milestoneLadder: REFERRAL_MILESTONES, milestones,
+    errors,
+  };
 }
 
 export async function adminApproveAnyway(referralId: number, actorUserId: number): Promise<void> {
@@ -803,6 +971,7 @@ export async function adminApproveAnyway(referralId: number, actorUserId: number
   const next = ref.first_payment_at ? 'paid' : 'verified';
   await q('UPDATE referrals SET status = $2, block_reason = NULL, admin_override = TRUE, updated_at = NOW() WHERE id = $1', [referralId, next]);
   await audit(actorUserId, 'referral_approved_anyway', Number(ref.referrer_user_id), null, { referralId });
+  if (next === 'paid') await grantReferralMilestones(Number(ref.referrer_user_id));
 }
 
 export async function adminBlockReferral(referralId: number, reason: string, actorUserId: number): Promise<void> {

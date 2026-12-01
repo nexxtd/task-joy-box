@@ -545,7 +545,7 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
         onClick={() => onTaskClick(task)}
         className={`group border rounded-xl bg-card transition-[opacity,box-shadow,border-color] duration-200 cursor-pointer ${
           isDragging
-            ? 'border-primary/40 shadow-lg rotate-[2deg]'
+            ? 'border-primary/40 shadow-lg ring-1 ring-primary/20'
             : task.completed
               ? 'border-label-green/30 bg-label-green/5 hover:border-label-green/40'
               : 'border-border hover:border-border/80 hover:shadow-sm'
@@ -768,7 +768,7 @@ const ListView: React.FC<ListViewProps> = ({ onTaskClick, onNoteClick, projectId
         onClick={() => { if (onNoteClick) onNoteClick(note); else onTaskClick(note as any); }}
         className={`group border rounded-xl bg-card transition-[opacity,box-shadow,border-color] duration-200 cursor-pointer ${
           isDraggingRow
-            ? 'border-primary/40 shadow-lg rotate-[2deg]'
+            ? 'border-primary/40 shadow-lg ring-1 ring-primary/20'
             : 'border-border hover:border-border/80 hover:shadow-sm'
         }`}
       >

@@ -103,12 +103,12 @@ const OrgCheckout: React.FC = () => {
     }
   };
 
-  const card = 'rounded-[2rem] border-2 border-border bg-card p-6';
+  const card = 'rounded-xl border border-border/60 bg-card p-6';
   const per = period === 'yearly' ? 'year' : 'month';
 
   const summary = (
-    <aside className="rounded-[2rem] border-2 border-border bg-card p-6 shadow-sm sm:p-7 lg:sticky lg:top-6">
-      <h2 className="mb-4 text-lg font-black text-foreground">Order summary</h2>
+    <aside className="rounded-xl border border-border/60 bg-card p-6 shadow-sm sm:p-7 lg:sticky lg:top-6">
+      <h2 className="mb-4 text-base font-semibold text-foreground">Order summary</h2>
       <div className="space-y-2.5">
         <Row label={<span className="font-medium text-foreground">{planName}, {period}</span>} value={usd(calc.fullPrice)} />
         <Row muted label={calc.n + ' Pro seats at ' + usd(calc.perSeat) + ' a seat each month'} value="" />
@@ -150,12 +150,12 @@ const OrgCheckout: React.FC = () => {
   );
 
   return (
-    <div className="flex-1 overflow-y-auto bg-background/50">
-      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8">
+    <div className="h-full min-h-0 flex-1 overflow-y-auto bg-background">
+      <div className="w-full px-4 md:px-8 py-6">
         <Link to={'/pricing?period=' + period} className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" /> Back to pricing
         </Link>
-        <h1 className="mt-3 text-3xl font-black tracking-tight text-foreground sm:text-4xl">Checkout</h1>
+        <h1 className="mt-3 text-2xl font-semibold tracking-tight text-foreground">Checkout</h1>
         <p className="mt-1 text-sm font-medium text-muted-foreground">Review your plan, pay securely and you're done.</p>
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -173,7 +173,7 @@ const OrgCheckout: React.FC = () => {
             )}
 
             <section className={card}>
-              <h2 className="text-sm font-black text-foreground">Account</h2>
+              <h2 className="text-base font-semibold text-foreground">Account</h2>
               <p className="mt-1 truncate text-sm font-medium text-foreground">{user?.email}</p>
               <p className="mt-1 text-xs text-muted-foreground">You become the organization owner.</p>
             </section>
@@ -185,7 +185,7 @@ const OrgCheckout: React.FC = () => {
                     {type === 'family' ? <Users className="h-5 w-5 text-primary" /> : <Building2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />}
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-sm font-black text-foreground">Plan</h2>
+                    <h2 className="text-base font-semibold text-foreground">Plan</h2>
                     <p className="text-sm font-medium text-foreground">{planName} · {calc.n} Pro seats</p>
                   </div>
                 </div>
@@ -206,7 +206,7 @@ const OrgCheckout: React.FC = () => {
             </section>
 
             <section className={cn(card, 'space-y-4')}>
-              <h2 className="text-sm font-black text-foreground">Payment details</h2>
+              <h2 className="text-base font-semibold text-foreground">Payment details</h2>
               <div role="radiogroup" aria-label="Payment method" className="space-y-2">
                 {(['paypal', 'card'] as const).map((m) => (
                   <button key={m} type="button" role="radio" aria-checked={method === m} onClick={() => setMethod(m)}
@@ -228,7 +228,7 @@ const OrgCheckout: React.FC = () => {
                 <span>I agree to the terms of service. My plan renews at the price shown unless I cancel.</span>
               </label>
               <button type="button" onClick={pay} disabled={paying}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary py-4 text-sm font-black text-primary-foreground shadow-xl shadow-primary/10 transition-opacity hover:opacity-90 disabled:opacity-50">
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50">
                 {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />} Pay {usd(calc.total)}
               </button>
             </section>

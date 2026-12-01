@@ -1,7 +1,7 @@
 import React from 'react';
 import { CheckCircle2, Circle } from 'lucide-react';
 import { requestXpRefresh } from './useXp';
-import { toast } from '@/hooks/use-toast';
+import { cheer } from './mascotCheer';
 
 interface Props {
   note: { id: string; finished?: boolean; completed?: boolean; status?: string } & Record<string, unknown>;
@@ -22,7 +22,8 @@ export const NoteFinishButton: React.FC<Props> = ({ note, onUpdate, className = 
       onUpdate({ finished: false, finishedAt: undefined, ...(note.completed || note.status === 'completed' ? { completed: false, completedAt: undefined, status: 'to_do' } : {}) });
     } else {
       onUpdate({ finished: true, finishedAt: new Date().toISOString() });
-      toast({ title: 'Note finished', description: 'Nice work.', duration: 2000 });
+      // The mascot celebrates right away; the XP joins its bubble once the save lands.
+      cheer('note', { title: typeof note.title === 'string' ? note.title : undefined });
     }
     requestXpRefresh(2500);
   };

@@ -1920,7 +1920,7 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
               {templateMenuOpen && !templateMode && !editTemplateMode && (
                 <>
                   <div className="fixed inset-0 z-20" onClick={() => setTemplateMenuOpen(false)} />
-                  <div className="absolute bottom-full left-0 mb-2 w-48 bg-card border border-border rounded-xl shadow-xl z-30 p-1.5">
+                  <div className="absolute bottom-full left-0 mb-2 w-max min-w-[13rem] bg-card border border-border rounded-xl shadow-xl z-30 p-1.5 whitespace-nowrap">
                     <button
                       onClick={(e) => { e.stopPropagation(); setTemplateMenuOpen(false); setSaveTemplateOpen(true); }}
                       className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-foreground rounded-lg hover:bg-muted transition-all"

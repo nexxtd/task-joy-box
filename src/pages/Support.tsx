@@ -1,8 +1,8 @@
 import { useLanguage } from '@/context/LanguageContext';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
-  LifeBuoy, BookOpen, FileText, Send, X, ChevronRight, ChevronDown, Loader2, CheckCircle, History,
-  ArrowLeft, ArrowRight, Clock, Lightbulb, Search, MessageCircleQuestion,
+  FileText, Send, ChevronRight, ChevronDown, Loader2, CheckCircle,
+  ArrowLeft, ArrowRight, Clock, Lightbulb, Search, MessageCircleQuestion, Mail,
 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from '@/hooks/use-toast';
@@ -10,8 +10,7 @@ import {
   FAQS, ALL_GUIDES, SUPPORT_CATEGORIES, categoryById, findGuide, resolveCategoryId, searchSupport,
   type FaqItem, type Guide, type SupportCategoryId,
 } from '@/data/supportContent';
-import SupportContent, { CategoryIcon, RichText, SupportSearchField } from '@/components/SupportContent';
-import SupportIllustration from '@/assets/support/SupportIllustrations';
+import SupportContent, { CategoryIcon, RichText, SupportSearchField, SupportSection, SupportMedia } from '@/components/SupportContent';
 import UpdateLogSection from '@/components/UpdateLogSection';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import TicketConversation, { TicketData, TicketMessage } from '@/components/TicketConversation';
@@ -28,38 +27,69 @@ const TYPE_TOASTS: Record<string, string> = {
   support: 'Thank you for reaching out. A member of our team will get back to you soon.',
 };
 
-const ViewHeader: React.FC<{ icon: React.ComponentType<{ className?: string }>; title: string; onClose: () => void; children?: React.ReactNode }> = ({ icon: Icon, title, onClose, children }) => (
-  <header className="px-4 sm:px-8 h-16 border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10 flex items-center justify-between gap-3">
-    <div className="flex items-center gap-3 min-w-0">
-      <div className="w-9 h-9 flex-shrink-0 rounded-xl bg-primary/10 flex items-center justify-center">
-        <Icon className="w-4 h-4 text-primary" />
-      </div>
-      <h1 className="text-lg font-bold text-foreground truncate">{title}</h1>
-    </div>
-    <div className="flex items-center gap-2 flex-shrink-0">
-      {children}
-      <button onClick={onClose} aria-label="Close" className="p-2 hover:bg-muted rounded-xl transition-colors">
-        <X className="w-5 h-5 text-muted-foreground" />
-      </button>
-    </div>
-  </header>
-);
+/* Layout notes (performance + stability):
+   - One plain scroll container per view, no sticky blurred headers, no fixed backgrounds,
+     no entrance/loop animations. Those were what made scrolling drop to a few fps.
+   - scrollbar-gutter: stable stops the page shifting sideways when content gets shorter
+     than the viewport (e.g. after picking a topic with few results).
+   - FAQs and Guides keep the search and topic list in a fixed top area; only the results
+     scroll, so clicking a topic never moves the page. */
+const SCROLL = 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]';
+const PAD = 'w-full px-4 md:px-8';
 
-/** Horizontal, scrollable topic filter. */
+const TABS: Array<{ id: View; label: string; purpose: string }> = [
+  { id: 'main', label: 'Overview', purpose: 'Search for answers, pick a topic or contact the team.' },
+  { id: 'faqs', label: 'FAQs', purpose: 'Short answers to common questions, grouped by topic.' },
+  { id: 'resources', label: 'Guides', purpose: 'Step-by-step walkthroughs of each part of the app.' },
+  { id: 'tickets', label: 'Tickets', purpose: 'Requests you have sent us and our replies.' },
+  { id: 'submit', label: 'Contact us', purpose: 'Send a suggestion, bug report or support request.' },
+  { id: 'updates', label: 'Updates', purpose: 'What changed in the app recently, and why.' },
+];
+
+/** Page title, one line of purpose and the section tabs. Fixed height so switching never shifts content. */
+const PageHeader: React.FC<{ view: View; onChange: (v: View) => void }> = ({ view, onChange }) => {
+  const purpose = TABS.find(t => t.id === view)?.purpose || TABS[0].purpose;
+  return (
+    <div className={PAD + ' pt-6 flex-shrink-0'}>
+      <h1 className="text-2xl font-semibold tracking-tight text-foreground">Support</h1>
+      <p className="mt-1 text-sm text-muted-foreground truncate">{purpose}</p>
+      <nav className="mt-4 flex gap-1 overflow-x-auto border-b border-border/60 [scrollbar-width:none]" role="tablist" aria-label="Support sections">
+        {TABS.map(t => {
+          const on = t.id === view;
+          return (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={on}
+              onClick={() => onChange(t.id)}
+              className={'h-9 px-3 -mb-px flex-shrink-0 text-sm font-medium border-b-2 transition-colors ' +
+                (on ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+};
+
+/** Topic filter. Wraps onto extra lines so every topic is visible at once; topics with no
+ *  matches are dimmed instead of removed so the row never reflows while you type. */
 const CategoryChips: React.FC<{ value: SupportCategoryId | 'all'; onChange: (v: SupportCategoryId | 'all') => void; count: (id: SupportCategoryId | 'all') => number }> = ({ value, onChange, count }) => (
-  <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 [scrollbar-width:thin]" role="tablist" aria-label="Topics">
+  <div className="flex flex-wrap gap-2" role="tablist" aria-label="Topics">
     {(['all', ...SUPPORT_CATEGORIES.map(c => c.id)] as Array<SupportCategoryId | 'all'>).map(id => {
       const n = count(id);
-      if (id !== 'all' && n === 0) return null;
       const on = value === id;
       return (
         <button
           key={id}
           role="tab"
           aria-selected={on}
+          disabled={n === 0 && !on}
           onClick={() => onChange(id)}
-          className={'flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ' +
-            (on ? 'bg-primary text-primary-foreground border-primary' : 'bg-card text-foreground border-border hover:bg-muted')}
+          className={'h-8 inline-flex items-center gap-1.5 px-3 rounded-md text-xs font-medium border transition-colors disabled:opacity-40 disabled:cursor-default ' +
+            (on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-foreground border-border hover:bg-muted')}
         >
           {id === 'all' ? 'All topics' : categoryById(id)?.label}
           <span className={'tabular-nums ' + (on ? 'opacity-80' : 'text-muted-foreground')}>{n}</span>
@@ -70,145 +100,180 @@ const CategoryChips: React.FC<{ value: SupportCategoryId | 'all'; onChange: (v: 
 );
 
 const StillStuck: React.FC<{ onSubmit: () => void }> = ({ onSubmit }) => (
-  <div className="mt-10 rounded-2xl border border-border bg-card p-5 flex flex-col sm:flex-row sm:items-center gap-4">
-    <div className="w-12 h-12 rounded-xl bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center flex-shrink-0">
-      <MessageCircleQuestion className="w-6 h-6" />
-    </div>
+  <div className="mt-6 rounded-xl border border-border/60 bg-card p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+    <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
+      <MessageCircleQuestion className="w-4 h-4" />
+    </span>
     <div className="flex-1 min-w-0">
-      <p className="text-sm font-bold text-foreground">Still stuck?</p>
-      <p className="text-xs text-muted-foreground mt-0.5">Send us a request and a real person will get back to you. Screenshots help.</p>
+      <p className="text-base font-semibold text-foreground">Still stuck?</p>
+      <p className="text-sm text-muted-foreground mt-0.5">Send us a request and a real person will get back to you. Screenshots help.</p>
     </div>
-    <button onClick={onSubmit} className="px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-opacity flex items-center justify-center gap-2">
+    <button onClick={onSubmit} className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2">
       <Send className="w-4 h-4" /> Submit a request
     </button>
   </div>
 );
 
+const EmptyResults: React.FC<{ text: string; children?: React.ReactNode }> = ({ text, children }) => (
+  <div className="mt-2 text-center py-10 rounded-xl border border-dashed border-border">
+    <Search className="w-5 h-5 text-muted-foreground mx-auto mb-2" />
+    <p className="text-sm font-medium text-foreground">{text}</p>
+    {children}
+  </div>
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// FAQs
+// ─────────────────────────────────────────────────────────────────────────────
+
+const FaqRow = React.memo<{ f: FaqItem; isOpen: boolean; onToggle: (id: string) => void; onOpenGuide: (id: string) => void }>(({ f, isOpen, onToggle, onOpenGuide }) => {
+  const guide = f.guideId ? findGuide(f.guideId) : undefined;
+  return (
+    <div id={'faq-' + f.id}>
+      <button
+        onClick={() => onToggle(f.id)}
+        aria-expanded={isOpen}
+        className="w-full text-left flex items-start justify-between gap-3 px-4 py-3.5 hover:bg-muted/40 transition-colors"
+      >
+        <span className="text-sm font-medium text-foreground leading-snug">{f.question}</span>
+        <ChevronDown className={'w-4 h-4 mt-0.5 text-muted-foreground flex-shrink-0 transition-transform duration-150 ' + (isOpen ? 'rotate-180' : '')} />
+      </button>
+      {isOpen && (
+        <div className="px-4 pb-4 -mt-1">
+          <RichText text={f.answer} />
+          {guide && (
+            <button onClick={() => onOpenGuide(guide.id)} className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
+              <FileText className="w-3.5 h-3.5" /> Read the guide: {guide.title}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+FaqRow.displayName = 'FaqRow';
+
 const FAQsView: React.FC<{
-  onClose: () => void;
   initialFaqId?: string;
   initialCatId?: SupportCategoryId;
   onOpenGuide: (guideId: string) => void;
   onSubmit: () => void;
-}> = ({ onClose, initialFaqId, initialCatId, onOpenGuide, onSubmit }) => {
+}> = ({ initialFaqId, initialCatId, onOpenGuide, onSubmit }) => {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<SupportCategoryId | 'all'>(initialCatId || 'all');
   const [open, setOpen] = useState<Set<string>>(() => new Set(initialFaqId ? [initialFaqId] : []));
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  // Jump to a linked question inside the results list only (never scrolls the page around it).
   useEffect(() => {
     if (!initialFaqId) return;
-    const t = window.setTimeout(() => {
-      document.getElementById('faq-' + initialFaqId)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }, 60);
-    return () => window.clearTimeout(t);
+    const box = scrollRef.current;
+    const el = document.getElementById('faq-' + initialFaqId);
+    if (!box || !el) return;
+    box.scrollTop = Math.max(0, el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 24);
   }, [initialFaqId]);
+
+  const pickCat = (v: SupportCategoryId | 'all') => {
+    setCat(v);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  };
 
   const matches = useMemo(() => {
     if (!query.trim()) return null;
     return searchSupport(query, 200).filter(r => r.kind === 'faq').map(r => r.item as FaqItem);
   }, [query]);
   const pool = matches || FAQS;
-  const visible = pool.filter(f => cat === 'all' || f.category === cat);
-  const count = (id: SupportCategoryId | 'all') => (id === 'all' ? pool.length : pool.filter(f => f.category === id).length);
-  const groups = SUPPORT_CATEGORIES
+  const counts = useMemo(() => {
+    const m: Record<string, number> = { all: pool.length };
+    for (const f of pool) m[f.category] = (m[f.category] || 0) + 1;
+    return m;
+  }, [pool]);
+  const visible = useMemo(() => pool.filter(f => cat === 'all' || f.category === cat), [pool, cat]);
+  const groups = useMemo(() => SUPPORT_CATEGORIES
     .map(c => ({ cat: c, items: visible.filter(f => f.category === c.id) }))
-    .filter(g => g.items.length > 0);
+    .filter(g => g.items.length > 0), [visible]);
 
-  const toggle = (id: string) => setOpen(prev => {
+  const toggle = useCallback((id: string) => setOpen(prev => {
     const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
+    if (next.has(id)) next.delete(id); else { next.add(id); trackUsage('support', 'open-faq'); }
     return next;
-  });
+  }), []);
   const allOpen = visible.length > 0 && visible.every(f => open.has(f.id));
 
   return (
-    <div className="support-page h-full flex-1 flex flex-col overflow-hidden">
-      <ViewHeader icon={BookOpen} title="Frequently asked questions" onClose={onClose} />
-      <div ref={scrollRef} className="support-section-content flex-1 overflow-y-auto">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6">
-          <SupportSearchField value={query} onChange={setQuery} placeholder="Search FAQs" />
-          <div className="mt-3"><CategoryChips value={cat} onChange={setCat} count={count} /></div>
-          <div className="mt-4 flex items-center justify-between gap-3">
-            <p className="text-xs text-muted-foreground tabular-nums">{visible.length} {visible.length === 1 ? 'question' : 'questions'}{query.trim() ? ' matching “' + query.trim() + '”' : ''}</p>
-            {visible.length > 0 && (
-              <button onClick={() => setOpen(allOpen ? new Set() : new Set(visible.map(f => f.id)))} className="text-xs font-medium text-primary hover:underline">
-                {allOpen ? 'Collapse all' : 'Expand all'}
-              </button>
-            )}
-          </div>
-
+    <>
+      <div className={PAD + ' pt-4 pb-3 flex-shrink-0 space-y-3 border-b border-border/60'}>
+        <div className="max-w-3xl"><SupportSearchField value={query} onChange={setQuery} placeholder="Search FAQs" /></div>
+        <CategoryChips value={cat} onChange={pickCat} count={id => counts[id] || 0} />
+        <div className="h-5 flex items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground tabular-nums truncate">{visible.length} {visible.length === 1 ? 'question' : 'questions'}{query.trim() ? ' matching “' + query.trim() + '”' : ''}</p>
+          <button
+            onClick={() => setOpen(allOpen ? new Set() : new Set(visible.map(f => f.id)))}
+            disabled={visible.length === 0}
+            className="text-xs font-medium text-primary hover:underline disabled:invisible flex-shrink-0"
+          >
+            {allOpen ? 'Collapse all' : 'Expand all'}
+          </button>
+        </div>
+      </div>
+      <div ref={scrollRef} className={SCROLL}>
+        <div className={PAD + ' py-6'}>
           {groups.length === 0 ? (
-            <div className="mt-8 text-center py-10 rounded-2xl border border-dashed border-border">
-              <Search className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
-              <p className="text-sm font-medium text-foreground">No questions match that search</p>
+            <EmptyResults text="No questions match that search">
               <p className="text-xs text-muted-foreground mt-1">Try fewer words, or pick another topic.</p>
-            </div>
-          ) : groups.map(g => (
-            <section key={g.cat.id} className="mt-6">
-              <div className="flex items-center gap-2.5 mb-2">
-                <CategoryIcon id={g.cat.id} size="sm" />
-                <h2 className="text-sm font-bold text-foreground">{g.cat.label}</h2>
-              </div>
-              <div className="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
-                {g.items.map(f => {
-                  const isOpen = open.has(f.id);
-                  const guide = f.guideId ? findGuide(f.guideId) : undefined;
-                  return (
-                    <div key={f.id} id={'faq-' + f.id} className={isOpen ? 'bg-muted/25' : ''}>
-                      <button
-                        onClick={() => { if (!isOpen) trackUsage('support', 'open-faq'); toggle(f.id); }}
-                        aria-expanded={isOpen}
-                        className="w-full text-left flex items-start justify-between gap-3 px-4 py-3.5 hover:bg-muted/40 transition-colors"
-                      >
-                        <span className="text-sm font-medium text-foreground leading-snug">{f.question}</span>
-                        <ChevronDown className={'w-4 h-4 mt-0.5 text-muted-foreground flex-shrink-0 transition-transform duration-200 ' + (isOpen ? 'rotate-180' : '')} />
-                      </button>
-                      {isOpen && (
-                        <div className="px-4 pb-4 -mt-1 animate-fade-in">
-                          <RichText text={f.answer} />
-                          {guide && (
-                            <button onClick={() => onOpenGuide(guide.id)} className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
-                              <FileText className="w-3.5 h-3.5" /> Read the guide: {guide.title}
-                            </button>
-                          )}
-                        </div>
-                      )}
+            </EmptyResults>
+          ) : (
+            <div className="grid gap-6 grid-cols-1 2xl:grid-cols-2 items-start">
+              {groups.map(g => (
+                <section key={g.cat.id} className="rounded-xl border border-border/60 bg-card overflow-hidden">
+                  <div className="flex items-center gap-2.5 px-4 py-3 border-b border-border/60">
+                    <CategoryIcon id={g.cat.id} size="sm" />
+                    <div className="min-w-0">
+                      <h2 className="text-base font-semibold text-foreground leading-tight">{g.cat.label}</h2>
+                      <p className="text-xs text-muted-foreground truncate">{g.cat.description}</p>
                     </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+                  </div>
+                  <div className="divide-y divide-border/60">
+                    {g.items.map(f => <FaqRow key={f.id} f={f} isOpen={open.has(f.id)} onToggle={toggle} onOpenGuide={onOpenGuide} />)}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
           <StillStuck onSubmit={onSubmit} />
         </div>
       </div>
-    </div>
+    </>
   );
 };
 
-const GuideCard: React.FC<{ guide: Guide & { catId: SupportCategoryId }; onOpen: () => void; compact?: boolean }> = ({ guide, onOpen, compact }) => {
+// ─────────────────────────────────────────────────────────────────────────────
+// Guides
+// ─────────────────────────────────────────────────────────────────────────────
+
+type GuideWithCat = Guide & { catId: SupportCategoryId };
+
+const GuideCard = React.memo<{ guide: GuideWithCat; onOpen: (id: string) => void; compact?: boolean }>(({ guide, onOpen, compact }) => {
   const cat = categoryById(guide.catId);
   return (
-    <button onClick={onOpen} className="group text-left flex flex-col rounded-xl border border-border bg-card overflow-hidden transition-colors hover:border-primary/30">
-      <div className="border-b border-border/60 bg-muted/20">
-        <SupportIllustration name={guide.illustration} />
-      </div>
+    <button onClick={() => onOpen(guide.id)} className="group text-left flex flex-col rounded-xl border border-border/60 bg-card overflow-hidden transition-colors hover:bg-muted/40">
+      <SupportMedia illustration={guide.illustration} image={guide.image} alt={guide.title} className="border-b border-border/60" />
       <div className={'flex flex-col flex-1 ' + (compact ? 'p-3' : 'p-4')}>
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
           <span className="font-medium">{cat?.label}</span>
           <span aria-hidden>·</span>
           <span className="inline-flex items-center gap-1 tabular-nums"><Clock className="w-3 h-3" />{guide.minutes} min</span>
         </div>
-        <h3 className="mt-1.5 text-sm font-bold text-foreground leading-snug group-hover:text-primary transition-colors">{guide.title}</h3>
+        <h3 className="mt-1.5 text-sm font-semibold text-foreground leading-snug">{guide.title}</h3>
         {!compact && <p className="mt-1 text-xs text-muted-foreground leading-relaxed line-clamp-2">{guide.summary}</p>}
       </div>
     </button>
   );
-};
+});
+GuideCard.displayName = 'GuideCard';
 
 const GuideArticle: React.FC<{
-  guide: Guide & { catId: SupportCategoryId };
+  guide: GuideWithCat;
   onBack: () => void;
   onOpenGuide: (id: string) => void;
   onOpenFaq: (id: string) => void;
@@ -220,11 +285,11 @@ const GuideArticle: React.FC<{
   const idx = siblings.findIndex(g => g.id === guide.id);
   const prev = idx > 0 ? siblings[idx - 1] : null;
   const next = idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : null;
-  const related = (guide.related || []).map(id => findGuide(id)).filter(Boolean) as Array<Guide & { catId: SupportCategoryId }>;
+  const related = (guide.related || []).map(id => findGuide(id)).filter(Boolean) as GuideWithCat[];
   const faqs = FAQS.filter(f => f.guideId === guide.id);
 
   return (
-    <article className="max-w-3xl mx-auto px-4 sm:px-6 py-6">
+    <div className={PAD + ' py-6'}>
       <nav className="flex items-center gap-1.5 text-xs text-muted-foreground mb-5 flex-wrap" aria-label="Breadcrumb">
         <button onClick={onBack} className="inline-flex items-center gap-1 font-medium text-foreground hover:text-primary">
           <ArrowLeft className="w-3.5 h-3.5" /> All guides
@@ -233,237 +298,235 @@ const GuideArticle: React.FC<{
         <button onClick={() => onOpenCategory(guide.catId)} className="hover:text-foreground hover:underline">{cat?.label}</button>
       </nav>
 
-      <div className="flex items-center gap-2 mb-2">
-        <CategoryIcon id={guide.catId} size="sm" />
-        <span className="text-xs text-muted-foreground inline-flex items-center gap-1 tabular-nums"><Clock className="w-3 h-3" /> {guide.minutes} min read</span>
-      </div>
-      <h2 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight leading-tight">{guide.title}</h2>
-      <p className="mt-2 text-[15px] text-muted-foreground leading-relaxed">{guide.summary}</p>
-
-      <figure className="mt-6 rounded-2xl border border-border bg-card p-3 sm:p-4">
-        <SupportIllustration name={guide.illustration} />
-      </figure>
-
-      <p className="mt-6 text-[15px] text-foreground/90 leading-relaxed">{guide.intro}</p>
-
-      {guide.steps && guide.steps.length > 0 && (
-        <section className="mt-7">
-          <h3 className="text-base font-bold text-foreground mb-3">Step by step</h3>
-          <ol className="relative space-y-0">
-            {guide.steps.map((st, i) => (
-              <li key={i} className="relative flex gap-4 pb-5 last:pb-0">
-                {i < guide.steps!.length - 1 && <span className="absolute left-[15px] top-8 bottom-0 w-px bg-border" aria-hidden />}
-                <span className="relative z-[1] w-8 h-8 rounded-full bg-primary text-primary-foreground text-sm font-bold flex items-center justify-center flex-shrink-0 tabular-nums">{i + 1}</span>
-                <div className="min-w-0 pt-1">
-                  <p className="text-sm font-semibold text-foreground">{st.title}</p>
-                  <RichText text={st.body} className="mt-1" />
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-
-      {guide.sections?.map(sec => (
-        <section key={sec.heading} className="mt-7">
-          <h3 className="text-base font-bold text-foreground mb-2">{sec.heading}</h3>
-          <RichText text={sec.body} />
-        </section>
-      ))}
-
-      {guide.tips && guide.tips.length > 0 && (
-        <aside className="mt-7 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 flex gap-3">
-          <Lightbulb className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
-          <div className="space-y-1.5">
-            <p className="text-sm font-semibold text-foreground">{guide.tips.length > 1 ? 'Tips' : 'Tip'}</p>
-            {guide.tips.map((t, i) => <p key={i} className="text-sm text-muted-foreground leading-relaxed">{t}</p>)}
+      <div className="grid gap-8 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] items-start">
+        {/* Reading column: kept to a comfortable line length. */}
+        <article className="min-w-0 max-w-3xl">
+          <div className="flex items-center gap-2 mb-2">
+            <CategoryIcon id={guide.catId} size="sm" />
+            <span className="text-xs text-muted-foreground inline-flex items-center gap-1 tabular-nums"><Clock className="w-3 h-3" /> {guide.minutes} min read</span>
           </div>
-        </aside>
-      )}
+          <h2 className="text-2xl font-semibold text-foreground tracking-tight leading-tight">{guide.title}</h2>
+          <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{guide.summary}</p>
 
-      {faqs.length > 0 && (
-        <section className="mt-8">
-          <h3 className="text-sm font-bold text-foreground mb-2">Related questions</h3>
-          <div className="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
-            {faqs.map(f => (
-              <button key={f.id} onClick={() => onOpenFaq(f.id)} className="w-full text-left flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/40 transition-colors">
-                <span className="text-sm text-foreground">{f.question}</span>
-                <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
+          <figure className="mt-6 rounded-xl border border-border/60 bg-card overflow-hidden">
+            <SupportMedia illustration={guide.illustration} image={guide.image} alt={'Screenshot: ' + guide.title} eager />
+          </figure>
 
-      {(prev || next) && (
-        <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {prev ? (
-            <button onClick={() => onOpenGuide(prev.id)} className="text-left rounded-xl border border-border bg-card p-4 hover:border-primary/30 transition-colors">
-              <span className="text-[11px] text-muted-foreground inline-flex items-center gap-1"><ArrowLeft className="w-3 h-3" /> Previous</span>
-              <span className="block mt-1 text-sm font-semibold text-foreground">{prev.title}</span>
-            </button>
-          ) : <span className="hidden sm:block" />}
-          {next && (
-            <button onClick={() => onOpenGuide(next.id)} className="text-right rounded-xl border border-border bg-card p-4 hover:border-primary/30 transition-colors">
-              <span className="text-[11px] text-muted-foreground inline-flex items-center gap-1 justify-end w-full">Next <ArrowRight className="w-3 h-3" /></span>
-              <span className="block mt-1 text-sm font-semibold text-foreground">{next.title}</span>
-            </button>
+          <p className="mt-6 text-sm text-foreground/90 leading-relaxed">{guide.intro}</p>
+
+          {guide.steps && guide.steps.length > 0 && (
+            <section className="mt-7">
+              <h3 className="text-base font-semibold text-foreground mb-3">Step by step</h3>
+              <ol className="relative">
+                {guide.steps.map((st, i) => (
+                  <li key={i} className="relative flex gap-4 pb-5 last:pb-0">
+                    {i < guide.steps!.length - 1 && <span className="absolute left-[13px] top-7 bottom-0 w-px bg-border" aria-hidden />}
+                    <span className="relative w-7 h-7 rounded-full bg-primary/10 text-primary text-xs font-semibold flex items-center justify-center flex-shrink-0 tabular-nums">{i + 1}</span>
+                    <div className="min-w-0 pt-0.5">
+                      <p className="text-sm font-semibold text-foreground">{st.title}</p>
+                      <RichText text={st.body} className="mt-1" />
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          {guide.sections?.map(sec => (
+            <section key={sec.heading} className="mt-7">
+              <h3 className="text-base font-semibold text-foreground mb-2">{sec.heading}</h3>
+              <RichText text={sec.body} />
+            </section>
+          ))}
+
+          {guide.tips && guide.tips.length > 0 && (
+            <aside className="mt-7 rounded-xl border border-border/60 bg-muted/30 p-4 flex gap-3">
+              <Lightbulb className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
+              <div className="space-y-1.5">
+                <p className="text-sm font-semibold text-foreground">{guide.tips.length > 1 ? 'Tips' : 'Tip'}</p>
+                {guide.tips.map((t, i) => <p key={i} className="text-sm text-muted-foreground leading-relaxed">{t}</p>)}
+              </div>
+            </aside>
+          )}
+
+          {(prev || next) && (
+            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {prev ? (
+                <button onClick={() => onOpenGuide(prev.id)} className="text-left rounded-xl border border-border/60 bg-card p-4 hover:bg-muted/40 transition-colors">
+                  <span className="text-[11px] text-muted-foreground inline-flex items-center gap-1"><ArrowLeft className="w-3 h-3" /> Previous</span>
+                  <span className="block mt-1 text-sm font-semibold text-foreground">{prev.title}</span>
+                </button>
+              ) : <span className="hidden sm:block" />}
+              {next && (
+                <button onClick={() => onOpenGuide(next.id)} className="text-right rounded-xl border border-border/60 bg-card p-4 hover:bg-muted/40 transition-colors">
+                  <span className="text-[11px] text-muted-foreground inline-flex items-center gap-1 justify-end w-full">Next <ArrowRight className="w-3 h-3" /></span>
+                  <span className="block mt-1 text-sm font-semibold text-foreground">{next.title}</span>
+                </button>
+              )}
+            </div>
+          )}
+          <StillStuck onSubmit={onSubmit} />
+        </article>
+
+        {/* Side column: related reading, so the full page width is used on big screens. */}
+        <div className="space-y-6 min-w-0">
+          {faqs.length > 0 && (
+            <SupportSection title="Related questions" description="Quick answers linked to this guide.">
+              <div className="-mx-2">
+                {faqs.map(f => (
+                  <button key={f.id} onClick={() => onOpenFaq(f.id)} className="w-full text-left flex items-center justify-between gap-3 px-2 py-2 rounded-md hover:bg-muted/50 transition-colors">
+                    <span className="text-sm text-foreground">{f.question}</span>
+                    <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </SupportSection>
+          )}
+          {related.length > 0 && (
+            <SupportSection title="Keep reading" description="Guides that pick up where this one ends.">
+              <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-1">
+                {related.slice(0, 3).map(g => <GuideCard key={g.id} guide={g} compact onOpen={onOpenGuide} />)}
+              </div>
+            </SupportSection>
           )}
         </div>
-      )}
-
-      {related.length > 0 && (
-        <section className="mt-10">
-          <h3 className="text-sm font-bold text-foreground mb-3">Keep reading</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {related.slice(0, 3).map(g => <GuideCard key={g.id} guide={g} compact onOpen={() => onOpenGuide(g.id)} />)}
-          </div>
-        </section>
-      )}
-
-      <StillStuck onSubmit={onSubmit} />
-    </article>
+      </div>
+    </div>
   );
 };
 
 const ResourcesView: React.FC<{
-  onClose: () => void;
   initialCatId?: SupportCategoryId;
   initialGuideId?: string;
   onOpenFaq: (faqId: string) => void;
   onOpenFaqs: (catId?: SupportCategoryId) => void;
   onSubmit: () => void;
-}> = ({ onClose, initialCatId, initialGuideId, onOpenFaq, onOpenFaqs, onSubmit }) => {
+}> = ({ initialCatId, initialGuideId, onOpenFaq, onOpenFaqs, onSubmit }) => {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<SupportCategoryId | 'all'>(initialCatId || 'all');
   const [guideId, setGuideId] = useState<string | null>(initialGuideId && findGuide(initialGuideId) ? initialGuideId : null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [guideId]);
+  useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [guideId]);
 
-  const openGuide = (id: string) => { trackUsage('support', 'open-guide'); setGuideId(id); };
+  const openGuide = useCallback((id: string) => { trackUsage('support', 'open-guide'); setGuideId(id); }, []);
+  const pickCat = (v: SupportCategoryId | 'all') => {
+    setCat(v);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  };
   const current = guideId ? findGuide(guideId) : undefined;
 
   const matches = useMemo(() => {
     if (!query.trim()) return null;
-    return searchSupport(query, 200).filter(r => r.kind === 'guide').map(r => r.item as Guide & { catId: SupportCategoryId });
+    return searchSupport(query, 200).filter(r => r.kind === 'guide').map(r => r.item as GuideWithCat);
   }, [query]);
   const pool = matches || ALL_GUIDES;
-  const visible = pool.filter(g => cat === 'all' || g.catId === cat);
-  const count = (id: SupportCategoryId | 'all') => (id === 'all' ? pool.length : pool.filter(g => g.catId === id).length);
+  const counts = useMemo(() => {
+    const m: Record<string, number> = { all: pool.length };
+    for (const g of pool) m[g.catId] = (m[g.catId] || 0) + 1;
+    return m;
+  }, [pool]);
+  const visible = useMemo(() => pool.filter(g => cat === 'all' || g.catId === cat), [pool, cat]);
   const catInfo = cat !== 'all' ? categoryById(cat) : undefined;
   const catFaqs = cat !== 'all' && !query.trim() ? FAQS.filter(f => f.category === cat) : [];
 
+  if (current) {
+    return (
+      <div ref={scrollRef} className={SCROLL}>
+        <GuideArticle
+          guide={current}
+          onBack={() => setGuideId(null)}
+          onOpenGuide={openGuide}
+          onOpenFaq={onOpenFaq}
+          onOpenCategory={id => { setCat(id); setQuery(''); setGuideId(null); }}
+          onSubmit={onSubmit}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="support-page h-full flex-1 flex flex-col overflow-hidden">
-      <ViewHeader icon={FileText} title={current ? 'Guide' : 'Guides & resources'} onClose={onClose} />
-      <div ref={scrollRef} className="support-section-content flex-1 overflow-y-auto">
-        {current ? (
-          <GuideArticle
-            guide={current}
-            onBack={() => setGuideId(null)}
-            onOpenGuide={openGuide}
-            onOpenFaq={onOpenFaq}
-            onOpenCategory={id => { setCat(id); setQuery(''); setGuideId(null); }}
-            onSubmit={onSubmit}
-          />
-        ) : (
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
-            <div className="max-w-2xl">
-              <SupportSearchField value={query} onChange={setQuery} placeholder="Search guides" />
+    <>
+      <div className={PAD + ' pt-4 pb-3 flex-shrink-0 space-y-3 border-b border-border/60'}>
+        <div className="max-w-3xl"><SupportSearchField value={query} onChange={setQuery} placeholder="Search guides" /></div>
+        <CategoryChips value={cat} onChange={pickCat} count={id => counts[id] || 0} />
+        <p className="h-5 flex items-center text-xs text-muted-foreground tabular-nums truncate">
+          {visible.length} {visible.length === 1 ? 'guide' : 'guides'}{query.trim() ? ' matching “' + query.trim() + '”' : ''}
+          {catInfo && !query.trim() && <span className="ml-1">· {catInfo.description}</span>}
+        </p>
+      </div>
+      <div ref={scrollRef} className={SCROLL}>
+        <div className={PAD + ' py-6'}>
+          {visible.length === 0 ? (
+            <EmptyResults text="No guides match that search">
+              <button onClick={() => onOpenFaqs()} className="text-xs text-primary font-medium hover:underline mt-1">Try the FAQs instead</button>
+            </EmptyResults>
+          ) : (
+            <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]">
+              {visible.map(g => <GuideCard key={g.id} guide={g} onOpen={openGuide} />)}
             </div>
-            <div className="mt-3"><CategoryChips value={cat} onChange={setCat} count={count} /></div>
+          )}
 
-            {catInfo && !query.trim() && (
-              <div className="mt-5 rounded-2xl border border-border bg-card p-4 sm:p-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_220px] items-center">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2.5">
-                    <CategoryIcon id={catInfo.id} />
-                    <h2 className="text-lg font-bold text-foreground">{catInfo.label}</h2>
-                  </div>
-                  <p className="text-sm text-muted-foreground mt-2">{catInfo.description}</p>
-                  <button onClick={() => onOpenFaqs(catInfo.id)} className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
-                    See all {catFaqs.length} FAQs on this topic <ChevronRight className="w-3.5 h-3.5" />
+          {catInfo && catFaqs.length > 0 && (
+            <SupportSection
+              className="mt-6"
+              title={'Common questions about ' + catInfo.label.toLowerCase()}
+              description="Short answers if you don't need the full walkthrough."
+              action={(
+                <button onClick={() => onOpenFaqs(catInfo.id)} className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1">
+                  All {catFaqs.length} FAQs <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            >
+              <div className="grid gap-x-6 grid-cols-1 lg:grid-cols-2 -mx-2">
+                {catFaqs.slice(0, 6).map(f => (
+                  <button key={f.id} onClick={() => onOpenFaq(f.id)} className="w-full text-left flex items-center justify-between gap-3 px-2 py-2 rounded-md hover:bg-muted/50 transition-colors">
+                    <span className="text-sm text-foreground">{f.question}</span>
+                    <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
                   </button>
-                </div>
-                <div className="hidden sm:block"><SupportIllustration name={catInfo.illustration} /></div>
+                ))}
               </div>
-            )}
-
-            <p className="mt-5 text-xs text-muted-foreground tabular-nums">{visible.length} {visible.length === 1 ? 'guide' : 'guides'}{query.trim() ? ' matching “' + query.trim() + '”' : ''}</p>
-            {visible.length === 0 ? (
-              <div className="mt-4 text-center py-10 rounded-2xl border border-dashed border-border">
-                <Search className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
-                <p className="text-sm font-medium text-foreground">No guides match that search</p>
-                <button onClick={() => onOpenFaqs()} className="text-xs text-primary font-medium hover:underline mt-1">Try the FAQs instead</button>
-              </div>
-            ) : (
-              <div className="mt-3 grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,250px),1fr))]">
-                {visible.map(g => <GuideCard key={g.id} guide={g} onOpen={() => openGuide(g.id)} />)}
-              </div>
-            )}
-
-            {catFaqs.length > 0 && (
-              <section className="mt-10 max-w-3xl">
-                <h3 className="text-sm font-bold text-foreground mb-2">Common questions</h3>
-                <div className="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
-                  {catFaqs.slice(0, 6).map(f => (
-                    <button key={f.id} onClick={() => onOpenFaq(f.id)} className="w-full text-left flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/40 transition-colors">
-                      <span className="text-sm text-foreground">{f.question}</span>
-                      <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-            <div className="max-w-3xl"><StillStuck onSubmit={onSubmit} /></div>
-          </div>
-        )}
+            </SupportSection>
+          )}
+          <StillStuck onSubmit={onSubmit} />
+        </div>
       </div>
-    </div>
+    </>
   );
 };
 
-const UpdatesView: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  return (
-    <div className="support-page h-full flex-1 flex flex-col overflow-hidden">
-      <header className="px-8 h-16 border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 flex-shrink-0 rounded-xl bg-primary/10 flex items-center justify-center">
-            <History className="w-4 h-4 text-primary" />
-          </div>
-          <h1 className="text-lg font-bold text-foreground truncate">Update Log</h1>
-        </div>
-        <button onClick={onClose} aria-label="Close" className="p-2 flex-shrink-0 hover:bg-muted rounded-xl transition-colors">
-          <X className="w-5 h-5 text-muted-foreground" />
-        </button>
-      </header>
-      <div className="support-section-content flex-1 overflow-y-auto p-4 sm:p-6">
-        <div className="w-full">
-          <UpdateLogSection />
-        </div>
-      </div>
-    </div>
-  );
+// ─────────────────────────────────────────────────────────────────────────────
+// Tickets
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Last fetched list, so coming back to the tab shows tickets straight away while it refreshes.
+let ticketCache: TicketData[] | null = null;
+
+const TYPE_BADGE: Record<string, string> = {
+  suggestion: 'Suggestion', bug: 'Bug', report: 'Report', support: 'Support',
 };
 
-const MyTicketsView: React.FC<{ onClose: () => void }> = ({ onClose }) => {  const { user } = useAuth();
-  const [tickets, setTickets] = useState<TicketData[]>([]);
+const MyTicketsView: React.FC<{ onSubmit: () => void }> = ({ onSubmit }) => {
+  const { user } = useAuth();
+  const [tickets, setTickets] = useState<TicketData[]>(() => ticketCache || []);
+  const [loaded, setLoaded] = useState(ticketCache !== null);
+  const [tab, setTab] = useState<'open' | 'closed'>('open');
   const [selected, setSelected] = useState<TicketData | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
-  const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
 
-  const fetchTickets = async () => {
+  const fetchTickets = useCallback(async () => {
     try {
       const res = await fetch('/api/support/tickets/my', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
-        setTickets(Array.isArray(data) ? data : []);
+        const list = Array.isArray(data) ? data : [];
+        ticketCache = list;
+        setTickets(list);
       }
-    } catch {} finally { setLoading(false); }
-  };
-  useEffect(() => { fetchTickets(); }, []);
+    } catch {} finally { setLoaded(true); }
+  }, []);
+  useEffect(() => { fetchTickets(); }, [fetchTickets]);
 
   const fetchMessages = async (ticketId: number) => {
     try {
@@ -471,13 +534,14 @@ const MyTicketsView: React.FC<{ onClose: () => void }> = ({ onClose }) => {  con
       if (res.ok) {
         const data = await res.json();
         setMessages(data.messages || []);
-        setSelected(data.ticket || tickets.find(t => t.id === ticketId) || null);
+        if (data.ticket) setSelected(data.ticket);
       }
     } catch {}
   };
 
   useEffect(() => {
     if (selected) fetchMessages(selected.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id]);
 
   const handleSend = async (text: string, file?: File | null) => {
@@ -497,37 +561,70 @@ const MyTicketsView: React.FC<{ onClose: () => void }> = ({ onClose }) => {  con
   };
 
   const closeSelected = () => { setSelected(null); setMessages([]); fetchTickets(); };
+  const openCount = tickets.filter(t => t.status !== 'closed').length;
+  const list = tickets.filter(t => (tab === 'open' ? t.status !== 'closed' : t.status === 'closed'));
 
   return (
-    <div className="support-page h-full flex-1 flex flex-col overflow-hidden">
-      <header className="px-8 h-16 border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 flex-shrink-0 rounded-xl bg-primary/10 flex items-center justify-center">
-            <LifeBuoy className="w-4 h-4 text-primary" />
-          </div>
-          <h1 className="text-lg font-bold text-foreground truncate">My Tickets</h1>
-        </div>
-        <button onClick={onClose} aria-label="Close" className="p-2 flex-shrink-0 hover:bg-muted rounded-xl transition-colors">
-          <X className="w-5 h-5 text-muted-foreground" />
-        </button>
-      </header>
-      <div className="support-section-content flex-1 overflow-y-auto p-4 sm:p-6">
-        <div className="w-full space-y-3 stagger-in">
-          {loading ? (
-            <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
-          ) : tickets.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-12">No tickets yet. Submit a request to get started.</p>
-          ) : tickets.map(t => (
-            <button key={t.id} onClick={() => { trackUsage('support', 'open-ticket'); setSelected(t); }} className="w-full text-left p-4 bg-card border border-border rounded-xl hover:border-primary/30 transition-colors">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-mono text-muted-foreground">#{t.id}</span>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${t.status === 'open' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-muted text-muted-foreground'}`}>{t.status}</span>
-              </div>
-              <p className="text-sm font-semibold mt-1 truncate">{t.subject}</p>
-              <p className="text-xs text-muted-foreground capitalize">{t.type}</p>
+    <div className={SCROLL}>
+      <div className={PAD + ' py-6'}>
+        <SupportSection
+          title="Your tickets"
+          description="Every request you have sent. Open one to read replies or add more detail."
+          action={(
+            <button onClick={onSubmit} className="h-8 px-3 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 inline-flex items-center gap-1.5">
+              <Send className="w-3.5 h-3.5" /> New request
             </button>
-          ))}
-        </div>
+          )}
+        >
+          <div className="flex gap-1 mb-3" role="tablist" aria-label="Ticket status">
+            {(['open', 'closed'] as const).map(id => {
+              const on = tab === id;
+              const n = id === 'open' ? openCount : tickets.length - openCount;
+              return (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setTab(id)}
+                  className={'h-8 px-3 rounded-md text-xs font-medium border transition-colors ' + (on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-foreground border-border hover:bg-muted')}
+                >
+                  {id === 'open' ? 'Open' : 'Resolved'} <span className="tabular-nums opacity-80">{loaded ? n : '–'}</span>
+                </button>
+              );
+            })}
+          </div>
+          {!loaded ? (
+            <div className="rounded-lg border border-border/60 divide-y divide-border/60">
+              {[0, 1, 2].map(i => <div key={i} className="h-[60px] px-4 flex items-center"><div className="h-3 w-1/3 rounded bg-muted" /></div>)}
+            </div>
+          ) : list.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-10 rounded-lg border border-dashed border-border">
+              {tab === 'open' ? 'No open tickets. Submit a request if you need help.' : 'No resolved tickets yet.'}
+            </p>
+          ) : (
+            <div className="rounded-lg border border-border/60 divide-y divide-border/60 overflow-hidden">
+              {list.map(t => (
+                <button
+                  key={t.id}
+                  onClick={() => { trackUsage('support', 'open-ticket'); setSelected(t); }}
+                  className="w-full h-[60px] text-left px-4 flex items-center gap-3 hover:bg-muted/50 transition-colors"
+                >
+                  <span className="text-xs font-mono text-muted-foreground w-12 flex-shrink-0">#{t.id}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-foreground truncate">{t.subject}</span>
+                    <span className="block text-xs text-muted-foreground truncate">
+                      {TYPE_BADGE[t.type] || t.type}{t.createdAt ? ' · ' + new Date(t.createdAt).toLocaleDateString() : ''}
+                    </span>
+                  </span>
+                  {t.staffReplied && t.status !== 'closed' && (
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-primary/10 text-primary flex-shrink-0">Reply</span>
+                  )}
+                  <ChevronRight className="w-4 h-4 text-muted-foreground/60 flex-shrink-0" />
+                </button>
+              ))}
+            </div>
+          )}
+        </SupportSection>
       </div>
       {selected && (
         <TicketConversation
@@ -544,24 +641,28 @@ const MyTicketsView: React.FC<{ onClose: () => void }> = ({ onClose }) => {  con
   );
 };
 
-const SubmitView: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+// ─────────────────────────────────────────────────────────────────────────────
+// Contact form
+// ─────────────────────────────────────────────────────────────────────────────
+
+const SubmitView: React.FC<{ onDone: () => void; onOpenTickets: () => void }> = ({ onDone, onOpenTickets }) => {
   const [type, setType] = useState('support');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [openTypes, setOpenTypes] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [loading, setLoading] = useState(true);
 
   const hasOpenType = openTypes.includes(type);
 
+  // Runs in the background: the form is usable straight away instead of waiting on a spinner.
   const fetchCheck = async () => {
     try {
       const res = await fetch('/api/support/check', { credentials: 'include' });
       const d = await res.json();
-      setOpenTypes(d.openTypes || (d.hasOpenTicket ? ['unknown'] : []));
       if (Array.isArray(d.openTickets)) setOpenTypes(d.openTickets.map((t: any) => t.type));
-    } catch {} finally { setLoading(false); }
+      else setOpenTypes(d.openTypes || (d.hasOpenTicket ? ['unknown'] : []));
+    } catch {}
   };
 
   useEffect(() => { fetchCheck(); }, []);
@@ -580,6 +681,7 @@ const SubmitView: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         trackUsage('support', 'submit-ticket');
+        ticketCache = null;
         setSubmitted(true);
         toast({ title: 'Submitted', description: TYPE_TOASTS[type] });
         fetchCheck();
@@ -593,101 +695,88 @@ const SubmitView: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     }
   };
 
+  const field = 'w-full bg-background border border-input rounded-md px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary/60';
+
   return (
-    <div className="support-page h-full flex-1 flex flex-col overflow-hidden">
-      <header className="px-8 h-16 border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 flex-shrink-0 rounded-xl bg-primary/10 flex items-center justify-center">
-            <Send className="w-4 h-4 text-primary" />
-          </div>
-          <h1 className="text-lg font-bold text-foreground truncate">Submit a request</h1>
-        </div>
-        <button onClick={onClose} aria-label="Close" className="p-2 flex-shrink-0 hover:bg-muted rounded-xl transition-colors">
-          <X className="w-5 h-5 text-muted-foreground" />
-        </button>
-      </header>
-      <div className="support-section-content flex-1 overflow-y-auto p-8">
-        <div className="max-w-lg mx-auto">
-          {loading ? (
-            <div className="flex justify-center py-12">
-              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : submitted ? (
-            <div className="text-center py-12">
-              <div className="w-16 h-16 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
-                <CheckCircle className="w-8 h-8 text-green-600 dark:text-green-400" />
+    <div className={SCROLL}>
+      <div className={PAD + ' py-6'}>
+        <div className="grid gap-6 grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-start">
+          <SupportSection title="Submit a request" description="Tell us what happened or what you need. A real person reads every request.">
+            {submitted ? (
+              <div className="text-center py-10">
+                <CheckCircle className="w-8 h-8 text-primary mx-auto mb-3" />
+                <h2 className="text-base font-semibold text-foreground">Request submitted</h2>
+                <p className="text-sm text-muted-foreground mt-1">{TYPE_TOASTS[type]}</p>
+                <div className="mt-5 flex justify-center gap-2">
+                  <button onClick={onOpenTickets} className="h-9 px-4 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:opacity-90">View tickets</button>
+                  <button onClick={onDone} className="h-9 px-4 border border-border rounded-md text-sm font-medium hover:bg-muted">Back to overview</button>
+                </div>
               </div>
-              <h2 className="text-lg font-bold text-foreground mb-2">Request submitted</h2>
-              <p className="text-sm text-muted-foreground">{TYPE_TOASTS[type]}</p>
-              <button
-                onClick={onClose}
-                className="mt-6 px-6 py-2.5 bg-primary text-primary-foreground rounded-xl text-sm font-bold hover:opacity-90 transition-all"
-              >
-                Back to Support
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <div>
-                <label className="block text-sm font-semibold text-foreground mb-2">Type</label>
-                <Select value={type} onValueChange={setType}>
-                  <SelectTrigger className="w-full bg-background border border-input rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all h-9">
-                    <SelectValue placeholder="Select type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="suggestion">Suggestion</SelectItem>
-                    <SelectItem value="bug">Bug</SelectItem>
-                    <SelectItem value="report">Report</SelectItem>
-                    <SelectItem value="support">Support</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-foreground mb-2">Subject</label>
-                <input
-                  type="text"
-                  value={subject}
-                  onChange={e => setSubject(e.target.value)}
-                  placeholder="Briefly summarise your request"
-                  required
-                  className="w-full bg-background border border-input rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-foreground mb-2">Message</label>
-                <textarea
-                  value={message}
-                  onChange={e => setMessage(e.target.value)}
-                  placeholder="Describe your request in detail…"
-                  required
-                  rows={6}
-                  className="w-full bg-background border border-input rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all resize-none"
-                />
-              </div>
-              {hasOpenType && (
-                <p className="text-sm text-destructive bg-destructive/10 rounded-xl px-4 py-3">
-                  You already have an open {type} ticket. You can still create tickets of other types while this one is open.
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-4 max-w-2xl">
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1.5">Type</label>
+                  <Select value={type} onValueChange={setType}>
+                    <SelectTrigger className={field + ' h-10'}>
+                      <SelectValue placeholder="Select type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="support">Support</SelectItem>
+                      <SelectItem value="bug">Bug</SelectItem>
+                      <SelectItem value="suggestion">Suggestion</SelectItem>
+                      <SelectItem value="report">Report</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1.5">Subject</label>
+                  <input type="text" value={subject} onChange={e => setSubject(e.target.value)} placeholder="Briefly summarise your request" required className={field + ' h-10'} />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1.5">Message</label>
+                  <textarea value={message} onChange={e => setMessage(e.target.value)} placeholder="Describe your request in detail…" required rows={7} className={field + ' py-2.5 resize-none'} />
+                </div>
+                {/* Reserved line so the warning appearing doesn't push the button down. */}
+                <p className={'min-h-[2.5rem] text-xs rounded-md px-3 py-2 ' + (hasOpenType ? 'text-destructive bg-destructive/10' : openTypes.length > 0 ? 'text-muted-foreground bg-muted/50' : 'invisible')}>
+                  {hasOpenType
+                    ? 'You already have an open ' + type + ' ticket. You can still create tickets of other types while this one is open.'
+                    : openTypes.length > 0 ? 'You have open ' + openTypes.join(', ') + ' ticket(s). You can still submit a ' + type + ' ticket.' : '.'}
                 </p>
-              )}
-              {openTypes.length > 0 && !hasOpenType && (
-                <p className="text-xs text-muted-foreground bg-muted/50 rounded-xl px-4 py-2">
-                  You have open {openTypes.join(', ')} ticket(s). You can still submit a {type} ticket.
-                </p>
-              )}
-              <button
-                type="submit"
-                disabled={submitting || hasOpenType}
-                className="w-full py-3 bg-primary text-primary-foreground rounded-xl text-sm font-bold hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                {submitting ? <><Loader2 className="w-4 h-4 animate-spin" /> Submitting…</> : 'Submit'}
-              </button>
-            </form>
-          )}
+                <button
+                  type="submit"
+                  disabled={submitting || hasOpenType}
+                  className="h-10 px-5 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+                >
+                  {submitting ? <><Loader2 className="w-4 h-4 animate-spin" /> Submitting…</> : <><Send className="w-4 h-4" /> Submit</>}
+                </button>
+              </form>
+            )}
+          </SupportSection>
+          <SupportSection title="Before you send" description="These details help us fix things on the first reply.">
+            <ul className="space-y-2 text-sm text-muted-foreground">
+              <li>• What you were trying to do, and what happened instead.</li>
+              <li>• The page you were on and roughly when it happened.</li>
+              <li>• For bugs: whether it happens every time.</li>
+              <li>• You can attach screenshots in the ticket chat after sending.</li>
+            </ul>
+          </SupportSection>
         </div>
       </div>
     </div>
   );
 };
+
+const UpdatesView: React.FC = () => (
+  <div className={SCROLL}>
+    <div className={PAD + ' py-6'}>
+      <UpdateLogSection />
+    </div>
+  </div>
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Page
+// ─────────────────────────────────────────────────────────────────────────────
 
 const Support: React.FC = () => {
   // Subscribe to language changes so dates/numbers and auto-translated JSX update straight away with no refresh.
@@ -702,7 +791,7 @@ const Support: React.FC = () => {
 
   type NavState = { view: View; faqId?: string; catId?: SupportCategoryId; guideId?: string };
   const readUrl = (): NavState => {
-    const v: View = urlView === 'faqs' || urlView === 'resources' || urlView === 'submit' || urlView === 'updates' ? urlView : 'main';
+    const v: View = urlView === 'faqs' || urlView === 'resources' || urlView === 'submit' || urlView === 'updates' || urlView === 'tickets' ? urlView : 'main';
     const cat = resolveCategoryId(urlCat);
     const guide = urlGuide && findGuide(urlGuide) ? urlGuide : undefined;
     return {
@@ -729,7 +818,7 @@ const Support: React.FC = () => {
   const openFaqs = (faqId?: string, catId?: string) => go({ view: 'faqs', faqId, catId: resolveCategoryId(catId) });
   const openResources = (catId?: string, guideId?: string) => go({ view: 'resources', catId: resolveCategoryId(catId) || findGuide(guideId)?.catId, guideId });
   const openSubmit = () => { setView('submit'); };
-  const openTickets = () => { navigate('/settings?tab=tickets'); };
+  const openTickets = () => { setView('tickets'); };
   const openAi = () => { navigate('/ai-chat'); };
 
   useEffect(() => { trackPageVisit('support'); }, []);
@@ -749,23 +838,21 @@ const Support: React.FC = () => {
     return () => { cancelled = true; };
   }, []);
 
+  let body: React.ReactNode;
   if (view === 'faqs') {
-    return (
+    body = (
       <FAQsView
         key={nav.key}
-        onClose={() => setView('main')}
         initialFaqId={nav.faqId}
         initialCatId={nav.faqId ? undefined : nav.catId}
         onOpenGuide={id => openResources(undefined, id)}
         onSubmit={openSubmit}
       />
     );
-  }
-  if (view === 'resources') {
-    return (
+  } else if (view === 'resources') {
+    body = (
       <ResourcesView
         key={nav.key}
-        onClose={() => setView('main')}
         initialCatId={nav.catId}
         initialGuideId={nav.guideId}
         onOpenFaq={id => openFaqs(id)}
@@ -773,41 +860,39 @@ const Support: React.FC = () => {
         onSubmit={openSubmit}
       />
     );
-  }
-  if (view === 'submit') return <SubmitView onClose={() => setView('main')} />;
-  if (view === 'tickets') return <MyTicketsView onClose={() => setView('main')} />;
-  if (view === 'updates') return <UpdatesView onClose={() => setView('main')} />;
-
-  return (
-    <div className="support-page min-h-0 min-w-0 flex-1 overflow-y-auto bg-background/50">
-      <header className="px-4 sm:px-8 h-16 border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-30 flex items-center">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 flex-shrink-0 rounded-xl bg-primary/10 flex items-center justify-center">
-            <LifeBuoy className="w-5 h-5 text-primary" />
-          </div>
-          <h1 className="text-base font-bold text-foreground">Support</h1>
-        </div>
-      </header>
-      <div className="p-4 sm:p-6 w-full max-w-6xl mx-auto">
-        {supportEmail && (
-          <div className="mb-4 text-sm text-muted-foreground flex flex-wrap items-center gap-2 break-words">
-            <span>Prefer email? Reach us directly at</span>
-            <a href={`mailto:${supportEmail}`} className="text-primary font-medium hover:underline">
-              {supportEmail}
-            </a>
-          </div>
-        )}
-        <SupportContent
-          onOpenAi={openAi}
-          onOpenFaqs={openFaqs}
-          onOpenResources={openResources}
-          onOpenSubmit={openSubmit}
-          onOpenTickets={openTickets}
-        />
-        <div className="mt-8">
-          <UpdateLogSection />
+  } else if (view === 'submit') {
+    body = <SubmitView onDone={() => setView('main')} onOpenTickets={openTickets} />;
+  } else if (view === 'tickets') {
+    body = <MyTicketsView onSubmit={openSubmit} />;
+  } else if (view === 'updates') {
+    body = <UpdatesView />;
+  } else {
+    body = (
+      <div className={SCROLL}>
+        <div className={PAD + ' py-6'}>
+          <SupportContent
+            onOpenAi={openAi}
+            onOpenFaqs={openFaqs}
+            onOpenResources={openResources}
+            onOpenSubmit={openSubmit}
+            onOpenTickets={openTickets}
+          />
+          {supportEmail && (
+            <p className="mt-6 text-sm text-muted-foreground flex flex-wrap items-center gap-2 break-words">
+              <Mail className="w-4 h-4" />
+              <span>Prefer email? Reach us directly at</span>
+              <a href={`mailto:${supportEmail}`} className="text-primary font-medium hover:underline">{supportEmail}</a>
+            </p>
+          )}
         </div>
       </div>
+    );
+  }
+
+  return (
+    <div className="support-page h-full min-h-0 min-w-0 flex-1 flex flex-col overflow-hidden bg-background">
+      <PageHeader view={view} onChange={setView} />
+      {body}
     </div>
   );
 };

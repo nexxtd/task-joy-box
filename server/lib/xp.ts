@@ -116,14 +116,21 @@ async function userTz(userId: number, override?: number | null): Promise<number>
   return Number(p.tz_offset) || 0;
 }
 
+// Short cache: the XP summary is polled every 30 s. The mascot endpoints read
+// the plan fresh, so a Pro upgrade unlocks every character immediately instead
+// of leaving the old (Free) choice on screen for a minute.
 const tierCache = new Map<number, { tier: MascotTier; ts: number }>();
-export async function userMascotTier(userId: number): Promise<MascotTier> {
+export function clearMascotTierCache(userId?: number) {
+  if (userId == null) tierCache.clear(); else tierCache.delete(userId);
+}
+export async function userMascotTier(userId: number, fresh = false): Promise<MascotTier> {
   const hit = tierCache.get(userId);
-  if (hit && Date.now() - hit.ts < 60_000) return hit.tier;
+  if (!fresh && hit && Date.now() - hit.ts < 15_000) return hit.tier;
   let tier: MascotTier = 'free';
   try {
     const plan = await resolveEffectiveUserPlan(userId);
-    tier = normalizeMascotTier(plan.tier, ['active', 'trialing'].includes(String(plan.status)));
+    tier = // Same rule as /api/auth/me (which the rest of the app reads): the effective tier counts unless the plan is inactive.
+    tier = normalizeMascotTier(plan.tier, String(plan.status) !== 'inactive');
   } catch { tier = 'free'; }
   tierCache.set(userId, { tier, ts: Date.now() });
   return tier;
@@ -356,7 +363,8 @@ export async function getXpHistory(userId: number, daysIn: unknown, tzOverride?:
 export async function getMascotState(userId: number) {
   const [profile, tier, cfg, totalRes] = await Promise.all([
     getProfile(userId),
-    userMascotTier(userId),
+    // Always the current plan: what the wardrobe unlocks must match what Billing says.
+    userMascotTier(userId, true),
     loadXpConfig(),
     ensureXpTables().then(() => pool.query('SELECT COALESCE(SUM(amount), 0)::int AS total FROM xp_ledger WHERE user_id = $1', [userId])),
   ]);

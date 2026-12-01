@@ -1,13 +1,13 @@
 /* Planora mascot + XP widgets. Animations are short and switch off for
    prefers-reduced-motion and the app's .reduce-motion class. */
 .mascot { display: inline-block; position: relative; line-height: 0; }
-.mascot svg { overflow: visible; display: block; }
-.mascot-bob { animation: mascot-bob 3.2s ease-in-out infinite; transform-origin: 60px 112px; }
-.mascot-blink { animation: mascot-blink 5s infinite; transform-box: fill-box; transform-origin: center; }
-.mascot-tail { animation: mascot-wag 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: 0% 100%; }
-.mascot-ear-l { animation: mascot-ear 6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
-.mascot-cheer .mascot-bob { animation: mascot-hop 0.9s cubic-bezier(.3,.7,.4,1.4) 2, mascot-bob 3.2s ease-in-out 1.8s infinite; }
-.mascot-sleepy .mascot-bob { animation-duration: 5s; }
+.mascot-still .mascot-img { animation: mascot-bob 3.2s ease-in-out infinite; transform-origin: 50% 100%; }
+.mascot-cheer .mascot-img { animation: mascot-hop 0.9s cubic-bezier(.3,.7,.4,1.4) 2, mascot-bob 3.2s ease-in-out 1.8s infinite; }
+.mascot-img { display: block; user-select: none; -webkit-user-drag: none; }
+/* Static placeholder (no pulsing) while a snapshot renders. */
+.mascot-loading { display: inline-block; border-radius: 999px; background: hsl(var(--muted) / .6); }
+.mascot-fallback { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; box-shadow: inset 0 -6px 14px rgba(0,0,0,.12); }
+@keyframes mascot-pulse { 0%, 100% { opacity: .45; } 50% { opacity: .9; } }
 
 @keyframes mascot-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
 @keyframes mascot-hop { 0%, 100% { transform: translateY(0) scale(1, 1); } 30% { transform: translateY(-10px) scale(.97, 1.04); } 60% { transform: translateY(0) scale(1.04, .96); } }
@@ -18,7 +18,7 @@
 .mascot-bubble {
   position: relative; background: hsl(var(--card)); color: hsl(var(--foreground));
   border: 1px solid hsl(var(--border)); border-radius: 14px; padding: 8px 12px;
-  font-size: 13px; line-height: 1.35; box-shadow: 0 4px 14px -6px rgba(0,0,0,.18);
+  font-size: 13px; line-height: 1.35;
   animation: mascot-pop .22s ease-out both; overflow-wrap: anywhere;
 }
 @keyframes mascot-pop { from { opacity: 0; transform: translateY(4px) scale(.97); } to { opacity: 1; transform: none; } }
@@ -40,3 +40,21 @@
 }
 html.reduce-motion .mascot *, html.reduce-motion .mascot-bubble, html.reduce-motion .levelup-backdrop,
 html.reduce-motion .levelup-card, html.reduce-motion .xp-bar > span { animation: none !important; transition: none !important; }
+
+/* Mascot page: locked tiles. (No gradients, hover lifts or flickering icons: they cost paint on scroll and moved tiles.) */
+.m3d-tile-locked .mascot-img { opacity: .4; filter: grayscale(1); }
+
+/* Cheer bubble (fixed, so it never moves the page) */
+.mascot-cheer-pop { animation: mascot-pop .22s ease-out both; }
+
+/* Level-up confetti */
+.levelup-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.levelup-confetti i { position: absolute; top: -12px; width: 8px; height: 12px; border-radius: 2px; opacity: 0; animation: levelup-fall 1.9s ease-in forwards; }
+@keyframes levelup-fall { 0% { opacity: 1; transform: translateY(0) rotate(0deg); } 100% { opacity: 0; transform: translateY(360px) rotate(540deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot-cheer-pop, .levelup-confetti { animation: none !important; transition: none !important; }
+  .levelup-confetti { display: none; }
+}
+html.reduce-motion .mascot-cheer-pop { animation: none !important; transition: none !important; }
+html.reduce-motion .levelup-confetti { display: none; }

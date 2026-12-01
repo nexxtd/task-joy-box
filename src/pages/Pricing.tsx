@@ -14,6 +14,10 @@ import {
 
 const RANK: Record<PlanTier, number> = { free: 0, premium: 1, pro: 2 };
 
+// Plans per currency for this session: revisiting Pricing paints instantly
+// from memory while fresh prices load in the background.
+const plansCache: Record<string, PlansResponse> = {};
+
 type CodePrices = Partial<Record<PlanTier, { newPrice?: number; error?: string }>>;
 
 const Pricing: React.FC = () => {
@@ -22,8 +26,8 @@ const Pricing: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const [period, setPeriod] = useState<BillingPeriod>(params.get('period') === 'yearly' ? 'yearly' : 'monthly');
   const [currency, setCurrency] = useState<string>(params.get('currency') || getPreferredCurrency());
-  const [data, setData] = useState<PlansResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<PlansResponse | null>(() => plansCache[currency] ?? null);
+  const [loading, setLoading] = useState(() => !plansCache[currency]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [category, setCategory] = useState<'personal' | 'organizations'>('personal');
   const [code, setCode] = useState<AppliedCode | null>(null);
@@ -32,10 +36,13 @@ const Pricing: React.FC = () => {
   const currentTier = (String(user?.subscriptionTier || 'free').toLowerCase() as PlanTier);
 
   const load = async (cur: string) => {
-    setLoading(true);
+    if (plansCache[cur]) setData(plansCache[cur]);
+    else setLoading(true);
     setLoadError(null);
     try {
       const d = await fetchPlans(cur);
+      plansCache[cur] = d;
+      plansCache[d.currency] = d;
       setData(d);
       if (d.currency !== cur) setCurrency(d.currency);
     } catch (e: any) {
@@ -88,21 +95,18 @@ const Pricing: React.FC = () => {
   const ICONS: Record<PlanTier, React.ElementType> = { free: Zap, premium: Crown, pro: Sparkles };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-background/50">
-      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8 sm:py-14">
-        {/* Hero */}
-        <div className="mx-auto mb-10 max-w-3xl text-center">
-          <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
-            <Crown className="h-7 w-7 text-primary" />
-          </div>
-          <h1 className="text-4xl font-black tracking-tight text-foreground sm:text-5xl">{data?.headline || 'Plans that grow with you'}</h1>
-          <p className="mx-auto mt-4 max-w-xl text-sm font-medium leading-relaxed text-muted-foreground sm:text-base">
+    <div className="h-full min-h-0 flex-1 overflow-y-auto bg-background">
+      <div className="w-full px-4 md:px-8 py-6">
+        {/* Header — same layout as every other app page */}
+        <div className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{data?.headline || 'Plans that grow with you'}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
             {data?.subheadline || 'Start free. Upgrade when you need more room, AI help and files.'}
           </p>
         </div>
 
         <div className="mb-6 flex justify-center">
-          <div className="inline-flex rounded-2xl border-2 border-border bg-card p-1">
+          <div className="inline-flex rounded-xl border border-border/60 bg-card p-1">
             {(['personal', 'organizations'] as const).map((c) => {
               const Icon = c === 'personal' ? User : Building2;
               return (
@@ -112,8 +116,8 @@ const Pricing: React.FC = () => {
                   onClick={() => setCategory(c)}
                   aria-pressed={category === c}
                   className={cn(
-                    'flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-colors duration-150',
-                    category === c ? 'bg-primary text-primary-foreground shadow-md' : 'text-muted-foreground hover:text-foreground',
+                    'flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors duration-150',
+                    category === c ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
                   <Icon className="h-4 w-4" />
@@ -133,10 +137,10 @@ const Pricing: React.FC = () => {
           <OrgPlans billingPeriod={period} />
         ) : loading && !data ? (
           <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
-            {[0, 1, 2].map((i) => <div key={i} className="h-[560px] animate-pulse rounded-[2.5rem] border-2 border-border bg-card motion-reduce:animate-none" />)}
+            {[0, 1, 2].map((i) => <div key={i} className="h-[560px] rounded-xl border border-border/60 bg-card" />)}
           </div>
         ) : loadError && !data ? (
-          <div className="mx-auto max-w-md rounded-[2rem] border-2 border-border bg-card p-8 text-center">
+          <div className="rounded-xl border border-border/60 bg-card p-5 text-center">
             <p className="text-sm text-muted-foreground">{loadError}</p>
             <button onClick={() => load(currency)} className="mt-4 inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-bold hover:bg-muted">
               <RefreshCw className="h-4 w-4" /> Try again
@@ -145,7 +149,7 @@ const Pricing: React.FC = () => {
         ) : data && (
           <>
             <div className={cn('grid grid-cols-1 items-stretch gap-8 md:grid-cols-3 transition-opacity duration-150', loading && 'opacity-60')}>
-              {data.plans.map((plan, i) => {
+              {data.plans.map((plan) => {
                 const Icon = ICONS[plan.id] || Zap;
                 const isCurrent = plan.id === currentTier;
                 const price = plan.prices[period];
@@ -160,14 +164,13 @@ const Pricing: React.FC = () => {
                   <div
                     key={plan.id}
                     className={cn(
-                      'relative flex flex-col rounded-[2.5rem] border-2 bg-card p-8 transition-all duration-300 animate-fade-in hover:-translate-y-1 hover:shadow-2xl motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-10',
-                      plan.popular ? 'z-10 border-emerald-500 shadow-2xl shadow-emerald-500/10 md:scale-[1.03]' : 'border-border hover:border-primary/30',
-                      isCurrent && 'ring-4 ring-primary/20',
+                      'relative flex flex-col rounded-xl border bg-card p-6 transition-colors sm:p-8',
+                      plan.popular ? 'border-emerald-500' : 'border-border/60 hover:border-primary/30',
+                      isCurrent && 'ring-2 ring-primary/30',
                     )}
-                    style={{ animationDelay: i * 100 + 'ms' }}
                   >
                     {badge && (
-                      <div className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-500 px-5 py-1.5 text-xs font-bold text-white shadow-xl">
+                      <div className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-500 px-4 py-1 text-xs font-semibold text-white">
                         {badge}
                       </div>
                     )}
@@ -175,13 +178,13 @@ const Pricing: React.FC = () => {
                       <span className="absolute right-6 top-6 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">Your plan</span>
                     )}
                     <div className="mb-8">
-                      <div className={cn('mb-6 flex h-14 w-14 items-center justify-center rounded-2xl', plan.popular ? 'bg-emerald-500/10' : 'bg-primary/10')}>
-                        <Icon className={cn('h-7 w-7', plan.popular ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary')} />
+                      <div className={cn('mb-4 flex h-10 w-10 items-center justify-center rounded-lg', plan.popular ? 'bg-emerald-500/10' : 'bg-primary/10')}>
+                        <Icon className={cn('h-5 w-5', plan.popular ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary')} />
                       </div>
-                      <h3 className="mb-2 text-3xl font-black text-foreground">{plan.name}</h3>
+                      <h3 className="mb-2 text-xl font-semibold text-foreground">{plan.name}</h3>
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                         {discounted != null && <span className="text-xl font-bold text-muted-foreground line-through">{money(price)}</span>}
-                        <span className="text-5xl font-black tracking-tight text-foreground">{money(discounted ?? price)}</span>
+                        <span className="text-4xl font-semibold tracking-tight text-foreground">{money(discounted ?? price)}</span>
                         {plan.id !== 'free' && <span className="text-sm font-bold text-muted-foreground">/{period === 'yearly' ? 'year' : 'month'}</span>}
                       </div>
                       <p className="mt-2 min-h-[1.25rem] text-xs font-medium text-muted-foreground">
@@ -196,12 +199,12 @@ const Pricing: React.FC = () => {
                       )}
                       <p className="mt-4 text-sm font-medium leading-relaxed text-muted-foreground">{plan.description}</p>
                     </div>
-                    <ul className="mb-10 flex-1 space-y-4">
+                    <ul className="mb-8 flex-1 space-y-3">
                       {plan.id !== 'free' && (
                         <li className="text-sm font-bold text-foreground">Everything in {plan.id === 'pro' ? (data.plans.find((p) => p.id === 'premium')?.name || 'Premium') : (data.plans.find((p) => p.id === 'free')?.name || 'Free')}, plus:</li>
                       )}
                       {plan.features.map((f, fi) => (
-                        <li key={fi} className="flex items-start gap-4 text-sm font-bold text-muted-foreground">
+                        <li key={fi} className="flex items-start gap-3 text-sm text-muted-foreground">
                           <div className={cn('mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full', plan.popular ? 'bg-emerald-500/10' : 'bg-primary/10')}>
                             <Check className={cn('h-3 w-3', plan.popular ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary')} />
                           </div>
@@ -218,11 +221,11 @@ const Pricing: React.FC = () => {
                         goCheckout(plan.id);
                       }}
                       className={cn(
-                        'w-full rounded-2xl py-4 text-sm font-black transition-all active:scale-95 motion-reduce:active:scale-100',
+                        'w-full rounded-lg py-3 text-sm font-semibold transition-colors',
                         isCurrent ? 'cursor-default bg-muted text-muted-foreground'
-                          : plan.popular ? 'bg-emerald-500 text-white shadow-xl shadow-emerald-500/20 hover:bg-emerald-600'
-                            : plan.id === 'free' ? 'border-2 border-border bg-background text-foreground hover:bg-muted'
-                              : 'bg-primary text-primary-foreground shadow-xl shadow-primary/10 hover:bg-primary/90',
+                          : plan.popular ? 'bg-emerald-500 text-white hover:bg-emerald-600'
+                            : plan.id === 'free' ? 'border border-border bg-background text-foreground hover:bg-muted'
+                              : 'bg-primary text-primary-foreground hover:bg-primary/90',
                       )}
                     >
                       {cta}
@@ -240,7 +243,7 @@ const Pricing: React.FC = () => {
               )}
               <Link
                 to={'/pricing/compare?period=' + period + '&currency=' + currency}
-                className="inline-flex items-center gap-2 rounded-2xl border-2 border-border bg-card px-6 py-3 text-sm font-black text-foreground transition-colors hover:border-primary/40 hover:bg-muted"
+                className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-5 py-2.5 text-sm font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-muted"
               >
                 Compare plans <ArrowRight className="h-4 w-4" />
               </Link>
@@ -250,9 +253,10 @@ const Pricing: React.FC = () => {
         )}
 
         {category === 'personal' && data && data.faq.length > 0 && (
-          <section className="mx-auto mt-16 max-w-3xl">
-            <h2 className="mb-4 text-center text-2xl font-black text-foreground">Questions</h2>
-            <Accordion type="single" collapsible className="rounded-[2rem] border-2 border-border bg-card px-6">
+          <section className="mt-12 rounded-xl border border-border/60 bg-card p-5">
+            <h2 className="text-base font-semibold text-foreground">Questions</h2>
+            <p className="mb-2 text-sm text-muted-foreground">Answers about billing, upgrades and cancelling.</p>
+            <Accordion type="single" collapsible>
               {data.faq.map((f, i) => (
                 <AccordionItem key={i} value={'faq-' + i} className={i === data.faq.length - 1 ? 'border-b-0' : ''}>
                   <AccordionTrigger className="text-left text-sm font-bold">{f.q}</AccordionTrigger>

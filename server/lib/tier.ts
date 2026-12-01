@@ -1,13 +1,14 @@
 export const TIER_RANK: Record<string, number> = { free: 0, premium: 1, pro: 2 };
 
 export function tierRank(tier?: string | null): number {
-  return TIER_RANK[String(tier || 'free').toLowerCase()] ?? 0;
+  return TIER_RANK[normalizeTier(tier)] ?? 0;
 }
 
 export type PlanTier = 'free' | 'premium' | 'pro';
 
+/** The one server-side tier normalizer (any casing / whitespace). */
 export function normalizeTier(tier?: string | null): PlanTier {
-  const t = String(tier || 'free').toLowerCase();
+  const t = String(tier || 'free').trim().toLowerCase();
   if (t === 'pro') return 'pro';
   if (t === 'premium') return 'premium';
   return 'free';

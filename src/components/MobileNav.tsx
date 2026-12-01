@@ -10,6 +10,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import NotificationBell from '@/components/NotificationBell';
 import { useFeatureEnabled } from '@/hooks/usePublicSettings';
+import { preloadAppPage } from '@/lib/appPages';
 
 const MobileNav: React.FC = () => {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -57,22 +58,29 @@ const MobileNav: React.FC = () => {
     { icon: FileText, label: t('Documents'), path: '/documents' },
     { icon: Users, label: T.nav_collaboration, path: '/collaboration' },
     { icon: BarChart3, label: T.nav_insights, path: '/insights' },
-    { icon: Smile, label: t('Mascot'), path: '/mascot' },
     ...(isFeatureEnabled('ai') ? [{ icon: Wand2, label: t('AI Assistant'), path: '/ai-chat' }] : []),
     { icon: LifeBuoy, label: t('Support'), path: '/support' },
     ...(user?.isAdmin ? [{ icon: ShieldCheck, label: t('Admin Panel'), path: '/admin' }] : []),
     { icon: CreditCard, label: T.nav_pricing, path: '/pricing' },
+    { icon: Smile, label: t('Mascot'), path: '/mascot' },
     { icon: Settings, label: T.nav_settings, path: '/settings' },
   ];
 
+  // Navigation commits inside a router transition; show the tapped tab as
+  // active immediately so the tap always has instant feedback.
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
+  useEffect(() => { setPendingPath(null); }, [location.pathname, location.search]);
+  const currentPath = pendingPath ?? location.pathname;
   const isActive = (path: string) => {
-    if (path === '/') return location.pathname === '/';
-    return location.pathname.startsWith(path);
+    if (path === '/') return currentPath === '/';
+    return currentPath.startsWith(path);
   };
 
-  const moreActive = moreItems.some(i => isActive(i.path)) || (managedOrgs.length > 0 && location.pathname.startsWith('/organizations'));
+  const moreActive = moreItems.some(i => isActive(i.path)) || (managedOrgs.length > 0 && currentPath.startsWith('/organizations'));
 
   const go = (path: string) => {
+    preloadAppPage(path);
+    setPendingPath(path.split('?')[0]);
     navigate(path);
     setMoreOpen(false);
   };
@@ -86,7 +94,7 @@ const MobileNav: React.FC = () => {
       {/* Mobile top bar — owns the status-area space so page headers never
           slide under a floating button. Desktop keeps its sidebar. */}
       <div
-        className="md:hidden flex items-center gap-2 border-b border-border bg-card/90 backdrop-blur-xl px-4 h-14 flex-shrink-0"
+        className="md:hidden flex items-center gap-2 border-b border-border bg-card px-4 h-14 flex-shrink-0"
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -111,7 +119,7 @@ const MobileNav: React.FC = () => {
 
       {/* Bottom tab bar — thumb-reachable, 44px+ targets, safe-area aware */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-card/95 backdrop-blur-xl"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-card"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         aria-label="Primary"
       >
@@ -122,16 +130,17 @@ const MobileNav: React.FC = () => {
               <button
                 key={item.path}
                 onClick={() => go(item.path)}
+                onTouchStart={() => preloadAppPage(item.path)}
                 aria-current={active ? 'page' : undefined}
                 className={`flex flex-col items-center justify-center gap-0.5 min-h-[56px] transition-colors ${
                   active ? 'text-primary' : 'text-muted-foreground'
                 }`}
               >
                 <item.icon className="w-5 h-5" />
-                <span className={`text-[10px] leading-none truncate max-w-full px-1 ${active ? 'font-bold' : 'font-medium'}`}>
+                <span className="text-[10px] leading-none truncate max-w-full px-1 font-medium">
                   {item.label}
                 </span>
-                {active && <div className="w-1 h-1 rounded-full bg-primary mt-0.5" />}
+                <div className={`w-1 h-1 rounded-full mt-0.5 ${active ? 'bg-primary' : 'bg-transparent'}`} aria-hidden="true" />
               </button>
             );
           })}
@@ -144,10 +153,10 @@ const MobileNav: React.FC = () => {
             }`}
           >
             <MoreHorizontal className="w-5 h-5" />
-            <span className={`text-[10px] leading-none font-medium ${moreActive ? 'font-bold' : ''}`}>
+            <span className="text-[10px] leading-none font-medium">
               {t('More')}
             </span>
-            {moreActive && <div className="w-1 h-1 rounded-full bg-primary mt-0.5" />}
+            <div className={`w-1 h-1 rounded-full mt-0.5 ${moreActive ? 'bg-primary' : 'bg-transparent'}`} aria-hidden="true" />
           </button>
         </div>
       </nav>
@@ -186,9 +195,9 @@ const MobileNav: React.FC = () => {
                   <button
                     key={item.path}
                     onClick={() => go(item.path)}
-                    className={`w-full flex items-center gap-3 px-3 py-3 min-h-[48px] text-sm rounded-xl transition-colors ${
+                    className={`w-full flex items-center gap-3 px-3 py-3 min-h-[48px] text-sm font-medium rounded-xl transition-colors ${
                       active
-                        ? 'bg-primary/10 text-primary font-semibold'
+                        ? 'bg-primary/10 text-primary'
                         : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                     }`}
                   >
@@ -201,7 +210,7 @@ const MobileNav: React.FC = () => {
 
               {managedOrgs.length > 0 && (
                 <div className="pt-3 mt-2 border-t border-border/60 space-y-0.5">
-                  <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                  <div className="px-3 pb-1 text-xs font-medium text-muted-foreground">
                     {t('Organizations')}
                   </div>
                   {managedOrgs.map(org => {
@@ -213,9 +222,9 @@ const MobileNav: React.FC = () => {
                       <button
                         key={org.id}
                         onClick={() => go(`/organizations?id=${org.id}`)}
-                        className={`w-full flex items-center gap-3 px-3 py-3 min-h-[48px] text-sm rounded-xl transition-colors ${
+                        className={`w-full flex items-center gap-3 px-3 py-3 min-h-[48px] text-sm font-medium rounded-xl transition-colors ${
                           active
-                            ? 'bg-primary/10 text-primary font-semibold'
+                            ? 'bg-primary/10 text-primary'
                             : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                         }`}
                       >

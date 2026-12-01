@@ -184,7 +184,7 @@ const DayView: React.FC<DayViewProps> = ({ date, slots, onSlotsChange, onSlotCli
         <div className="absolute inset-0 pointer-events-none z-20">
           {isSameDay(date, now) && (
             <div className="absolute left-[80px] right-0 z-20 pointer-events-none" style={{ top: `${currentTop}px` }}>
-              <div className="h-[3px] bg-gradient-to-r from-red-500 via-red-500/80 to-transparent relative shadow-lg shadow-red-500/40">
+              <div className="h-[3px] bg-red-500 relative">
                 <div className="absolute -left-[5px] -top-[5px] w-[13px] h-[13px] bg-red-500 rounded-full shadow-[0_0_12px_rgba(239,68,68,0.6)]" />
               </div>
             </div>
@@ -206,7 +206,7 @@ const DayView: React.FC<DayViewProps> = ({ date, slots, onSlotsChange, onSlotCli
 
           {dragGhost && (
             <div
-              className="absolute left-20 right-2 z-30 rounded-xl border-2 border-primary shadow-xl bg-primary/15 backdrop-blur-md"
+              className="absolute left-20 right-2 z-30 rounded-xl border-2 border-primary shadow-sm bg-primary/15"
               style={{ top: `${dragGhost.top}px`, height: `${Math.max(dragGhost.height, 22)}px`, pointerEvents: 'none' }}
             >
               <div className="px-3 py-1.5 h-full flex flex-col justify-center gap-0.5">

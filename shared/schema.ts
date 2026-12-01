@@ -1079,6 +1079,22 @@ export const creatorApplications = pgTable('creator_applications', {
   decidedBy: integer('decided_by'),
   decidedAt: timestamp('decided_at', { mode: 'string' }),
   createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+  /** JSON: the in-depth application answers (channels, niche, content plan, ...). */
+  answers: text('answers'),
+  /** Support ticket an admin opened with the applicant ("Start conversation"). */
+  ticketId: integer('ticket_id'),
+});
+
+/** Automatic referral milestone rewards already granted (one row per user + threshold). */
+export const referralMilestones = pgTable('referral_milestones', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  threshold: integer('threshold').notNull(),
+  name: text('name').notNull(),
+  credits: integer('credits').default(0).notNull(),
+  tier: text('tier'),
+  days: integer('days').default(0).notNull(),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
 });
 
 export const creatorEarnings = pgTable('creator_earnings', {

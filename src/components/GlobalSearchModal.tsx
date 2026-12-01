@@ -17,7 +17,7 @@ import {
 import { useBoardContext } from '@/context/BoardContext';
 import { useNotesContext } from '@/context/NotesContext';
 import { APP_PAGES } from '@/lib/appPages';
-import { DEFAULT_GALLERY_TEMPLATES } from '../../shared/defaultTemplates';
+import type { DefaultGalleryTemplate } from '../../shared/defaultTemplates';
 import { fetchTemplates as fetchTaskTemplates, fetchPublicTemplates as fetchPublicTaskTemplates } from '@/services/taskTemplateService';
 import { fetchNoteTemplates, fetchPublicNoteTemplates } from '@/services/noteTemplateService';
 import { loadShortcuts } from '@/lib/shortcuts';
@@ -57,6 +57,18 @@ export const GlobalSearchModal: React.FC = () => {
   const [milestones, setMilestones] = useState<Array<{ id: number; projectId: number; projectName: string; name: string; date: string; description?: string; completed?: boolean }>>([]);
   const [remoteTemplates, setRemoteTemplates] = useState<Array<{ uid: string; kind: 'task' | 'note'; name: string; title: string; description: string; tags: string[] }>>([]);
   const [loadingRemote, setLoadingRemote] = useState(false);
+  // The 70 kB default-template gallery is only needed while searching, so it
+  // is fetched the first time the modal opens instead of shipping in the boot
+  // bundle every page waits on.
+  const [defaultTemplates, setDefaultTemplates] = useState<DefaultGalleryTemplate[]>([]);
+  useEffect(() => {
+    if (!open || defaultTemplates.length) return;
+    let cancelled = false;
+    import('../../shared/defaultTemplates')
+      .then(m => { if (!cancelled) setDefaultTemplates(m.DEFAULT_GALLERY_TEMPLATES); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [open, defaultTemplates.length]);
 
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -218,7 +230,7 @@ export const GlobalSearchModal: React.FC = () => {
       });
     });
 
-    DEFAULT_GALLERY_TEMPLATES.forEach(def => {
+    defaultTemplates.forEach(def => {
       results.push({
         id: `tmpl-def-${def.id}`,
         category: 'templates',
@@ -264,7 +276,7 @@ export const GlobalSearchModal: React.FC = () => {
     });
 
     return results;
-  }, [board.tasks, board.columns, notesCtx.board.tasks, notesCtx.board.columns, projects, milestones, remoteTemplates]);
+  }, [board.tasks, board.columns, notesCtx.board.tasks, notesCtx.board.columns, projects, milestones, remoteTemplates, defaultTemplates]);
 
   const filtered = useMemo(() => {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -349,7 +361,7 @@ export const GlobalSearchModal: React.FC = () => {
       className="fixed inset-0 z-[100] flex items-start justify-center pt-[10vh] px-4"
       onClick={() => setOpen(false)}
     >
-      <div className="fixed inset-0 bg-background/75 backdrop-blur-sm animate-fade-in" />
+      <div className="fixed inset-0 bg-background/80 animate-fade-in" />
       <div
         onClick={e => e.stopPropagation()}
         onKeyDown={handleKeyDown}

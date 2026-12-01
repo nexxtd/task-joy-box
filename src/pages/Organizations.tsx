@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { PillSwitch } from '@/components/settings/SettingsUI';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { useSearchParams } from 'react-router-dom';
 import { CustomDateTimePicker, CustomSelect } from '@/components/shared/CustomPickers';
@@ -995,7 +996,7 @@ const Organizations: React.FC = () => {
           </div>
 
           <div>
-            <label className="text-xs font-bold text-muted-foreground uppercase">Organization Name</label>
+            <label className="text-xs font-medium text-muted-foreground">Organization Name</label>
             <input
               type="text"
               value={createName}
@@ -1006,7 +1007,7 @@ const Organizations: React.FC = () => {
           </div>
 
           <div>
-            <label className="text-xs font-bold text-muted-foreground uppercase">Plan Type</label>
+            <label className="text-xs font-medium text-muted-foreground">Plan Type</label>
             <div className="grid grid-cols-2 gap-2 mt-1.5">
               <button
                 type="button"
@@ -1039,7 +1040,7 @@ const Organizations: React.FC = () => {
 
           {createType === 'school' && (
             <div>
-              <label className="text-xs font-bold text-muted-foreground uppercase">Seat Capacity</label>
+              <label className="text-xs font-medium text-muted-foreground">Seat Capacity</label>
               <input
                 type="number"
                 min={1}
@@ -1120,7 +1121,7 @@ const Organizations: React.FC = () => {
               Your Memberships
             </p>
             {joinedOrganizations.map(org => (
-              <div key={org.id} className="p-3.5 rounded-2xl border border-border bg-card flex items-center justify-between gap-3">
+              <div key={org.id} className="p-3.5 rounded-xl border border-border/60 bg-card flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-foreground truncate">{org.name}</p>
                   <p className="text-xs text-muted-foreground capitalize">
@@ -1264,11 +1265,11 @@ const Organizations: React.FC = () => {
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-black text-foreground truncate">{orgDetail?.name || 'Organization'}</h1>
-              <span className="text-[10px] uppercase font-black tracking-wider px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">{orgDetail?.name || 'Organization'}</h1>
+              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary capitalize">
                 {orgDetail?.tier || 'Pro'}
               </span>
-              <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize">
                 {orgDetail?.type}
               </span>
             </div>
@@ -1316,7 +1317,7 @@ const Organizations: React.FC = () => {
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
             data-testid={`org-tab-${tab.id}`}
-            className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
               activeTab === tab.id
                 ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -1329,8 +1330,8 @@ const Organizations: React.FC = () => {
       </div>
 
       {/* Content Area */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 min-h-0">
-        {detailLoading ? (
+      <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 min-h-0">
+        {detailLoading && !orgDetail ? (
           <div className="flex justify-center py-16">
             <span className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
           </div>
@@ -1365,7 +1366,7 @@ const Organizations: React.FC = () => {
 
                 {/* Organization Invite Code Card */}
                 {isAdmin && orgDetail?.joinCode && (
-                  <div className="p-4 rounded-2xl border border-border bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="p-4 rounded-xl border border-border/60 bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                         Organization Join Code ({orgDetail.currentSeats} / {orgDetail.maxSeats} seats)
@@ -1390,7 +1391,7 @@ const Organizations: React.FC = () => {
                 )}
 
                 {/* Members Table */}
-                <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
+                <div className="rounded-xl border border-border/60 bg-card overflow-hidden shadow-xs">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
@@ -1546,7 +1547,7 @@ const Organizations: React.FC = () => {
                 ) : (
                   <div className="space-y-6">
                     {groups.map(group => (
-                      <div key={group.id} className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
+                      <div key={group.id} className="rounded-xl border border-border/60 bg-card overflow-hidden shadow-xs">
                         {/* Parent Group Header */}
                         <div className="p-4 sm:p-5 border-b border-border bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="space-y-1">
@@ -1628,7 +1629,7 @@ const Organizations: React.FC = () => {
                         {/* Sub-groups */}
                         <div className="p-4 sm:p-5 space-y-3">
                           <div className="flex items-center justify-between">
-                            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Sub-groups</p>
+                            <p className="text-xs font-medium text-muted-foreground tracking-wider">Sub-groups</p>
                             {canCreateSubgroupIn(group.id) && (
                               <button
                                 onClick={() => openCreateSubGroupModal(group)}
@@ -1823,7 +1824,7 @@ const Organizations: React.FC = () => {
                       const isGroupCollapsed = Boolean(collapsedGroups[group.id]);
                       const isDirectOver = dragOverTargetId === `list-direct-${group.id}`;
                       return (
-                        <div key={group.id} className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
+                        <div key={group.id} className="rounded-xl border border-border/60 bg-card overflow-hidden shadow-xs">
                           {/* Group Header with Expand/Collapse & Edit */}
                           <div className="p-4 border-b border-border bg-muted/20 flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
@@ -2190,20 +2191,20 @@ const Organizations: React.FC = () => {
 
             {/* ================= SETTINGS TAB (OWNER ONLY) ================= */}
             {activeTab === 'settings' && isOwner && (
-              <div className="space-y-6 w-full max-w-5xl">
-                <div className="border-b border-border pb-4">
-                  <h2 className="text-base font-bold text-foreground">Organization Settings</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+              <div className="space-y-6 w-full">
+                <div>
+                  <h2 className="text-xl font-semibold tracking-tight text-foreground">Organization Settings</h2>
+                  <p className="text-sm text-muted-foreground mt-0.5">
                     Manage organization name, plan tier, seat capacity, billing, administrators, and ownership.
                   </p>
                 </div>
 
                 {/* Organization Details Form */}
-                <div className="p-5 rounded-2xl border border-border bg-card space-y-4">
-                  <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">General Information</h3>
+                <div className="p-5 rounded-xl border border-border/60 bg-card space-y-4">
+                  <h3 className="text-base font-semibold text-foreground">General Information</h3>
 
                   <div>
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Organization Name</label>
+                    <label className="text-xs font-medium text-muted-foreground">Organization Name</label>
                     <input
                       type="text"
                       value={settingsName}
@@ -2228,11 +2229,11 @@ const Organizations: React.FC = () => {
                 </div>
 
                 {/* Plan Tier, Seat Capacity & Billing Checkout */}
-                <div className="p-5 rounded-2xl border border-border bg-card space-y-4">
+                <div className="p-5 rounded-xl border border-border/60 bg-card space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <CreditCard className="w-4 h-4 text-primary" />
-                      <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
+                      <h3 className="text-base font-semibold text-foreground">
                         Plan Tier, Seat Capacity & Billing
                       </h3>
                     </div>
@@ -2243,7 +2244,7 @@ const Organizations: React.FC = () => {
 
                   {!isFamily && (
                     <div>
-                      <label className="text-xs font-bold text-muted-foreground uppercase">Plan Tier</label>
+                      <label className="text-xs font-medium text-muted-foreground">Plan Tier</label>
                       <div className="grid grid-cols-2 gap-2 mt-1.5">
                         <button
                           type="button"
@@ -2270,7 +2271,7 @@ const Organizations: React.FC = () => {
                   )}
 
                   <div>
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Seat Capacity</label>
+                    <label className="text-xs font-medium text-muted-foreground">Seat Capacity</label>
                     <input
                       type="number"
                       min={isFamily ? 5 : Math.max(5, orgDetail?.currentSeats || 1)}
@@ -2392,22 +2393,15 @@ const Organizations: React.FC = () => {
                 </div>
 
                 {/* Group Admin Permissions & Organization Policies */}
-                <div className="p-5 rounded-2xl border border-border bg-card space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Sliders className="w-4 h-4 text-primary" />
-                      <div>
-                        <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                          Group Admin Permissions & Organization Policies
-                        </h3>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">
-                          Control what group/sub-group admins can do and customize privacy and join policies.
-                        </p>
-                      </div>
-                    </div>
+                <div className="p-5 rounded-xl border border-border/60 bg-card space-y-4">
+                  <div>
+                    <h3 className="text-base font-semibold text-foreground">Policies</h3>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      Decide what group admins can do and how members join and see each other.
+                    </p>
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="space-y-1">
                     {(
                       [
                         {
@@ -2483,33 +2477,22 @@ const Organizations: React.FC = () => {
                         item.key.startsWith('groupAdmins') &&
                         !orgSettings.groupAdminsEnabled;
                       return (
-                        <button
+                        <div
                           key={item.key}
-                          type="button"
-                          disabled={disabledByMaster}
-                          onClick={() => handleSaveAdminSettingToggle(item.key, !enabled)}
-                          className={`w-full flex items-center justify-between gap-4 p-3 rounded-xl border text-left transition-all ${
-                            enabled
-                              ? 'border-primary/25 bg-primary/5'
-                              : 'border-border bg-muted/20'
-                          } ${disabledByMaster ? 'opacity-45 cursor-not-allowed' : 'hover:border-primary/40'}`}
+                          className={`flex items-center justify-between gap-4 py-2.5 ${disabledByMaster ? 'opacity-50' : ''}`}
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-bold text-foreground">{item.label}</p>
-                            <p className="text-[11px] text-muted-foreground mt-0.5">{item.desc}</p>
+                            <p className="text-sm font-medium text-foreground">{item.label}</p>
+                            <p className="text-xs text-muted-foreground mt-0.5">{item.desc}</p>
                           </div>
-                          <div
-                            className={`w-10 h-5.5 rounded-full p-0.5 transition-colors flex-shrink-0 ${
-                              enabled ? 'bg-primary' : 'bg-muted-foreground/30'
-                            }`}
-                          >
-                            <div
-                              className={`w-4.5 h-4.5 rounded-full bg-white shadow-xs transition-transform ${
-                                enabled ? 'translate-x-4.5' : 'translate-x-0'
-                              }`}
-                            />
-                          </div>
-                        </button>
+                          <PillSwitch
+                            testId={`org-policy-${item.key}`}
+                            checked={!!enabled}
+                            disabled={disabledByMaster}
+                            onChange={() => handleSaveAdminSettingToggle(item.key, !enabled)}
+                            label={item.label}
+                          />
+                        </div>
                       );
                     })}
                   </div>
@@ -2517,9 +2500,9 @@ const Organizations: React.FC = () => {
 
                 {/* Administrators Management */}
                 {isOwner && (
-                  <div className="p-5 rounded-2xl border border-border bg-card space-y-4">
+                  <div className="p-5 rounded-xl border border-border/60 bg-card space-y-4">
                     <div>
-                      <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">Administrators</h3>
+                      <h3 className="text-base font-semibold text-foreground">Administrators</h3>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         Administrators can create groups, manage join codes, and kick members. Only owners can access billing and settings.
                       </p>
@@ -2581,8 +2564,8 @@ const Organizations: React.FC = () => {
 
                 {/* Transfer Ownership */}
                 {isOwner && (
-                  <div className="p-5 rounded-2xl border border-border bg-card space-y-4">
-                    <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">Transfer Ownership</h3>
+                  <div className="p-5 rounded-xl border border-border/60 bg-card space-y-4">
+                    <h3 className="text-base font-semibold text-foreground">Transfer Ownership</h3>
                     <p className="text-xs text-muted-foreground">
                       Transfer full ownership and billing control to another member of this organization. You will remain an administrator.
                     </p>

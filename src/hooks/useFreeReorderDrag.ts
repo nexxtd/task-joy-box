@@ -28,6 +28,10 @@ export function useFreeReorderDrag<T extends { id: string }>({
   const grabOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const rafRef = useRef<number | null>(null);
   const hasMovedRef = useRef(false);
+  // The items prop at the moment a reorder was committed. If the parent sends
+  // anything else afterwards (saved, rejected, or changed elsewhere) the
+  // optimistic preview is dropped so it can never get stuck.
+  const committedItemsRef = useRef<T[] | null>(null);
 
   const [dragId, setDragId] = useState<string | null>(null);
   const [previewOrder, setPreviewOrder] = useState<T[] | null>(null);
@@ -193,6 +197,7 @@ export function useFreeReorderDrag<T extends { id: string }>({
       const origIds = items.map((item) => item.id).join(',');
       const newIds = finalOrder.map((item) => item.id).join(',');
       if (origIds !== newIds) {
+        committedItemsRef.current = items;
         onReorder(finalOrder);
         // Keep previewOrder as finalOrder until parent items prop catches up
         // to avoid flicker "switch back" to original order before re-render
@@ -241,7 +246,8 @@ export function useFreeReorderDrag<T extends { id: string }>({
     if (previewOrder && !dragId) {
       const previewIds = previewOrder.map(i => i.id).join(',');
       const currentIds = items.map(i => i.id).join(',');
-      if (previewIds === currentIds) {
+      if (previewIds === currentIds || (committedItemsRef.current && items !== committedItemsRef.current)) {
+        committedItemsRef.current = null;
         setPreviewOrder(null);
         previewRef.current = null;
       }

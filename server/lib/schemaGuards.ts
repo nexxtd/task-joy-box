@@ -76,7 +76,7 @@ const BILLING_SQL = `
 const REFERRAL_TABLES = [
   'referral_codes', 'referral_profiles', 'referrals', 'referral_credit_ledger', 'referral_rewards',
   'creator_applications', 'creator_earnings', 'creator_payouts', 'referral_clicks', 'referral_devices',
-  'referral_signup_intents', 'referral_audit_log', 'creator_kit_files',
+  'referral_signup_intents', 'referral_audit_log', 'creator_kit_files', 'referral_milestones',
 ];
 
 const REFERRAL_SQL = `
@@ -168,6 +168,19 @@ const REFERRAL_SQL = `
           created_at TIMESTAMP DEFAULT NOW() NOT NULL
         );
         CREATE INDEX IF NOT EXISTS creator_applications_user_idx ON creator_applications(user_id, created_at);
+        ALTER TABLE creator_applications ADD COLUMN IF NOT EXISTS answers TEXT;
+        ALTER TABLE creator_applications ADD COLUMN IF NOT EXISTS ticket_id INTEGER;
+        CREATE TABLE IF NOT EXISTS referral_milestones (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          threshold INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          credits INTEGER NOT NULL DEFAULT 0,
+          tier TEXT,
+          days INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS referral_milestones_user_threshold_uniq ON referral_milestones(user_id, threshold);
         CREATE TABLE IF NOT EXISTS creator_earnings (
           id SERIAL PRIMARY KEY,
           creator_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

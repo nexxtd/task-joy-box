@@ -140,7 +140,7 @@ describe('mascot unlocks', () => {
     const by = (t: string) => MASCOT_SPECIES.filter(s => s.tier === t).map(s => s.id);
     expect(by('free')).toEqual(['red-panda']);
     expect(by('premium')).toEqual(['otter', 'owl', 'axolotl', 'corgi', 'cat']);
-    expect(by('pro')).toEqual(['capybara', 'octopus', 'beaver', 'fox']);
+    expect(by('pro')).toEqual(['capybara', 'octopus', 'beaver', 'fox', 'dragon']);
   });
   it('free keeps the red panda only; premium unlocks by level; pro unlocks all animals', () => {
     expect(isMascotItemUnlocked(redPanda, 'free', 1)).toBe(true);

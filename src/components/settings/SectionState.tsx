@@ -7,7 +7,7 @@ export function SectionHeader({ title, description, action }: { title: string; d
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+        <h2 className="text-xl font-semibold tracking-tight text-foreground">{title}</h2>
         {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
       </div>
       {action}
@@ -21,7 +21,7 @@ export function SectionSkeleton({ title, rows = 2 }: { title: string; rows?: num
       <SectionHeader title={title} />
       <span className="sr-only">Loading {title.toLowerCase()}</span>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className={`animate-pulse rounded-2xl border border-border bg-card motion-reduce:animate-none ${i === 0 ? 'h-32' : 'h-24'}`} />
+        <div key={i} className={`animate-pulse rounded-xl border border-border/60 bg-card motion-reduce:animate-none ${i === 0 ? 'h-32' : 'h-24'}`} />
       ))}
     </div>
   );
@@ -31,7 +31,7 @@ export function SectionError({ title, message, onRetry, retrying }: { title: str
   return (
     <div className="space-y-4">
       <SectionHeader title={title} />
-      <div role="alert" className="flex flex-col items-center rounded-2xl border border-border bg-card px-6 py-10 text-center">
+      <div role="alert" className="flex flex-col items-center rounded-xl border border-border/60 bg-card px-6 py-10 text-center">
         <div className="flex h-11 w-11 items-center justify-center rounded-full bg-destructive/10">
           <AlertCircle className="h-5 w-5 text-destructive" />
         </div>

@@ -147,34 +147,9 @@
   }
 }
 
-/* Resting hint: no button chrome — a faint shadow fades down from the top edge
-   (short vertically) so the spot is discoverable. The button itself appears on
-   hover, focus, or while the popover is open. */
-.split-screen-trigger::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 50%;
-  width: 4.5rem;
-  height: 1.25rem;
-  transform: translateX(-50%);
-  border-radius: 0 0 999px 999px;
-  background: linear-gradient(to bottom, hsl(0 0% 0% / 0.22), transparent);
-  filter: blur(5px);
-  pointer-events: none;
-  transition: opacity 150ms ease;
-}
-
-.dark .split-screen-trigger::before {
-  background: linear-gradient(to bottom, hsl(0 0% 0% / 0.6), transparent);
-}
-
-.split-screen-trigger:hover::before,
-.split-screen-trigger[data-open="true"]::before,
-.split-screen-trigger:focus-within::before {
-  opacity: 0;
-}
-
+/* The split-screen handle is invisible until hovered/focused. The old
+   blurred grey "hint" pseudo-element showed as a stray grey bar at the top
+   centre of every page (and cost a filter repaint), so it was removed. */
 .split-screen-toggle {
   opacity: 0;
   transition: opacity 150ms ease;
@@ -189,13 +164,29 @@
 
 @media (hover: none), (pointer: coarse) {
   .split-screen-toggle { opacity: 1; }
-  .split-screen-trigger::before { display: none; }
 }
 
 /* Pages respond to their own available width, including split-screen panes. */
 .app-page-viewport {
   container: app-page / inline-size;
   overscroll-behavior: contain;
+}
+
+/* No layout shift on interaction: page-level scroll containers always reserve
+   the scrollbar's space, so expanding an FAQ item, switching a tab or toggling
+   a filter (which can make the scrollbar appear/disappear) never shifts the
+   page sideways. Only vertical scrollers inside the page area are affected. */
+.app-page-viewport,
+.app-page-viewport :is(.overflow-y-auto, .overflow-auto, .overflow-y-scroll) {
+  scrollbar-gutter: stable;
+}
+
+/* Long pages: let the browser skip layout/paint for offscreen sections. Put
+   .cv-auto on big cards/sections below the fold; the size hint keeps the
+   scrollbar stable while they are skipped. */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 360px;
 }
 
 .app-page-viewport > * {
@@ -276,9 +267,9 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
-.app-page-viewport > * {
-  animation: page-enter-fade 160ms ease-out;
-}
+/* Pages appear instantly on navigation (no entry fade): the user asked for
+   zero perceived loading time, and a fade reads as a loading delay. The
+   keyframes stay for components that opt in explicitly. */
 
 /* Tactile press feedback on buttons (skips drag handles). Zero specificity
    via :where() so any Tailwind transition/transform class still wins. */

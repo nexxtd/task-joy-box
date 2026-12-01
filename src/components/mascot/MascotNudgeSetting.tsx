@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BellRing } from 'lucide-react';
 import { CustomSelect } from '@/components/shared/CustomPickers';
 import { toast } from '@/hooks/use-toast';
-import { refreshXp, useXpSummary } from './useXp';
+import { applyMascotState, refreshXp, useXpSummary, type MascotState } from './useXp';
 import { mascotName, type NudgeFrequency } from '../../../shared/mascots';
 
 const OPTIONS: Array<{ value: NudgeFrequency; label: string }> = [
-  { value: 'off', label: 'Off' },
+  { value: 'off', label: 'Off (only celebrates finished work)' },
   { value: 'low', label: 'Low (1 a day)' },
   { value: 'normal', label: 'Normal (up to 3 a day)' },
   { value: 'high', label: 'High (up to 6 a day)' },
@@ -15,19 +15,15 @@ const OPTIONS: Array<{ value: NudgeFrequency; label: string }> = [
 /** Mascot page: how often the mascot nudges you. */
 export const MascotNudgeSetting: React.FC<{ className?: string }> = ({ className = '' }) => {
   const { summary } = useXpSummary();
-  const [value, setValue] = useState<NudgeFrequency>('normal');
+  // Seeded from the shared XP summary: no separate request, no flash of the wrong value.
+  const [value, setValue] = useState<NudgeFrequency>(summary?.nudgeFrequency || 'normal');
   const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    fetch('/api/xp/mascot', { credentials: 'include' })
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (alive && d) setValue(d.nudgeFrequency || 'normal'); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
+  const touched = useRef(false);
+  useEffect(() => { if (!touched.current && summary?.nudgeFrequency) setValue(summary.nudgeFrequency); }, [summary?.nudgeFrequency]);
 
   const change = async (next: string) => {
     const prev = value;
+    touched.current = true;
     setValue(next as NudgeFrequency);
     setSaving(true);
     try {
@@ -35,7 +31,9 @@ export const MascotNudgeSetting: React.FC<{ className?: string }> = ({ className
         method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nudgeFrequency: next }),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Save failed');
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Save failed');
+      if (data?.mascot) applyMascotState({ ...(data as MascotState), nudgeFrequency: next as NudgeFrequency });
       toast({ title: 'Saved', duration: 1500 });
       void refreshXp();
     } catch (e) {
@@ -48,20 +46,20 @@ export const MascotNudgeSetting: React.FC<{ className?: string }> = ({ className
 
   const name = mascotName(summary?.mascot);
   return (
-    <div className={'p-4 bg-card border border-border rounded-2xl ' + className}>
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-start gap-3 flex-1 min-w-[200px]">
-          <span className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><BellRing className="h-4 w-4" /></span>
+    <section className={'rounded-xl border border-border/60 bg-card p-5 ' + className} aria-label="Mascot reminders">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <div className="flex items-start gap-3 flex-1 min-w-[220px]">
+          <BellRing className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-foreground">Mascot reminders</p>
-            <p className="text-xs text-muted-foreground">How often {name} nudges you about tasks due today, your streak in the evening and Deep Focus. Reminders only arrive between 8:00 and 22:00.</p>
+            <h2 className="text-base font-semibold text-foreground">Reminders and cheers</h2>
+            <p className="text-sm text-muted-foreground">How often {name} checks in: a daily greeting, nudges about tasks due today, your streak in the evening and Deep Focus. Only between 8:00 and 22:00. Celebrations when you finish something always show.</p>
           </div>
         </div>
-        <div className="w-full sm:w-56">
+        <div className="w-full sm:w-64">
           <CustomSelect ariaLabel="Mascot reminder frequency" value={value} options={OPTIONS} onChange={change} disabled={saving} size="sm" />
         </div>
       </div>
-    </div>
+    </section>
   );
 };
 

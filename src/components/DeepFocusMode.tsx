@@ -757,7 +757,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
       <div
-        className={`absolute inset-0 transition-colors duration-700 ${isRunning ? 'bg-slate-950/60' : 'bg-slate-950/35'} backdrop-blur-md`}
+        className={`absolute inset-0 transition-colors duration-700 ${isRunning ? 'bg-slate-950/70' : 'bg-slate-950/50'}`}
         onClick={() => { if (!isRunning) close(); }}
       />
 
@@ -788,20 +788,23 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
       )}
 
       <div
-        className="relative z-10 w-[96vw] sm:w-full sm:max-w-6xl h-[92vh] flex overflow-hidden rounded-3xl shadow-2xl bg-card/95 supports-[backdrop-filter]:bg-card/90 backdrop-blur-xl border border-border/60 animate-in fade-in-0 zoom-in-95 duration-300"
+        className="relative z-10 w-[96vw] sm:w-full sm:max-w-4xl lg:max-w-[calc(56rem+1rem+20rem)] h-[92vh] flex gap-4 animate-in fade-in-0 zoom-in-95 duration-300"
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex-1 min-w-0 flex flex-col">
+        {/* Main focus card. The side view is a separate card in its own column
+            (own border, background and scroll), never drawn over this one; its
+            column is always reserved, so showing or hiding it never moves this card. */}
+        <div className="h-full min-w-0 flex-1 flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-card shadow-2xl">
         <div className="relative flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-border/60">
           <div className="flex items-center gap-3 min-w-0">
-            <div className={`relative w-10 h-10 rounded-2xl bg-gradient-to-br from-primary/25 to-primary/5 flex items-center justify-center flex-shrink-0 ring-1 ring-primary/20 ${isRunning ? 'shadow-[0_0_24px_-4px_hsl(var(--primary)/0.6)]' : ''} transition-shadow duration-500`}>
+            <div className="relative w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
               <Brain className="w-5 h-5 text-primary" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-sm font-bold text-foreground truncate">Deep Focus</h2>
-                <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide flex-shrink-0 ${isRunning ? 'bg-primary/15 text-primary' : timeLeft < totalSecs && timeLeft > 0 ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'bg-muted text-muted-foreground'}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${isRunning ? 'bg-primary animate-pulse' : timeLeft < totalSecs && timeLeft > 0 ? 'bg-amber-500' : 'bg-muted-foreground/60'}`} />
+                <h2 className="text-base font-semibold text-foreground truncate">Deep Focus</h2>
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium flex-shrink-0 ${isRunning ? 'bg-primary/15 text-primary' : timeLeft < totalSecs && timeLeft > 0 ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'bg-muted text-muted-foreground'}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isRunning ? 'bg-primary' : timeLeft < totalSecs && timeLeft > 0 ? 'bg-amber-500' : 'bg-muted-foreground/60'}`} />
                   {isRunning ? 'In session' : timeLeft < totalSecs && timeLeft > 0 ? 'Paused' : 'Ready'}
                 </span>
               </div>
@@ -811,19 +814,18 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
             </div>
           </div>
           <div className="flex items-center gap-1 flex-shrink-0">
-            {progressCollapsed && (
-              <button
-                type="button"
-                onClick={() => setProgressCollapsed(false)}
-                title="Expand side panel"
-                aria-label="Expand side panel"
-                aria-expanded={false}
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted text-xs font-semibold text-foreground transition-colors"
-              >
-                <PanelRightOpen className="w-3.5 h-3.5 text-primary" />
-                <span className="hidden sm:inline">Side view</span>
-              </button>
-            )}
+            {/* Always rendered so the header never reflows when the side view opens or closes. */}
+            <button
+              type="button"
+              onClick={() => setProgressCollapsed(!progressCollapsed)}
+              title={progressCollapsed ? 'Show side view' : 'Hide side view'}
+              aria-label={progressCollapsed ? 'Show side view' : 'Hide side view'}
+              aria-expanded={!progressCollapsed}
+              className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${progressCollapsed ? 'border-border bg-muted/40 hover:bg-muted text-foreground' : 'border-primary/30 bg-primary/10 text-primary'}`}
+            >
+              <PanelRightOpen className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Side view</span>
+            </button>
             <button
               onClick={close}
               aria-label="Close Deep Focus"
@@ -837,7 +839,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
         <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="p-4 sm:p-8 space-y-8 pb-24 max-w-3xl mx-auto w-full">
           <div className="flex flex-col items-center">
-              <div className={`relative w-60 h-60 sm:w-72 sm:h-72 lg:w-80 lg:h-80 max-w-[78vw] max-h-[78vw] mb-8 rounded-full transition-shadow duration-1000 ${isRunning ? 'shadow-[0_0_90px_-30px_hsl(var(--primary)/0.4)]' : ''}`}>
+              <div className="relative w-60 h-60 sm:w-72 sm:h-72 lg:w-80 lg:h-80 max-w-[78vw] max-h-[78vw] mb-8 rounded-full">
               <div className="absolute inset-3 rounded-full bg-gradient-to-b from-muted/40 to-transparent" aria-hidden="true" />
               <svg className="relative w-full h-full -rotate-90" viewBox="0 0 190 190">
                 <defs>
@@ -869,7 +871,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground mb-1">{isRunning ? 'Focusing' : timeLeft < totalSecs && timeLeft > 0 ? 'Paused' : 'Ready'}</div>
+                <div className="text-xs font-medium text-muted-foreground mb-1">{isRunning ? 'Focusing' : timeLeft < totalSecs && timeLeft > 0 ? 'Paused' : 'Ready'}</div>
                 <div className="text-6xl sm:text-7xl font-light tracking-tight tabular-nums text-foreground">{Math.floor(timeLeft / 60).toString().padStart(2, '0')}:{(timeLeft % 60).toString().padStart(2, '0')}</div>
                 <div className="text-xs mt-1 text-muted-foreground">{pillLabel}</div>
               </div>
@@ -1415,8 +1417,8 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
             </div>
           )}
 
-          {/* Phone: compact summary (the side panel is desktop-only). */}
-          <div className={`md:hidden grid-cols-3 gap-2 ${progressCollapsed ? 'hidden' : 'grid'}`}>
+          {/* Phones and narrow windows: compact summary (the side view needs a wide screen). */}
+          <div className={`lg:hidden grid-cols-3 gap-2 ${progressCollapsed ? 'hidden' : 'grid'}`}>
             {[
               { label: 'Focus min', value: focusMinutesToday },
               { label: 'Sessions', value: todayStats.sessionsCompleted ?? todayStats.sessions },
@@ -1426,7 +1428,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
             ].map(stat => (
               <div key={stat.label} className="rounded-xl border border-border/70 bg-muted/20 px-3 py-2 min-w-0">
                 <div className="text-lg font-bold text-foreground tabular-nums truncate">{stat.value}</div>
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground truncate">{stat.label}</div>
+                <div className="text-xs text-muted-foreground truncate">{stat.label}</div>
               </div>
             ))}
           </div>
@@ -1434,16 +1436,33 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
         </div>
         </div>
 
-        {/* Side view: today's progress. Collapsible; state persists with the other Deep Focus sections. */}
+        {/* Side view: today's progress. A detached card in its own column with its own
+            scroll, so it never shares borders, background or scrolling with the focus card.
+            Hidden state keeps the column (a quiet placeholder) so nothing jumps. */}
+        {progressCollapsed && (
+          <div className="hidden lg:flex w-80 flex-shrink-0 h-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border/70 bg-card/60 p-6 text-center">
+            <PanelRightOpen className="w-5 h-5 text-muted-foreground" />
+            <p className="text-sm font-medium text-foreground">Side view hidden</p>
+            <p className="text-xs text-muted-foreground">Shows today's focus goal, streak, your mascot and what's still due.</p>
+            <button
+              type="button"
+              onClick={() => setProgressCollapsed(false)}
+              aria-expanded={false}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+            >
+              Show side view
+            </button>
+          </div>
+        )}
         <aside
           aria-label="Today's progress"
-          className={`hidden md:flex flex-col flex-shrink-0 border-l border-border/70 bg-muted/20 overflow-hidden transition-[width] duration-300 ease-out ${progressCollapsed ? 'w-0 border-l-0' : 'w-80'}`}
+          className={`${progressCollapsed ? 'hidden' : 'hidden lg:flex'} w-80 flex-shrink-0 h-full flex-col min-h-0 rounded-2xl border border-border/60 bg-card shadow-2xl overflow-hidden`}
         >
           <div className="w-80 h-full flex flex-col min-h-0">
-            <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border/70">
+            <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border/60">
               <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-foreground truncate">Today's Progress</h3>
-                <p className="text-[11px] text-muted-foreground truncate">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</p>
+                <h3 className="text-sm font-semibold text-foreground truncate">Today's progress</h3>
+                <p className="text-xs text-muted-foreground truncate">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · your day at a glance</p>
               </div>
               <button
                 type="button"
@@ -1451,14 +1470,14 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                 title="Hide side view"
                 aria-label="Hide side view"
                 aria-expanded={true}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
               >
-                <ChevronsLeft className="w-4 h-4" />
-                <span className="hidden sm:inline">Hide</span>
+                <ChevronsLeft className="w-4 h-4 rotate-180" />
+                <span>Hide</span>
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-5">
               {/* Mascot slot (renders only if the XP feature ships a Mascot component) */}
               {Mascot && (
                 <React.Suspense fallback={null}>
@@ -1506,7 +1525,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                   <div key={stat.label} className="rounded-xl border border-border/70 bg-card px-3 py-2.5 min-w-0">
                     <div className="flex items-center gap-1.5 text-muted-foreground min-w-0">
                       <stat.icon className="w-3.5 h-3.5 flex-shrink-0" />
-                      <span className="text-[10px] font-semibold uppercase tracking-wide truncate">{stat.label}</span>
+                      <span className="text-xs font-medium truncate">{stat.label}</span>
                     </div>
                     <div className="text-xl font-bold text-foreground tabular-nums mt-0.5 truncate">{stat.value}</div>
                   </div>
@@ -1516,7 +1535,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
               {/* Last 7 days */}
               {Array.isArray(todayStats.last7) && todayStats.last7.length > 0 && (
                 <div className="rounded-xl border border-border/70 bg-card p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-2 truncate">Focus minutes · last 7 days</div>
+                  <div className="text-xs font-medium text-muted-foreground mb-2 truncate">Focus minutes · last 7 days</div>
                   <div className="flex items-end gap-1.5 h-16">
                     {todayStats.last7.map((d, i) => {
                       const max = Math.max(1, ...todayStats.last7!.map(x => x.minutes));
@@ -1543,7 +1562,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                   <div className="flex items-center justify-between gap-2 min-w-0">
                     <div className="flex items-center gap-1.5 text-muted-foreground min-w-0">
                       <ListChecks className="w-3.5 h-3.5 flex-shrink-0" />
-                      <span className="text-[10px] font-semibold uppercase tracking-wide truncate">Current task</span>
+                      <span className="text-xs font-medium truncate">Current task</span>
                     </div>
                     {effectiveSubtasks.length > 0 && (
                       <span className="text-[10px] font-semibold text-muted-foreground tabular-nums flex-shrink-0">{subtaskDoneCount}/{effectiveSubtasks.length}</span>
@@ -1581,7 +1600,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
 
               {/* Completed today */}
               <div className="space-y-1.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground truncate">Completed today</div>
+                <div className="text-xs font-medium text-muted-foreground truncate">Completed today</div>
                 {tasksDoneToday.length === 0 ? (
                   <p className="text-[11px] text-muted-foreground">Nothing finished yet — this session can be the first.</p>
                 ) : (
@@ -1597,7 +1616,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
               {/* Up next */}
               {dueTodayOpen.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground truncate">Still due today</div>
+                  <div className="text-xs font-medium text-muted-foreground truncate">Still due today</div>
                   {dueTodayOpen.slice(0, 6).map(t => (
                     <button
                       key={t.id}

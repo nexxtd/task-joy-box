@@ -55,7 +55,7 @@ const BASE_SHORTCUT_ACTIONS: ShortcutAction[] = [
   { id: 'settings-shortcuts', label: 'Settings: Shortcuts', kind: 'navigate', path: '/settings?section=shortcuts', category: 'settings', description: 'Manage keyboard shortcuts' },
   { id: 'settings-templates', label: 'Settings: Templates', kind: 'navigate', path: '/settings?tab=templates', category: 'settings', description: 'Browse, create and share templates' },
   { id: 'settings-account', label: 'Settings: Account', kind: 'navigate', path: '/settings?section=account', category: 'settings', description: 'Profile and sign out' },
-  { id: 'settings-security', label: 'Settings: Privacy', kind: 'navigate', path: '/settings?section=security', category: 'settings', description: 'Two-factor and security' },
+  { id: 'settings-security', label: 'Settings: Security', kind: 'navigate', path: '/settings?section=security', category: 'settings', description: 'Two-factor and security' },
   { id: 'settings-tickets', label: 'Settings: Tickets', kind: 'navigate', path: '/settings?section=tickets', category: 'settings', description: 'Your support tickets' },
 ];
 

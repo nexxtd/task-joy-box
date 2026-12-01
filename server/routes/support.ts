@@ -217,4 +217,30 @@ router.post('/tickets/:id/messages', uploadTicket.single('file'), async (req: an
   }
 });
 
+/**
+ * Opens a ticket on a user's behalf, started by staff (e.g. an admin wanting to
+ * talk to a creator applicant). The first message comes from staff, so the
+ * user sees it as an unread reply in Settings > Support tickets.
+ */
+export async function openStaffTicket(opts: { userId: number; staffId: number; type: string; subject: string; message: string }) {
+  const now = new Date().toISOString();
+  const [ticket] = await db.insert(supportTickets).values({
+    userId: opts.userId,
+    type: opts.type,
+    subject: opts.subject.slice(0, 200),
+    status: 'open',
+    staffReplied: true,
+    updatedAt: now,
+  }).returning();
+  await db.insert(ticketMessages).values({
+    ticketId: ticket.id,
+    senderId: opts.staffId,
+    senderType: 'staff',
+    message: opts.message,
+    readByUser: false,
+    readByStaff: true,
+  });
+  return ticket;
+}
+
 export default router;

@@ -446,20 +446,20 @@ export default function IntegrationsSection() {
   };
 
   return (
-    <div className="space-y-6 w-full pb-12">
+    <div className="space-y-4 w-full">
 
       {/* 1. ClickUp Integration Card */}
-      <div className="bg-card border-2 border-border/80 rounded-3xl p-4 sm:p-5 shadow-sm transition-all hover:border-primary/30">
+      <div className="bg-card border border-border/60 rounded-xl p-5">
         <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 ${connected ? 'pb-5 border-b border-border' : ''}`}>
           <div className="flex items-center gap-4 min-w-0 flex-1">
-            <div className="w-14 h-14 rounded-2xl bg-[#7b68ee]/10 border border-[#7b68ee]/20 flex items-center justify-center flex-shrink-0 shadow-sm">
-              <span className="font-black text-xl text-[#7b68ee]">CU</span>
+            <div className="w-14 h-14 rounded-xl bg-[#7b68ee]/10 border border-[#7b68ee]/20 flex items-center justify-center flex-shrink-0">
+              <span className="font-semibold text-xl text-[#7b68ee]">CU</span>
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-lg font-black text-foreground truncate">ClickUp</h3>
+                <h3 className="text-base font-semibold text-foreground truncate">ClickUp</h3>
                 {connected ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                     <CheckCircle2 className="w-3 h-3" /> Connected
                   </span>
                 ) : (
@@ -485,7 +485,7 @@ export default function IntegrationsSection() {
             {connected ? (
               <button
                 onClick={handleDisconnect}
-                className="px-4 py-2 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5 transition-all whitespace-nowrap"
+                className="px-4 py-2 text-xs font-semibold rounded-xl border border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5 transition-all whitespace-nowrap"
               >
                 Disconnect
               </button>
@@ -494,7 +494,7 @@ export default function IntegrationsSection() {
                 <button
                   onClick={() => startOAuth('clickup')}
                   disabled={connectingProvider === 'clickup'}
-                  className="px-4 py-2.5 text-xs font-black rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 shadow-md shadow-primary/20 active:scale-95 transition-all disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap w-[168px]"
+                  className="px-4 py-2.5 text-xs font-semibold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-all disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap w-[168px]"
                 >
                   {connectingProvider === 'clickup' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
                   Sign in with ClickUp
@@ -502,7 +502,7 @@ export default function IntegrationsSection() {
                 <button
                   type="button"
                   onClick={() => setShowClickupTokenForm(v => !v)}
-                  className="px-3.5 py-2.5 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap w-[132px]"
+                  className="px-3.5 py-2.5 text-xs font-semibold rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap w-[132px]"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                   {showClickupTokenForm ? 'Hide Token' : 'Use API Token'}
@@ -530,7 +530,7 @@ export default function IntegrationsSection() {
               <button
                 type="submit"
                 disabled={clickupTokenBusy || !clickupTokenInput.trim()}
-                className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
               >
                 {clickupTokenBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                 Connect Token
@@ -546,20 +546,20 @@ export default function IntegrationsSection() {
         {connected && (
           <div className="pt-6 space-y-6">
             {/* User profile & Workspace pill */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-muted/30 border border-border">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-muted/30 border border-border">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-[#7b68ee]/20 text-[#7b68ee] font-black flex items-center justify-center text-sm">
+                <div className="w-10 h-10 rounded-full bg-[#7b68ee]/20 text-[#7b68ee] font-semibold flex items-center justify-center text-sm">
                   {user?.username ? user.username[0].toUpperCase() : 'CU'}
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-foreground">{user?.username || 'ClickUp User'}</p>
+                  <p className="text-xs font-semibold text-foreground">{user?.username || 'ClickUp User'}</p>
                   <p className="text-[11px] text-muted-foreground">{user?.email || 'Connected Account'}</p>
                 </div>
               </div>
 
               {teams.length > 0 && (
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold text-muted-foreground uppercase">Workspace:</span>
+                  <span className="text-[11px] font-semibold text-muted-foreground">Workspace:</span>
                   <CustomSelect
                     ariaLabel="ClickUp Workspace"
                     size="sm"
@@ -576,7 +576,7 @@ export default function IntegrationsSection() {
               <button
                 onClick={() => handleImport(true)}
                 disabled={importing}
-                className="flex-1 py-3.5 px-6 rounded-2xl font-black text-xs uppercase tracking-wider bg-gradient-to-r from-primary to-primary/90 text-primary-foreground shadow-lg shadow-primary/20 hover:shadow-xl hover:scale-[1.01] active:scale-95 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+                className="flex-1 py-3.5 px-6 rounded-xl font-semibold text-xs bg-primary text-primary-foreground disabled:opacity-50 transition-all flex items-center justify-center gap-2"
               >
                 {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                 {importing ? 'Copying Things Over...' : 'Copy Everything Over (1-Click)'}
@@ -590,7 +590,7 @@ export default function IntegrationsSection() {
                   }
                 }}
                 disabled={importing}
-                className="py-3.5 px-5 rounded-2xl font-bold text-xs border border-border hover:border-primary/40 text-foreground bg-muted/40 hover:bg-muted/70 transition-all flex items-center justify-center gap-2"
+                className="py-3.5 px-5 rounded-xl font-semibold text-xs border border-border hover:border-primary/40 text-foreground bg-muted/40 hover:bg-muted/70 transition-all flex items-center justify-center gap-2"
               >
                 <FolderKanban className="w-4 h-4 text-muted-foreground" />
                 {showCustomSelection ? 'Hide List Selection' : 'Choose Specific Lists...'}
@@ -599,10 +599,10 @@ export default function IntegrationsSection() {
 
             {/* Live Importing progress */}
             {importing && (
-              <div className="p-5 rounded-2xl bg-primary/5 border border-primary/20 space-y-3 animate-pulse">
+              <div className="p-5 rounded-xl bg-primary/5 border border-primary/20 space-y-3">
                 <div className="flex items-center gap-3">
                   <Loader2 className="w-5 h-5 text-primary animate-spin" />
-                  <span className="text-xs font-bold text-foreground">{importStep}</span>
+                  <span className="text-xs font-semibold text-foreground">{importStep}</span>
                 </div>
                 <div className="w-full h-1.5 bg-primary/20 rounded-full overflow-hidden">
                   <div className="h-full bg-primary rounded-full animate-indeterminate" />
@@ -612,8 +612,8 @@ export default function IntegrationsSection() {
 
             {/* Success summary card */}
             {importResult && (
-              <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 space-y-3 animate-in fade-in">
-                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-black text-sm">
+              <div className="p-5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 space-y-3 animate-in fade-in">
+                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-semibold text-sm">
                   <CheckCircle2 className="w-5 h-5" />
                   <span>Items Copied Over Successfully!</span>
                 </div>
@@ -623,33 +623,33 @@ export default function IntegrationsSection() {
                 {importResult.imported && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                     <div className="p-3 bg-card rounded-xl border border-border text-center">
-                      <p className="text-lg font-black text-foreground">{importResult.imported.tasks}</p>
-                      <p className="text-[10px] uppercase font-bold text-muted-foreground">Tasks</p>
+                      <p className="text-base font-semibold text-foreground">{importResult.imported.tasks}</p>
+                      <p className="text-[10px] font-semibold text-muted-foreground">Tasks</p>
                     </div>
                     <div className="p-3 bg-card rounded-xl border border-border text-center">
-                      <p className="text-lg font-black text-foreground">{importResult.imported.subtasks}</p>
-                      <p className="text-[10px] uppercase font-bold text-muted-foreground">Subtasks</p>
+                      <p className="text-base font-semibold text-foreground">{importResult.imported.subtasks}</p>
+                      <p className="text-[10px] font-semibold text-muted-foreground">Subtasks</p>
                     </div>
                     <div className="p-3 bg-card rounded-xl border border-border text-center">
-                      <p className="text-lg font-black text-foreground">{importResult.imported.checklists}</p>
-                      <p className="text-[10px] uppercase font-bold text-muted-foreground">Checklists</p>
+                      <p className="text-base font-semibold text-foreground">{importResult.imported.checklists}</p>
+                      <p className="text-[10px] font-semibold text-muted-foreground">Checklists</p>
                     </div>
                     <div className="p-3 bg-card rounded-xl border border-border text-center">
-                      <p className="text-lg font-black text-foreground">{importResult.imported.projects}</p>
-                      <p className="text-[10px] uppercase font-bold text-muted-foreground">Projects</p>
+                      <p className="text-base font-semibold text-foreground">{importResult.imported.projects}</p>
+                      <p className="text-[10px] font-semibold text-muted-foreground">Projects</p>
                     </div>
                   </div>
                 )}
                 <div className="pt-2 flex gap-2">
                   <a
                     href="/projects"
-                    className="px-4 py-2 bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-500/20 hover:bg-emerald-600 transition-all inline-flex items-center gap-1.5"
+                    className="px-4 py-2 bg-emerald-500 text-white rounded-xl text-xs font-semibold hover:bg-emerald-600 transition-all inline-flex items-center gap-1.5"
                   >
                     View in Projects <ArrowRight className="w-3.5 h-3.5" />
                   </a>
                   <a
                     href="/tasks"
-                    className="px-4 py-2 bg-muted text-foreground rounded-xl text-xs font-bold hover:bg-muted/80 transition-all"
+                    className="px-4 py-2 bg-muted text-foreground rounded-xl text-xs font-semibold hover:bg-muted/80 transition-all"
                   >
                     View in Tasks
                   </a>
@@ -659,10 +659,10 @@ export default function IntegrationsSection() {
 
             {/* Custom List Selection Tree */}
             {showCustomSelection && (
-              <div className="p-5 rounded-2xl bg-muted/20 border border-border space-y-4 animate-in fade-in">
+              <div className="p-5 rounded-xl bg-muted/20 border border-border space-y-4 animate-in fade-in">
                 <div className="flex items-center justify-between pb-3 border-b border-border">
                   <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-bold text-foreground">Select Lists to Copy</h4>
+                    <h4 className="text-xs font-semibold text-foreground">Select Lists to Copy</h4>
                     <span className="text-[11px] text-muted-foreground">
                       ({selectedListIds.size} selected)
                     </span>
@@ -670,7 +670,7 @@ export default function IntegrationsSection() {
                   <div className="flex items-center gap-2">
                     <button
                       onClick={toggleSelectAllLists}
-                      className="text-xs font-bold text-primary hover:underline"
+                      className="text-xs font-semibold text-primary hover:underline"
                     >
                       {selectedListIds.size > 0 ? 'Deselect All' : 'Select All'}
                     </button>
@@ -703,7 +703,7 @@ export default function IntegrationsSection() {
                           <button
                             type="button"
                             onClick={() => toggleSpaceExpand(space.id)}
-                            className="w-full flex items-center justify-between text-left font-bold text-xs text-foreground hover:text-primary transition-colors"
+                            className="w-full flex items-center justify-between text-left font-semibold text-xs text-foreground hover:text-primary transition-colors"
                           >
                             <span className="flex items-center gap-2">
                               {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
@@ -740,7 +740,7 @@ export default function IntegrationsSection() {
                               {/* Folders in space */}
                               {space.folders.map(folder => (
                                 <div key={folder.id} className="pt-1">
-                                  <p className="text-[10px] uppercase font-bold text-muted-foreground mb-1">
+                                  <p className="text-[10px] font-semibold text-muted-foreground mb-1">
                                     📁 {folder.name}
                                   </p>
                                   <div className="pl-3 space-y-1">
@@ -778,7 +778,7 @@ export default function IntegrationsSection() {
                   <button
                     onClick={() => handleImport(false)}
                     disabled={importing}
-                    className="w-full py-2.5 bg-primary text-primary-foreground font-black text-xs rounded-xl shadow-md shadow-primary/20 hover:bg-primary/90 transition-all flex items-center justify-center gap-2"
+                    className="w-full py-2.5 bg-primary text-primary-foreground font-semibold text-xs rounded-xl hover:bg-primary/90 transition-all flex items-center justify-center gap-2"
                   >
                     {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                     Copy {selectedListIds.size} Selected List{selectedListIds.size > 1 ? 's' : ''} to Planora
@@ -801,20 +801,20 @@ export default function IntegrationsSection() {
       />
 
       {/* 2. Universal File Import Card (ClickUp CSV / JSON) */}
-      <div className="bg-card border-2 border-border/80 rounded-3xl p-4 sm:p-5 shadow-sm">
+      <div className="bg-card border border-border/80 rounded-xl p-4 sm:p-5">
         <div className="flex items-center gap-4 mb-4">
-          <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
+          <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
             <Upload className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-lg font-black text-foreground">Import from File</h3>
+            <h3 className="text-base font-semibold text-foreground">Import from File</h3>
             <p className="text-xs text-muted-foreground">
               Have an export from ClickUp, Asana, Trello, or a spreadsheet? Upload your CSV or JSON file.
             </p>
           </div>
         </div>
 
-        <div className="p-6 rounded-2xl border-2 border-dashed border-border hover:border-primary/40 bg-muted/20 transition-all text-center">
+        <div className="p-6 rounded-xl border border-dashed border-border hover:border-primary/40 bg-muted/20 transition-all text-center">
           <input
             type="file"
             id="import-file-input"
@@ -824,7 +824,7 @@ export default function IntegrationsSection() {
           />
           <label htmlFor="import-file-input" className="cursor-pointer block space-y-2">
             <FileText className="w-8 h-8 text-muted-foreground mx-auto" />
-            <p className="text-xs font-bold text-foreground">
+            <p className="text-xs font-semibold text-foreground">
               {fileName ? fileName : 'Choose ClickUp CSV or JSON export to upload'}
             </p>
             <p className="text-[11px] text-muted-foreground">
@@ -834,13 +834,13 @@ export default function IntegrationsSection() {
         </div>
 
         {fileContent && (
-          <div className="mt-4 p-4 rounded-2xl bg-muted/30 border border-border space-y-3 animate-in fade-in">
+          <div className="mt-4 p-4 rounded-xl bg-muted/30 border border-border space-y-3 animate-in fade-in">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-foreground">Found {fileContent.length} tasks in file</span>
+              <span className="font-semibold text-foreground">Found {fileContent.length} tasks in file</span>
               <span className="text-muted-foreground">{fileName}</span>
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-muted-foreground mb-1">Target Project Name</label>
+              <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Target Project Name</label>
               <input
                 type="text"
                 value={fileProjectName}
@@ -852,7 +852,7 @@ export default function IntegrationsSection() {
             <button
               onClick={handleProcessFileImport}
               disabled={fileImporting}
-              className="w-full py-2.5 bg-primary text-primary-foreground font-black text-xs rounded-xl shadow-md hover:bg-primary/90 transition-all flex items-center justify-center gap-2"
+              className="w-full py-2.5 bg-primary text-primary-foreground font-semibold text-xs rounded-xl hover:bg-primary/90 transition-all flex items-center justify-center gap-2"
             >
               {fileImporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
               {fileImporting ? 'Importing Tasks...' : `Import ${fileContent.length} Tasks into Planora`}
@@ -867,10 +867,10 @@ export default function IntegrationsSection() {
           { name: 'Asana', desc: 'Copy projects, sections, and tasks' },
           { name: 'Notion', desc: 'Import database pages and to-do lists' },
         ].map((tool, i) => (
-          <div key={i} className="p-4 rounded-2xl border border-border bg-card/60 opacity-75">
+          <div key={i} className="p-4 rounded-xl border border-border bg-card/60 opacity-75">
             <div className="flex items-center justify-between mb-1.5">
-              <h4 className="text-xs font-black text-foreground">{tool.name}</h4>
-              <span className="text-[9px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+              <h4 className="text-xs font-semibold text-foreground">{tool.name}</h4>
+              <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
                 Coming Soon
               </span>
             </div>
@@ -1004,17 +1004,17 @@ function TrelloCard({
   const connected = !!status?.connected;
   const activeBanner = connectError || oauthError;
   return (
-    <div className="bg-card border-2 border-border/80 rounded-3xl p-4 sm:p-5 shadow-sm transition-all hover:border-primary/30">
+    <div className="bg-card border border-border/60 rounded-xl p-5">
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
         <div className="flex items-center gap-4 min-w-0 flex-1">
-          <div className="w-14 h-14 rounded-2xl bg-[#0079bf]/10 border border-[#0079bf]/20 flex items-center justify-center flex-shrink-0 shadow-sm">
-            <span className="font-black text-xl text-[#0079bf]">T</span>
+          <div className="w-14 h-14 rounded-xl bg-[#0079bf]/10 border border-[#0079bf]/20 flex items-center justify-center flex-shrink-0">
+            <span className="font-semibold text-xl text-[#0079bf]">T</span>
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-lg font-black text-foreground truncate">Trello</h3>
+              <h3 className="text-base font-semibold text-foreground truncate">Trello</h3>
               {connected ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                   <CheckCircle2 className="w-3 h-3" /> Connected
                 </span>
               ) : (
@@ -1043,14 +1043,14 @@ function TrelloCard({
               <button
                 onClick={sync}
                 disabled={busy}
-                className="px-4 py-2 text-xs font-bold rounded-xl border border-border text-foreground hover:bg-muted transition-all inline-flex items-center gap-1.5 disabled:opacity-60 whitespace-nowrap"
+                className="px-4 py-2 text-xs font-semibold rounded-xl border border-border text-foreground hover:bg-muted transition-all inline-flex items-center gap-1.5 disabled:opacity-60 whitespace-nowrap"
               >
                 {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                 Sync now
               </button>
               <button
                 onClick={disconnect}
-                className="px-4 py-2 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5 transition-all whitespace-nowrap"
+                className="px-4 py-2 text-xs font-semibold rounded-xl border border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5 transition-all whitespace-nowrap"
               >
                 Disconnect
               </button>
@@ -1060,7 +1060,7 @@ function TrelloCard({
               <button
                 onClick={onSignIn}
                 disabled={signingIn}
-                className="px-4 py-2.5 text-xs font-black rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 shadow-md shadow-primary/20 active:scale-95 transition-all disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap w-[168px]"
+                className="px-4 py-2.5 text-xs font-semibold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-all disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap w-[168px]"
               >
                 {signingIn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
                 Sign in with Trello
@@ -1068,7 +1068,7 @@ function TrelloCard({
               <button
                 type="button"
                 onClick={onToggleTokenForm}
-                className="px-3.5 py-2.5 text-xs font-bold rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap w-[132px]"
+                className="px-3.5 py-2.5 text-xs font-semibold rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap w-[132px]"
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 {showTokenForm ? 'Hide Token' : 'Use API Token'}
@@ -1114,7 +1114,7 @@ function TrelloCard({
                 <button
                   type="button"
                   onClick={launchTrelloKeyAuth}
-                  className="px-3.5 py-2 rounded-xl border border-border bg-muted/50 text-foreground text-xs font-bold hover:bg-muted inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl border border-border bg-muted/50 text-foreground text-xs font-semibold hover:bg-muted inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   Authorize with Key
@@ -1123,7 +1123,7 @@ function TrelloCard({
               <button
                 type="submit"
                 disabled={connectingToken || !tokenInput.trim()}
-                className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 disabled:opacity-50 inline-flex items-center gap-1.5 flex-shrink-0 whitespace-nowrap"
+                className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 inline-flex items-center gap-1.5 flex-shrink-0 whitespace-nowrap"
               >
                 {connectingToken ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                 Connect Trello

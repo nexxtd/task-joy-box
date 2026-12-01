@@ -21,6 +21,7 @@ import { CircleToggle } from '@/components/ToggleComponents';
 import { AssignedBadge, getTaskAssignees } from '@/components/shared/AssignedBadge';
 import TagsModal from '@/components/shared/TagsModal';
 import { startPlannerItemDrag, endPlannerItemDrag } from '@/lib/plannerDrag';
+import { useRowRenderCache } from '@/hooks/useRowRenderCache';
 import { dateLocale } from '@/i18n/format';
 import { QuickEditDateTime, QuickEditDuration, QuickEditPriority } from '@/components/shared/QuickEditControls';
 
@@ -430,6 +431,27 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
     }
   };
 
+  // Rows call the parent's handlers through this ref so a cached row never
+  // holds a stale callback; the parent passes new inline functions each render.
+  const latest = useRef({ onOpenItem, onToggleComplete, onUpdateItem, onToggleDeleteSelect, isCompletedFn, allColumns });
+  latest.current = { onOpenItem, onToggleComplete, onUpdateItem, onToggleDeleteSelect, isCompletedFn, allColumns };
+
+  // Project names keyed by id, rebuilt only when a name/id actually changes —
+  // not when a project is collapsed or hidden (projectGroups changes then).
+  const projectNamesKey = projectGroups.map(pg => `${pg.project.id}:${pg.project.name}`).join('|');
+  const projectNameById = useMemo(
+    () => new Map(projectGroups.map(pg => [pg.project.id, pg.project.name] as const)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projectNamesKey],
+  );
+
+  // Reuse each row's rendered JSX until something it reads changes, so
+  // collapsing / hiding a project in Table view doesn't rebuild every row.
+  const cachedRow = useRowRenderCache([
+    mode, currentUserId, activeColDefs, sortKey, isDeleteMode, selectedDeleteIds, isTaskDragging,
+    allColumns, projectNameById, personalLabel, dateLocale(),
+  ]);
+
   const openCellEditor = (e: React.MouseEvent, next: InlineEditorInput) => {
     e.stopPropagation();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -511,7 +533,7 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
             type="button"
             onClick={e => openCellEditor(e, { kind: 'date', field: 'dueDate', itemId: item.id, value: item.dueDate || '' })}
             className={`text-xs px-1.5 py-0.5 rounded-md hover:bg-muted transition-colors tabular-nums ${
-              item.dueDate && item.dueDate < new Date().toISOString().slice(0, 10) && !isCompletedFn(item)
+              item.dueDate && item.dueDate < new Date().toISOString().slice(0, 10) && !latest.current.isCompletedFn(item)
                 ? 'text-destructive font-semibold'
                 : 'text-foreground'
             }`}
@@ -579,7 +601,7 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
 
       case 'project': {
         const name = item.projectId != null
-          ? (projectGroups.find(pg => pg.project.id === item.projectId)?.project.name || item.projectName)
+          ? (projectNameById.get(item.projectId) || item.projectName)
           : personalLabel;
         return name
           ? <span className="text-xs text-foreground truncate">{name}</span>
@@ -600,7 +622,7 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
               task={item}
               currentUserId={currentUserId}
               projectId={item.projectId ?? null}
-              onUpdateTask={updates => onUpdateItem(item.id, updates)}
+              onUpdateTask={updates => latest.current.onUpdateItem(item.id, updates)}
               showEmptyWithoutProject={true}
             />
           </div>
@@ -700,7 +722,7 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
               >
                 {!collapsed && items.map((item, index) => {
                   const selected = selectedDeleteIds.includes(item.id);
-                  const completed = isCompletedFn(item);
+                  const completed = latest.current.isCompletedFn(item);
                   const renderRowInner = (dragHandleProps?: DraggableProvidedDragHandleProps | null, isDragging?: boolean) => (
                     <div
                       role="row"
@@ -710,15 +732,15 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
                           type: mode === 'notes' ? 'note' : 'task',
                           id: item.id,
                           title: item.title,
-                          column: colTitle,
+                          column: latest.current.allColumns.find(c => c.id === item.columnId)?.title ?? colTitle,
                           projectId: item.projectId ?? null,
                           projectName: item.projectName,
                         });
                       }}
                       onDragEnd={endPlannerItemDrag}
                       onClick={() => {
-                        if (isDeleteMode) onToggleDeleteSelect(item.id);
-                        else onOpenItem(item.id);
+                        if (isDeleteMode) latest.current.onToggleDeleteSelect(item.id);
+                        else latest.current.onOpenItem(item.id);
                       }}
                       className={`group flex items-center text-sm cursor-pointer transition-colors ${
                         selected
@@ -744,15 +766,15 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
                           <input
                             type="checkbox"
                             checked={selected}
-                            onChange={() => onToggleDeleteSelect(item.id)}
+                            onChange={() => latest.current.onToggleDeleteSelect(item.id)}
                             onClick={e => e.stopPropagation()}
                             className="w-4 h-4 rounded border-border accent-destructive shrink-0"
                           />
                         ) : (
-                          <div onClick={e => { e.stopPropagation(); onToggleComplete(item); }} className="shrink-0">
+                          <div onClick={e => { e.stopPropagation(); latest.current.onToggleComplete(item); }} className="shrink-0">
                             <CircleToggle
                               completed={completed}
-                              onClick={e => { e.stopPropagation(); onToggleComplete(item); }}
+                              onClick={e => { e.stopPropagation(); latest.current.onToggleComplete(item); }}
                               size="sm"
                             />
                           </div>
@@ -775,7 +797,7 @@ export const PlannerTableView: React.FC<PlannerTableViewProps> = ({
                     <Draggable key={item.id} draggableId={item.id} index={index} isDragDisabled={sortKey !== 'manual'}>
                       {(dragProvided, dragSnapshot) => (
                         <div ref={dragProvided.innerRef} {...dragProvided.draggableProps}>
-                          {renderRowInner(dragProvided.dragHandleProps, dragSnapshot.isDragging)}
+                          {cachedRow(item, dragProvided.dragHandleProps, dragSnapshot.isDragging, () => renderRowInner(dragProvided.dragHandleProps, dragSnapshot.isDragging))}
                         </div>
                       )}
                     </Draggable>

@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { createElement, lazy, useState } from 'react';
 import type { ComponentType, LazyExoticComponent } from 'react';
 import {
   BarChart3,
@@ -27,18 +27,39 @@ import type { LucideIcon } from 'lucide-react';
  * here (not in App.tsx) so both consumers share one chunk per page.
  */
 type PageModule = { default: ComponentType<any> };
-type PreloadableLazy = LazyExoticComponent<ComponentType<any>> & { preload: () => Promise<PageModule> };
+type PreloadableLazy = ComponentType<any> & {
+  preload: () => Promise<PageModule>;
+  /** True once the chunk is in memory, so rendering it never suspends. */
+  isLoaded: () => boolean;
+};
 
-/** lazy() plus a cached preload() so a page chunk can be fetched before navigation. */
-const lazyPage = (loader: () => Promise<PageModule>): PreloadableLazy => {
+/**
+ * lazy() plus a cached preload() so a page chunk can be fetched before
+ * navigation. Once the chunk is in memory the page renders synchronously
+ * (no Suspense round-trip), so a router transition commits in the same frame
+ * as the click instead of waiting a microtask + re-render for React.lazy.
+ */
+export const lazyPage = (loader: () => Promise<PageModule>): PreloadableLazy => {
   let pending: Promise<PageModule> | null = null;
+  let loaded: PageModule | null = null;
   const load = () => {
-    if (!pending) pending = loader().catch(err => { pending = null; throw err; });
+    if (!pending) {
+      pending = loader()
+        .then(mod => { loaded = mod; return mod; })
+        .catch(err => { pending = null; throw err; });
+    }
     return pending;
   };
-  const component = lazy(load) as PreloadableLazy;
-  component.preload = load;
-  return component;
+  const Lazy: LazyExoticComponent<ComponentType<any>> = lazy(load);
+  // The render path is chosen once per mount, so a page that mounted through
+  // React.lazy never swaps to the direct component (which would remount it).
+  const Page = (props: any) => {
+    const [direct] = useState(() => loaded);
+    return direct ? createElement(direct.default, props) : createElement(Lazy, props);
+  };
+  Page.preload = load;
+  Page.isLoaded = () => loaded !== null;
+  return Page as PreloadableLazy;
 };
 
 export interface AppPageDef {
@@ -183,42 +204,58 @@ export const preloadAppPage = (path: string): void => {
 };
 
 /**
- * Warm the core workspace pages sequentially on idle so switching to Tasks,
- * Projects, Notes, Insights, or Calendar is near-instant, while keeping
- * heavy admin/settings chunks out of boot. Also warms shared projects and
- * insights caches so initial renders avoid cold API waterfalls.
+ * Secondary routes that are not in APP_PAGES (they live in App.tsx) but are
+ * still reachable from the UI. Registered here so they are warmed with the
+ * rest and open instantly too.
  */
-const LIKELY_NEXT_PAGES = ['/tasks', '/projects', '/notes', '/insights', '/calendar'];
+const extraPreloaders: Array<() => Promise<unknown>> = [];
+export const registerExtraPreload = (load: () => Promise<unknown>): void => {
+  extraPreloaders.push(load);
+};
+
+// Order = likelihood. Every page is warmed so any sidebar click is instant.
+const LIKELY_NEXT_PAGES = ['/tasks', '/projects', '/notes', '/calendar', '/insights', '/ai-chat', '/settings', '/support', '/mascot', '/templates', '/organizations', '/collaboration', '/pricing', '/documents'];
+/** How many chunk requests run at once while warming (keeps the API calls of the open page responsive). */
+const PRELOAD_CONCURRENCY = 4;
+
+/**
+ * Warm every page chunk right after the current page has painted, a few in
+ * parallel, so any sidebar click renders instantly from memory. Also warms
+ * shared projects and insights caches so first renders avoid cold API
+ * waterfalls. Returns a cancel function.
+ */
 export const preloadLikelyAppPages = (): (() => void) => {
   const ric: ((cb: () => void, opts?: { timeout: number }) => number) | undefined =
     typeof window !== 'undefined' ? (window as any).requestIdleCallback : undefined;
   const cic: ((id: number) => void) | undefined =
     typeof window !== 'undefined' ? (window as any).cancelIdleCallback : undefined;
-  const queue = LIKELY_NEXT_PAGES.map(findAppPage).filter((p): p is AppPageDef => !!p);
+  const queue: Array<() => Promise<unknown>> = [
+    ...LIKELY_NEXT_PAGES.map(findAppPage)
+      .filter((p): p is AppPageDef => !!p && !p.component.isLoaded())
+      .map(p => p.component.preload),
+    ...extraPreloaders,
+  ];
   let handle: number | undefined;
   let cancelled = false;
-  let warmedData = false;
   const warmSharedData = () => {
-    if (warmedData || cancelled) return;
-    warmedData = true;
     import('@/lib/projectsCache').then(m => m.fetchProjectsCached()).catch(() => {});
     import('@/lib/insightsCache').then(m => {
       void m.fetchEnergyRemoteCached();
       void m.fetchDeepFocusTodayCached();
     }).catch(() => {});
   };
-  const next = () => {
+  const worker = (): void => {
+    if (cancelled) return;
+    const load = queue.shift();
+    if (!load) return;
+    load().catch(() => {}).finally(worker);
+  };
+  const start = () => {
     if (cancelled) return;
     warmSharedData();
-    const page = queue.shift();
-    if (!page) return;
-    page.component.preload().catch(() => {}).finally(() => schedule());
+    for (let i = 0; i < PRELOAD_CONCURRENCY; i++) worker();
   };
-  const schedule = () => {
-    if (cancelled || queue.length === 0) return;
-    handle = ric ? ric(next, { timeout: 1500 }) : (setTimeout(next, 250) as unknown as number);
-  };
-  schedule();
+  handle = ric ? ric(start, { timeout: 300 }) : (setTimeout(start, 30) as unknown as number);
   return () => {
     cancelled = true;
     if (handle === undefined) return;

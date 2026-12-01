@@ -67,7 +67,6 @@ const AppSidebar: React.FC = () => {
     { icon: FileText, label: t('Documents'), path: '/documents' },
     { icon: Users, label: T.nav_collaboration, path: '/collaboration' },
     { icon: BarChart3, label: T.nav_insights, path: '/insights' },
-    { icon: Smile, label: t('Mascot'), path: '/mascot' },
     ...(isFeatureEnabled('ai') ? [{ icon: Wand2, label: t('AI Assistant'), path: '/ai-chat' }] : []),
     { icon: LifeBuoy, label: t('Support'), path: '/support' },
     ...(user?.isAdmin ? [{ icon: ShieldCheck, label: t('Admin Panel'), path: '/admin' }] : []),
@@ -75,12 +74,24 @@ const AppSidebar: React.FC = () => {
 
   const bottomItems = [
     { icon: CreditCard, label: T.nav_pricing, path: '/pricing' },
+    { icon: Smile, label: t('Mascot'), path: '/mascot' },
     { icon: Settings, label: T.nav_settings, path: '/settings' },
   ];
 
+  // The router commits navigation inside a transition, so location only
+  // changes once the next page can render. Highlight the clicked item right
+  // away so the click always gets instant feedback.
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
+  useEffect(() => { setPendingPath(null); }, [location.pathname, location.search]);
+  const go = (path: string) => {
+    preloadAppPage(path);
+    setPendingPath(path);
+    navigate(path);
+  };
+  const currentPath = pendingPath ?? location.pathname;
   const isActive = (path: string) => {
-    if (path === '/') return location.pathname === '/';
-    return location.pathname.startsWith(path);
+    if (path === '/') return currentPath === '/';
+    return currentPath.startsWith(path);
   };
 
   const initials = user?.name
@@ -123,20 +134,19 @@ const AppSidebar: React.FC = () => {
           return (
             <button
               key={item.path}
-              onClick={() => {
-                navigate(item.path);
-              }}
+              onClick={() => go(item.path)}
+              onPointerDown={() => preloadAppPage(item.path)}
               onMouseEnter={() => preloadAppPage(item.path)}
               onFocus={() => preloadAppPage(item.path)}
               title={collapsed ? item.label : undefined}
               data-testid={`nav-${item.path === '/' ? 'dashboard' : item.path.slice(1)}`}
-              className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-all duration-200 group ${
+              className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-colors duration-150 group font-medium ${
                 active
-                  ? 'bg-primary/10 text-primary font-medium border border-black'
+                  ? 'bg-primary/10 text-primary border border-black'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
               }`}
             >
-              <item.icon className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${active ? 'scale-110' : 'group-hover:scale-105'}`} />
+              <item.icon className={`w-4 h-4 flex-shrink-0 `} />
               {!collapsed && <span className="truncate whitespace-nowrap text-left flex-1 min-w-0">{item.label}</span>}
               {active && !collapsed && <div className="ml-auto w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
             </button>
@@ -146,7 +156,7 @@ const AppSidebar: React.FC = () => {
         {managedOrgs.length > 0 && (
           <div className="pt-3 mt-3 border-t border-border/60 space-y-0.5">
             {!collapsed && (
-              <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground truncate whitespace-nowrap">
+              <div className="px-3 pb-1 text-xs font-medium text-muted-foreground truncate whitespace-nowrap">
                 {t('Organizations')}
               </div>
             )}
@@ -159,16 +169,17 @@ const AppSidebar: React.FC = () => {
               return (
                 <button
                   key={org.id}
-                  onClick={() => navigate(targetPath)}
+                  onClick={() => go(targetPath)}
+                  onPointerDown={() => preloadAppPage('/organizations')}
                   title={collapsed ? org.name : undefined}
                   data-testid={`nav-org-${org.id}`}
-                  className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2 text-sm rounded-lg transition-all duration-200 group ${
+                  className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2 text-sm rounded-lg transition-colors duration-150 group font-medium ${
                     active
-                      ? 'bg-primary/10 text-primary font-medium border border-black'
+                      ? 'bg-primary/10 text-primary border border-black'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
                   }`}
                 >
-                  <Building2 className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${active ? 'scale-110' : 'group-hover:scale-105'}`} />
+                  <Building2 className={`w-4 h-4 flex-shrink-0 `} />
                   {!collapsed && <span className="truncate whitespace-nowrap flex-1 min-w-0 text-left">{org.name}</span>}
                 </button>
               );
@@ -196,7 +207,7 @@ const AppSidebar: React.FC = () => {
           )}
         </button>
         <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'} gap-2 px-1 py-1 min-w-0`}>
-          {!collapsed && <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground truncate whitespace-nowrap min-w-0">Notifications</span>}
+          {!collapsed && <span className="text-xs font-medium text-muted-foreground truncate whitespace-nowrap min-w-0">Notifications</span>}
           <NotificationBell />
         </div>
         {bottomItems.map(item => {
@@ -204,13 +215,15 @@ const AppSidebar: React.FC = () => {
           return (
             <button
               key={item.path}
-              onClick={() => navigate(item.path)}
+              onClick={() => go(item.path)}
+              onPointerDown={() => preloadAppPage(item.path)}
               onMouseEnter={() => preloadAppPage(item.path)}
+              onFocus={() => preloadAppPage(item.path)}
               title={collapsed ? item.label : undefined}
               data-testid={`nav-${item.path.slice(1)}`}
-              className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-all duration-200 ${
+              className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-colors duration-150 font-medium ${
                 active
-                  ? 'bg-primary/10 text-primary font-medium border border-black'
+                  ? 'bg-primary/10 text-primary border border-black'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
               }`}
             >

@@ -3,14 +3,43 @@ import { Trash2 } from 'lucide-react';
 import { Task } from '@/types/board';
 import { CircleToggle } from '@/components/ToggleComponents';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
+import { PLAN_LIMITS, normalizePlanTier } from '@/lib/planLimits';
 
-export const daysUntilAutoDelete = (completedAt?: string) => {
-  if (!completedAt) return 5;
+/** How many days completed items are kept on this plan (Infinity = never auto-deleted). */
+export const autoDeleteRetentionDays = (tier?: string | null, kind: 'task' | 'note' = 'task'): number => {
+  const t = normalizePlanTier(tier);
+  return kind === 'note' ? PLAN_LIMITS.noteAutoDeleteDays[t] : PLAN_LIMITS.taskAutoDeleteDays[t];
+};
+
+/**
+ * Days left before a completed item is auto-deleted, or null when the plan
+ * keeps completed items forever (Pro). Retention comes from the plan instead
+ * of a hard-coded 5 days, so Premium shows 30 and Pro never shows a countdown.
+ */
+export const daysUntilAutoDelete = (completedAt?: string, retentionDays: number = PLAN_LIMITS.taskAutoDeleteDays.free): number | null => {
+  if (!Number.isFinite(retentionDays)) return null;
+  if (!completedAt) return retentionDays;
   const started = new Date(completedAt);
-  if (Number.isNaN(started.getTime())) return 5;
+  if (Number.isNaN(started.getTime())) return retentionDays;
   const expires = new Date(started);
-  expires.setDate(expires.getDate() + 5);
+  expires.setDate(expires.getDate() + retentionDays);
   return Math.max(0, Math.ceil((expires.getTime() - Date.now()) / 86400000));
+};
+
+/** "Auto-delete in N days" pill; renders nothing on plans that never auto-delete. */
+export const AutoDeleteBadge: React.FC<{ completedAt?: string; tier?: string | null; kind?: 'task' | 'note' }> = ({ completedAt, tier, kind = 'task' }) => {
+  const { t } = useLanguage();
+  const { planConfirmed } = useAuth();
+  // Wait for the server-confirmed plan so a stale cached "free" never shows a
+  // Pro user a countdown for items their plan keeps forever.
+  const days = planConfirmed ? daysUntilAutoDelete(completedAt, autoDeleteRetentionDays(tier, kind)) : null;
+  if (days === null) return null;
+  return (
+    <span className="text-[10px] px-2 py-0.5 rounded-full bg-label-green/15 text-label-green font-medium flex-shrink-0">
+      {days === 1 ? t('Auto-delete in 1 day') : t('Auto-delete in {{count}} days', { count: days })}
+    </span>
+  );
 };
 
 interface CompletedTaskRowProps {
@@ -33,6 +62,7 @@ export const CompletedTaskRow: React.FC<CompletedTaskRowProps> = ({
   onToggleSelect,
 }) => {
   const { t } = useLanguage();
+  const { user } = useAuth();
   return (
     <div
       onClick={() => (isDeleteMode ? onToggleSelect?.(task) : onOpenTask?.(task))}
@@ -63,9 +93,7 @@ export const CompletedTaskRow: React.FC<CompletedTaskRowProps> = ({
       <span className={`text-sm text-left flex-1 ${isDeleteMode ? 'text-foreground font-medium' : 'text-muted-foreground/80 line-through'}`}>
         {task.title}
       </span>
-      <span className="text-[10px] px-2 py-0.5 rounded-full bg-label-green/15 text-label-green font-medium flex-shrink-0">
-        {t('Auto-delete in {{count}} days', { count: daysUntilAutoDelete(task.completedAt) })}
-      </span>
+      <AutoDeleteBadge completedAt={task.completedAt} tier={user?.subscriptionTier} />
       {onDeleteTask && (
         <button
           onClick={(e) => { e.stopPropagation(); onDeleteTask(task); }}

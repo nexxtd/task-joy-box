@@ -233,6 +233,9 @@ const timeAgo = (ts: number) => {
   return tt('{{count}}d ago', { count: Math.floor(diff / 86400000) });
 };
 
+/** Set once the widget grid has rendered this session (see firstPaintDone). */
+let dashboardGridPainted = false;
+
 const AiWidgetStatus: React.FC<{ loading?: boolean; error?: string | null; onRetry: () => void }> = ({ loading, error, onRetry }) => {
   const { t } = useLanguage();
   return (
@@ -286,7 +289,7 @@ const LockedWidget: React.FC<{ tierLabel: string; onUpgrade: () => void }> = ({ 
       <div className="w-9 h-9 rounded-full bg-muted/60 flex items-center justify-center">
         <Lock className="w-4 h-4 text-muted-foreground" />
       </div>
-      <p className="text-[11px] font-bold text-foreground uppercase tracking-wide">{t('{{tier}} widget', { tier: t(tierLabel) })}</p>
+      <p className="text-xs font-semibold text-foreground">{t('{{tier}} widget', { tier: t(tierLabel) })}</p>
       <p className="text-xs text-muted-foreground max-w-[220px] leading-snug">{t('Upgrade your plan to unlock this widget on your dashboard.')}</p>
       <button onClick={onUpgrade} className="mt-1 px-4 py-2 text-xs font-bold text-white rounded-lg bg-primary hover:bg-primary/90 transition-all">
         {t('Upgrade')}
@@ -539,10 +542,13 @@ const Dashboard: React.FC = () => {
   // First-paint deferral: the header (greeting + actions, fed by cached board
   // data) paints instantly; the heavy widget grid renders right after via an
   // idle callback (safety timeout so the skeleton can never stick).
-  const [firstPaintDone, setFirstPaintDone] = useState(false);
+  // Only the very first dashboard render of the session is deferred; later
+  // visits render the grid immediately so navigating back is instant.
+  const [firstPaintDone, setFirstPaintDone] = useState(() => dashboardGridPainted);
   useEffect(() => {
+    if (firstPaintDone) { dashboardGridPainted = true; return; }
     let cancelled = false;
-    const done = () => { if (!cancelled) setFirstPaintDone(true); };
+    const done = () => { if (!cancelled) { dashboardGridPainted = true; setFirstPaintDone(true); } };
     let ricId: number | null = null;
     let rafId = 0;
     const fallback = setTimeout(done, 800);
@@ -2019,11 +2025,11 @@ const Dashboard: React.FC = () => {
               <>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
-                    <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">{tr('Total Notes')}</p>
+                    <p className="text-[11px] font-medium text-muted-foreground">{tr('Total Notes')}</p>
                     <p className="text-xl font-black text-foreground mt-0.5">{notes.length}</p>
                   </div>
                   <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
-                    <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">{tr('This Week')}</p>
+                    <p className="text-[11px] font-medium text-muted-foreground">{tr('This Week')}</p>
                     <p className="text-xl font-black text-foreground mt-0.5">{recentCount}</p>
                   </div>
                 </div>
@@ -2092,7 +2098,7 @@ const Dashboard: React.FC = () => {
           <div className="space-y-2.5 mt-1">
             <div className="grid grid-cols-2 gap-2">
               <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
-                <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">{tr('Average completion')}</p>
+                <p className="text-[11px] font-medium text-muted-foreground">{tr('Average completion')}</p>
                 <p className="text-base font-black text-foreground mt-0.5">
                   {avg != null ? `${avg.toFixed(1)}h` : '—'}
                 </p>
@@ -2101,7 +2107,7 @@ const Dashboard: React.FC = () => {
                 </p>
               </div>
               <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
-                <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">{tr('Busiest day')}</p>
+                <p className="text-[11px] font-medium text-muted-foreground">{tr('Busiest day')}</p>
                 <p className="text-base font-black text-foreground mt-0.5">{advancedInsights.busiestDay || '—'}</p>
                 <p className="text-[10px] text-muted-foreground mt-1">
                   {advancedInsights.busiestDay ? tr('{{count}} completed in the last 30 days', { count: total30 }) : tr('No data yet')}
@@ -2110,7 +2116,7 @@ const Dashboard: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center justify-between mb-1">
-                <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">{tr('30-day trend')}</p>
+                <p className="text-[11px] font-medium text-muted-foreground">{tr('30-day trend')}</p>
                 <p className="text-[10px] font-semibold text-muted-foreground">
                   {tr('{{total}} completed · avg {{avg}}/day', { total: total30, avg: (total30 / 30).toFixed(1) })}
                 </p>
@@ -2280,7 +2286,7 @@ const Dashboard: React.FC = () => {
                     <span className="absolute inset-0 flex items-center justify-center text-lg font-black text-foreground">{score.score}</span>
                   </div>
                   <div className="flex-1 min-w-0 space-y-1.5">
-                    <p className="text-[11px] font-bold text-foreground uppercase tracking-wide">{tr('AI Productivity Score')}</p>
+                    <p className="text-xs font-semibold text-foreground">{tr('AI Productivity Score')}</p>
                     <p className="text-xs text-muted-foreground leading-snug">{score.summary}</p>
                     {score.focusAreas.length > 0 && (
                       <div className="flex flex-wrap gap-1">
@@ -2544,12 +2550,12 @@ const Dashboard: React.FC = () => {
         className="flex-1 overflow-y-auto"
         style={{ background: 'hsl(var(--background))' }}
       >
-        <header className="sticky top-0 z-30 px-4 sm:px-6 min-h-16 py-2 border-b border-border bg-card/95 backdrop-blur-xl flex items-center justify-between gap-2 flex-shrink-0"
+        <header className="sticky top-0 z-30 px-4 md:px-8 min-h-16 py-3 border-b border-border bg-card flex items-center justify-between gap-2 flex-shrink-0"
           style={{ borderColor: 'hsl(var(--border))' }}
         >
           <div className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2 min-w-0 flex-1">
-            <h1 className="text-base font-bold text-foreground truncate animate-fade-in">{greeting}, {user?.name || tr('there')}!</h1>
-            <p className="hidden sm:block text-xs text-muted-foreground truncate">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">{greeting}, {user?.name || tr('there')}!</h1>
+            <p className="hidden sm:block text-sm text-muted-foreground truncate">
               {tr('{{date}} · You have {{count}} tasks active.', { date: dateStr, count: activeTasks.length })}
             </p>
             <p className="sm:hidden text-[11px] text-muted-foreground truncate">
@@ -2609,7 +2615,7 @@ const Dashboard: React.FC = () => {
                       aria-selected={item.path === dashboardShortcut}
                       onClick={() => { setShortcutTarget(item.path); setViewProjectsMenuOpen(false); }}
                       title={tr(item.label)}
-                      className={`w-full flex items-center h-8 px-2 text-xs rounded-md transition-all truncate min-w-0 ${item.path === dashboardShortcut ? 'text-primary font-bold bg-primary/10' : 'text-foreground hover:bg-muted'}`}
+                      className={`w-full flex items-center h-8 px-2 text-xs rounded-md transition-all truncate min-w-0 font-medium ${item.path === dashboardShortcut ? 'text-primary bg-primary/10' : 'text-foreground hover:bg-muted'}`}
                     >
                       <span className="truncate min-w-0 flex-1 text-left">{tr(item.label)}</span>
                     </button>
@@ -2626,7 +2632,7 @@ const Dashboard: React.FC = () => {
             </div>
         </header>
 
-        <div className="p-4 sm:p-6">
+        <div className="w-full px-4 md:px-8 py-6">
           {!firstPaintDone ? (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4" aria-busy="true">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -2715,7 +2721,7 @@ const Dashboard: React.FC = () => {
                         <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
                           {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
                         </div>
-                        <h3 className="dashboard-widget-title text-[11px] font-bold text-foreground truncate uppercase tracking-wide">{tt(widget.title)}</h3>
+                        <h3 className="dashboard-widget-title text-xs font-semibold text-foreground truncate">{tt(widget.title)}</h3>
                       </div>
                       <div className={`dashboard-widget-actions flex items-center gap-0.5 transition-opacity ${draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
                         <button
@@ -2776,7 +2782,7 @@ const Dashboard: React.FC = () => {
                       <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
                         {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
                       </div>
-                      <h3 className="text-[11px] font-bold text-foreground truncate uppercase tracking-wide flex-1">{tt(widget.title)}</h3>
+                      <h3 className="text-xs font-semibold text-foreground truncate flex-1">{tt(widget.title)}</h3>
                       <button
                         onClick={() => removeWidget(widget.id)}
                         className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-md text-muted-foreground hover:bg-red-50 hover:text-red-500"
@@ -2851,7 +2857,7 @@ const Dashboard: React.FC = () => {
 
       {showTaskPicker && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowTaskPicker(false)} />
+          <div className="absolute inset-0 bg-black/50" onClick={() => setShowTaskPicker(false)} />
           <div className="relative w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl max-h-[80vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-border shrink-0">
               <div className="min-w-0">

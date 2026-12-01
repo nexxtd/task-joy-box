@@ -30,6 +30,7 @@ export const Pop: React.FC<{ at?: [number, number, number]; children: React.Reac
     const p = Math.min(1, (t - start.current) / 0.45);
     ref.current.scale.setScalar(Math.max(0.001, easeOutBack(p)));
     if (p >= 1) start.current = -1;
+    else state.invalidate(); // finish the pop even while idle frames are paused (frameloop="demand")
   });
   return (
     <group position={at}>
@@ -116,7 +117,7 @@ export const HatItem: React.FC<{ item: WearableItem; s: Spec }> = ({ item, s }) 
       tilt = [-0.06, 0, -0.12];
       body = (
         <>
-          <Cyl c={c} rt={1.0} h={0.06} p={[0, 0.62, 0]} />
+          <Cyl c={c} rt={1.0} h={0.09} p={[0, 0.62, 0]} />
           <Cyl c={c} rt={0.64} rb={0.6} h={0.9} p={[0, 1.1, 0]} />
           <Cyl c={a} rt={0.63} h={0.16} p={[0, 0.75, 0]} />
         </>
@@ -126,7 +127,7 @@ export const HatItem: React.FC<{ item: WearableItem; s: Spec }> = ({ item, s }) 
       tilt = [-0.1, 0, -0.08];
       body = (
         <>
-          <Cyl c={c} rt={1.12} h={0.05} p={[0, 0.52, 0]} />
+          <Cyl c={c} rt={1.12} h={0.09} p={[0, 0.52, 0]} />
           <Cone c={c} rad={0.8} h={1.5} p={[0, 1.27, 0]} />
           <Torus c={a} R={0.77} t={0.05} p={[0, 0.58, 0]} r={[PI / 2, 0, 0]} />
           {([[0.4, 0.95, 0.4, 0.11], [-0.2, 1.35, 0.29, 0.08], [0.06, 1.7, 0.16, 0.06]] as const).map(([x, y, z, k], i) => (
@@ -468,7 +469,7 @@ export const BodyAccessory: React.FC<{ item: WearableItem; s: Spec }> = ({ item,
         <>
           <RBox c={c} size={[b.rx * 1.15, b.ry * 1.1, 0.2]} rad={0.07} p={[0, b.y + 0.05, -b.rz - 0.06]} />
           <RBox c={a} size={[b.rx * 0.8, b.ry * 0.42, 0.08]} rad={0.035} p={[0, b.y - 0.08, -b.rz - 0.17]} />
-          <Pair>{side => <Torus c={a} R={sy} t={0.022} p={[side * 0.15, b.y, 0]} r={[0, PI / 2, 0]} s={[sz / sy, 1, 1]} />}</Pair>
+          <Pair>{side => <Torus c={a} R={sy} t={0.034} p={[side * 0.15, b.y, 0]} r={[0, PI / 2, 0]} s={[sz / sy, 1, 1]} />}</Pair>
         </>
       );
     }

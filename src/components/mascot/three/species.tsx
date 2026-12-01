@@ -5,7 +5,7 @@ import { Ell, Cone, Cyl, Torus, RBox, Surf, Pair } from './parts';
 import { taperTubeGeo, capsuleGeo, sphereGeo, mat, DEG, type V3 } from './geom';
 
 /*
- * The ten animals. Every animal uses the same rig (see MascotModel): an
+ * The eleven characters. Every animal uses the same rig (see MascotModel): an
  * ellipsoid body, a sphere head, two arms and two legs. A Spec describes the
  * proportions (which double as the anchor points clothing attaches to) and
  * the per-animal details (ears, snouts, tails...). Units: 1 = roughly the
@@ -428,8 +428,73 @@ const fox: Spec = {
   ),
 };
 
+const DR = { scale: '#3fae6a', belly: '#f5d77a', dark: '#256e43', wing: '#7fd3a0', horn: '#fff1cf', spike: '#f59e0b' };
+const dragon: Spec = {
+  fur: DR.scale, light: DR.belly, dark: DR.dark,
+  body: { rx: 0.37, ry: 0.39, rz: 0.33, y: 0.6 },
+  head: { r: 0.44, y: 1.28, sx: 1.04 },
+  eyes: { yaw: 25, pitch: 8, size: 0.066, style: 'cat', iris: '#f5b301' },
+  mouth: null,
+  arms: { x: 0.31, y: 0.86, len: 0.25, r: 0.085, color: DR.scale, paw: DR.dark, kind: 'paw' },
+  legs: { x: 0.17, len: 0.13, r: 0.1, color: DR.dark },
+  tailAt: [0, 0.3, -0.26],
+  hatLift: 0.06,
+  Head: ({ mood }) => (
+    <>
+      {/* Horns swept back, small ear fins */}
+      <Pair>{side => (
+        <>
+          <group position={[side * 0.19, 0.34, -0.1]} rotation={[-0.55, 0, -side * 0.28]}>
+            <Cone c={DR.horn} rad={0.055} h={0.22} />
+          </group>
+          <group position={[side * 0.41, 0.06, -0.06]} rotation={[0, 0, -side * 1.15]} scale={[1, 1, 0.35]}>
+            <Cone c={DR.wing} rad={0.07} h={0.16} />
+          </group>
+        </>
+      )}</Pair>
+      {/* Spines down the back of the head */}
+      {[30, 58, 86].map(p => (
+        <Surf key={p} r={0.44} yaw={180} pitch={p} out={-0.02}><Cone c={DR.spike} rad={0.04} h={0.11} r={[Math.PI / 2, 0, 0]} /></Surf>
+      ))}
+      {/* Snout with nostrils */}
+      <Surf r={0.44} pitch={-17} out={-0.07}>
+        <Ell c={DR.belly} s={[0.18, 0.12, 0.19]} />
+        <Pair>{side => <Ell c={DR.dark} s={[0.018, 0.012, 0.01]} p={[side * 0.055, 0.045, 0.18]} />}</Pair>
+        <Smile p={[0, -0.04, 0.17]} w={0.03} mood={mood} />
+      </Surf>
+    </>
+  ),
+  Body: ctx => {
+    const b = ctx.s.body;
+    return (
+      <>
+        <Belly {...ctx} c={DR.belly} w={0.62} />
+        {/* Little wings on the back */}
+        <Pair>{side => (
+          <group position={[side * 0.2, b.y + b.ry * 0.45, -b.rz * 0.75]} rotation={[0.15, side * 0.75, side * 0.5]}>
+            <Ell c={DR.wing} s={[0.27, 0.19, 0.025]} p={[side * 0.18, 0.06, 0]} />
+            <Ell c={DR.dark} s={[0.025, 0.2, 0.03]} p={[side * 0.05, 0.08, 0.01]} r={[0, 0, side * 0.5]} />
+          </group>
+        )}</Pair>
+        {/* Spikes down the spine */}
+        {[0.42, 0.18, -0.08].map(dy => (
+          <Cone key={dy} c={DR.spike} rad={0.045} h={0.12} p={[0, b.y + dy, -b.rz * 0.98]} r={[-Math.PI / 2, 0, 0]} />
+        ))}
+      </>
+    );
+  },
+  Tail: () => (
+    <>
+      <Tube id="dragon" pts={[[0, 0, 0], [0.05, -0.1, -0.2], [0.14, -0.15, -0.4], [0.26, -0.08, -0.56]]} r0={0.11} r1={0.045} c={DR.scale} />
+      <group position={[0.27, -0.07, -0.6]} rotation={[-Math.PI / 2, 0, 0]} scale={[1, 1, 0.4]}>
+        <Cone c={DR.spike} rad={0.09} h={0.16} />
+      </group>
+    </>
+  ),
+};
+
 export const SPECS: Record<MascotSpecies, Spec> = {
-  'red-panda': redPanda, otter, owl, axolotl, corgi, cat, capybara, octopus, beaver, fox,
+  'red-panda': redPanda, otter, owl, axolotl, corgi, cat, capybara, octopus, beaver, fox, dragon,
 };
 
 export function specFor(id: string | null | undefined): Spec {

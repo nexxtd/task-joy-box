@@ -109,8 +109,8 @@ const Checkout: React.FC = () => {
   const onApplyCode = (r: CodeCheckResult | null) => setCode(r ? { code: r.code, label: r.label, kind: r.kind } : null);
 
   const summary = (
-    <aside className="rounded-[2rem] border-2 border-border bg-card p-6 shadow-sm sm:p-7 lg:sticky lg:top-6">
-      <h2 className="mb-4 text-lg font-black text-foreground">Order summary</h2>
+    <aside className="rounded-xl border border-border/60 bg-card p-6 shadow-sm sm:p-7 lg:sticky lg:top-6">
+      <h2 className="mb-4 text-base font-semibold text-foreground">Order summary</h2>
       {loadingQuote && !quote ? (
         <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-4 animate-pulse rounded bg-muted motion-reduce:animate-none" />)}</div>
       ) : quoteError && !quote ? (
@@ -152,12 +152,12 @@ const Checkout: React.FC = () => {
   );
 
   return (
-    <div className="flex-1 overflow-y-auto bg-background/50">
-      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8">
+    <div className="h-full min-h-0 flex-1 overflow-y-auto bg-background">
+      <div className="w-full px-4 md:px-8 py-6">
         <Link to={'/pricing?period=' + period + '&currency=' + currency} className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" /> Back to pricing
         </Link>
-        <h1 className="mt-3 text-3xl font-black tracking-tight text-foreground sm:text-4xl">Checkout</h1>
+        <h1 className="mt-3 text-2xl font-semibold tracking-tight text-foreground">Checkout</h1>
         <p className="mt-1 text-sm font-medium text-muted-foreground">Review your plan, pay securely and you're done.</p>
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -179,15 +179,15 @@ const Checkout: React.FC = () => {
               <div className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">Checkout was cancelled. No payment was taken.</div>
             )}
 
-            <section className="rounded-[2rem] border-2 border-border bg-card p-6">
-              <h2 className="text-sm font-black text-foreground">Account</h2>
+            <section className="rounded-xl border border-border/60 bg-card p-6">
+              <h2 className="text-base font-semibold text-foreground">Account</h2>
               <p className="mt-1 truncate text-sm font-medium text-foreground">{quote?.email || user?.email}</p>
             </section>
 
-            <section className="rounded-[2rem] border-2 border-border bg-card p-6 space-y-4">
+            <section className="rounded-xl border border-border/60 bg-card p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="text-sm font-black text-foreground">Plan</h2>
+                  <h2 className="text-base font-semibold text-foreground">Plan</h2>
                   <p className="mt-1 text-sm font-medium text-foreground">{quote?.planName || plans?.plans.find((p) => p.id === plan)?.name || plan}</p>
                 </div>
                 <Link to={'/pricing?period=' + period + '&currency=' + currency} className="shrink-0 text-sm font-medium text-primary hover:underline">Change</Link>
@@ -198,8 +198,8 @@ const Checkout: React.FC = () => {
               </div>
             </section>
 
-            <section className="rounded-[2rem] border-2 border-border bg-card p-6 space-y-4">
-              <h2 className="text-sm font-black text-foreground">Payment</h2>
+            <section className="rounded-xl border border-border/60 bg-card p-6 space-y-4">
+              <h2 className="text-base font-semibold text-foreground">Payment</h2>
               {isDowngrade ? (
                 <p className="text-sm text-foreground">{quote && quoteSentence(quote)}</p>
               ) : kind === 'same' ? (

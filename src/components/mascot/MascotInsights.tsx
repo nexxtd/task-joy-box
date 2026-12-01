@@ -3,7 +3,7 @@ import { Flame, Snowflake, Trophy, TrendingUp, TrendingDown, Minus, Sparkles, Ch
 import { useXpSummary } from './useXp';
 import { LevelBar } from './XpWidgets';
 import { mascotStage, nextMascotStage } from '../../../shared/mascots';
-import './mascot3d.css';
+import './mascot.css';
 
 interface XpHistory {
   days: number;
@@ -57,7 +57,7 @@ export const MascotInsights: React.FC = () => {
   }, [hist, range]);
 
   if (!s) {
-    return <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">{error ? "Couldn't load your XP. It will retry shortly." : 'Loading your progress…'}</div>;
+    return <div className="rounded-xl border border-border/60 bg-card p-5 text-sm text-muted-foreground min-h-[220px]">{error ? "Couldn't load your XP. It will retry shortly." : 'Loading your progress…'}</div>;
   }
 
   const stage = mascotStage(s.level);
@@ -70,54 +70,55 @@ export const MascotInsights: React.FC = () => {
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,1.4fr)]">
       {/* Streak hero */}
-      <section className="relative overflow-hidden rounded-2xl border border-orange-500/25 bg-gradient-to-br from-orange-500/10 via-card to-card p-5 min-w-0" aria-label="Streak">
-        <div className="flex items-center gap-2 text-xs font-semibold text-orange-700 dark:text-orange-300">
-          <Flame className="w-4 h-4 m3d-flame-icon" style={{ color: '#f97316' }} />Current streak
+      <section className="rounded-xl border border-border/60 bg-card p-5 min-w-0" aria-label="Streak">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-foreground"><Flame className="w-4 h-4 text-orange-500" />Streak</h2>
+        <p className="text-sm text-muted-foreground">Days in a row you finished something.</p>
+        <div className="mt-3 flex items-end gap-2">
+          <span className="text-5xl font-semibold tracking-tight tabular-nums leading-none text-foreground">{s.streak}</span>
+          <span className="pb-1 text-sm font-medium text-muted-foreground">day{s.streak === 1 ? '' : 's'}</span>
         </div>
-        <div className="mt-2 flex items-end gap-2">
-          <span className="m3d-streak-num font-black tabular-nums text-foreground">{s.streak}</span>
-          <span className="pb-2 text-lg font-bold text-muted-foreground">day{s.streak === 1 ? '' : 's'}</span>
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="mt-2 text-sm text-muted-foreground">
           {s.activeToday ? "Today's done. Come back tomorrow to keep it going." : s.streakAtRisk ? 'Finish one task, note, checklist or focus session today to keep it.' : 'Finish something today to start a new streak.'}
         </p>
         <div className="mt-4 grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-background/70 border border-border px-3 py-2 min-w-0">
+          <div className="rounded-lg border border-border/60 px-3 py-2 min-w-0">
             <div className="flex items-center gap-1 text-[11px] text-muted-foreground"><Trophy className="w-3 h-3" />Longest</div>
-            <div className="text-lg font-black tabular-nums text-foreground">{s.longestStreak}</div>
+            <div className="text-lg font-semibold tabular-nums text-foreground">{s.longestStreak}</div>
           </div>
-          <div className="rounded-xl bg-background/70 border border-border px-3 py-2 min-w-0" title="A freeze covers one missed day">
+          <div className="rounded-lg border border-border/60 px-3 py-2 min-w-0" title="A freeze covers one missed day">
             <div className="flex items-center gap-1 text-[11px] text-muted-foreground"><Snowflake className="w-3 h-3" style={{ color: '#38bdf8' }} />Freezes left</div>
-            <div className="text-lg font-black tabular-nums text-foreground">{s.freezesLeft}<span className="text-xs font-semibold text-muted-foreground">/{s.freezesPerMonth}</span></div>
+            <div className="text-lg font-semibold tabular-nums text-foreground">{s.freezesLeft}<span className="text-xs font-medium text-muted-foreground">/{s.freezesPerMonth}</span></div>
           </div>
         </div>
       </section>
 
       {/* Level */}
-      <section className="rounded-2xl border border-border bg-card p-5 min-w-0 flex flex-col" aria-label="Level">
-        <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground"><Sparkles className="w-4 h-4 text-primary" />Level</div>
-        <div className="mt-2 flex items-end gap-3">
-          <span className="text-6xl font-black tabular-nums leading-none text-foreground">{s.level}</span>
-          <span className="pb-1 text-sm font-bold text-primary">{stage.label}</span>
+      <section className="rounded-xl border border-border/60 bg-card p-5 min-w-0 flex flex-col" aria-label="Level">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-foreground"><Sparkles className="w-4 h-4 text-primary" />Level</h2>
+        <p className="text-sm text-muted-foreground">XP from finished work levels you and your mascot up.</p>
+        <div className="mt-3 flex items-end gap-3">
+          <span className="text-5xl font-semibold tracking-tight tabular-nums leading-none text-foreground">{s.level}</span>
+          <span className="pb-1 text-sm font-medium text-primary">{stage.label}</span>
         </div>
         <div className="mt-4"><LevelBar s={s} /></div>
         <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
-          <div className="rounded-xl bg-muted/50 px-3 py-2"><dt className="text-muted-foreground">Total XP</dt><dd className="text-base font-black tabular-nums text-foreground">{s.totalXp.toLocaleString()}</dd></div>
-          <div className="rounded-xl bg-muted/50 px-3 py-2"><dt className="text-muted-foreground">Today</dt><dd className="text-base font-black tabular-nums text-foreground">+{s.todayXp}</dd></div>
+          <div className="rounded-lg border border-border/60 px-3 py-2"><dt className="text-muted-foreground">Total XP</dt><dd className="text-base font-semibold tabular-nums text-foreground">{s.totalXp.toLocaleString()}</dd></div>
+          <div className="rounded-lg border border-border/60 px-3 py-2"><dt className="text-muted-foreground">Today</dt><dd className="text-base font-semibold tabular-nums text-foreground">+{s.todayXp}</dd></div>
         </dl>
-        <p className="mt-auto pt-3 text-[11px] text-muted-foreground">
+        <p className="mt-auto pt-3 text-xs text-muted-foreground">
           {s.nextLevelXp != null ? toNext + ' XP to level ' + (s.level + 1) + '. ' : 'Max level reached. '}
           {next ? 'Your mascot grows into ' + next.label + ' at level ' + next.fromLevel + '.' : 'Your mascot is fully grown.'}
         </p>
       </section>
 
       {/* Trends */}
-      <section className="rounded-2xl border border-border bg-card p-5 min-w-0 md:col-span-2 xl:col-span-1 flex flex-col" aria-label="XP trends">
+      <section className="rounded-xl border border-border/60 bg-card p-5 min-w-0 md:col-span-2 xl:col-span-1 flex flex-col" aria-label="XP trends">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-foreground">XP trends</h2>
+            <h2 className="text-base font-semibold text-foreground">XP trends</h2>
+            {!stats && <p className="text-sm text-muted-foreground">How much you got done each day.</p>}
             {stats && (
-              <p className="text-xs text-muted-foreground inline-flex items-center gap-1 flex-wrap">
+              <p className="text-sm text-muted-foreground inline-flex items-center gap-1 flex-wrap">
                 <TrendIcon className={'w-3.5 h-3.5 ' + (stats.change > 0 ? 'text-green-600' : stats.change < 0 ? 'text-red-500' : '')} />
                 {stats.last7} XP this week ({stats.change > 0 ? '+' : ''}{stats.change}% vs last week)
               </p>
@@ -126,7 +127,7 @@ export const MascotInsights: React.FC = () => {
           <div className="inline-flex rounded-lg bg-muted/60 p-0.5" role="group" aria-label="Range">
             {RANGES.map(r => (
               <button key={r} type="button" onClick={() => setRange(r)} aria-pressed={range === r}
-                className={'px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ' + (range === r ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                className={'px-2.5 py-1 text-xs font-medium rounded-md transition-colors ' + (range === r ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
                 {r}d
               </button>
             ))}
@@ -135,7 +136,7 @@ export const MascotInsights: React.FC = () => {
         {histError ? (
           <p className="mt-4 text-xs text-muted-foreground">Couldn't load your XP history.</p>
         ) : !stats ? (
-          <div className="mt-4 h-32 rounded-xl bg-muted/40 animate-pulse" />
+          <div className="mt-4 h-[236px] rounded-lg bg-muted/40" />
         ) : (
           <>
             <div className="mt-4 flex items-end gap-[2px] h-32" aria-hidden="true">
@@ -150,9 +151,9 @@ export const MascotInsights: React.FC = () => {
               <span>Today</span>
             </div>
             <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
-              <div className="rounded-xl bg-muted/50 px-3 py-2 min-w-0"><dt className="text-muted-foreground truncate">Avg / day</dt><dd className="font-black tabular-nums text-foreground">{stats.avg}</dd></div>
-              <div className="rounded-xl bg-muted/50 px-3 py-2 min-w-0"><dt className="text-muted-foreground truncate">Best day</dt><dd className="font-black tabular-nums text-foreground">{stats.best.xp}</dd></div>
-              <div className="rounded-xl bg-muted/50 px-3 py-2 min-w-0"><dt className="text-muted-foreground truncate">Active days</dt><dd className="font-black tabular-nums text-foreground">{stats.activeDays}/{stats.daily.length}</dd></div>
+              <div className="rounded-lg border border-border/60 px-3 py-2 min-w-0"><dt className="text-muted-foreground truncate">Avg / day</dt><dd className="font-semibold tabular-nums text-foreground">{stats.avg}</dd></div>
+              <div className="rounded-lg border border-border/60 px-3 py-2 min-w-0"><dt className="text-muted-foreground truncate">Best day</dt><dd className="font-semibold tabular-nums text-foreground">{stats.best.xp}</dd></div>
+              <div className="rounded-lg border border-border/60 px-3 py-2 min-w-0"><dt className="text-muted-foreground truncate">Active days</dt><dd className="font-semibold tabular-nums text-foreground">{stats.activeDays}/{stats.daily.length}</dd></div>
             </dl>
             {hist && (
               <div className="mt-3">

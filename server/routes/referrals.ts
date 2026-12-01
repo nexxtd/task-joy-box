@@ -10,7 +10,7 @@ import {
   adminOverview, adminApproveAnyway, adminBlockReferral, decideCreatorApplication, adminSetCreatorStatus, adminMarkPaid,
   adminUpsertReward, adminDeleteReward, adminReserveCode, adminEditCode, adminSetCodeStatus, adminRemoveCode,
   adminSetLeaderboardHidden, adminAdjustCredits, setReferralSetting, upsertKitFile, deleteKitFile, runReferralMaintenance,
-  audit, reverseReferralPayment,
+  audit, reverseReferralPayment, adminStartCreatorConversation, adminStartUserConversation,
 } from '../lib/referrals.js';
 import { isAdmin } from '../lib/adminUtils.js';
 import { ensureBillingSchema, ensureReferralSchema, requireSchema } from '../lib/schemaGuards.js';
@@ -140,6 +140,10 @@ admin.post('/referrals/:id/block', async (req: AuthRequest, res: Response) => {
 admin.post('/creators/:appId/decide', async (req: AuthRequest, res: Response) => {
   try { await decideCreatorApplication(idParam(req.params.appId), req.body?.approve === true, str(req.body?.note, 500) || null, req.userId!); res.json({ ok: true }); } catch (e) { fail(res, e, 'Could not save the decision.'); }
 });
+/** Opens (or reuses) a support ticket with the applicant so admins can ask follow-up questions. */
+admin.post('/creators/:appId/conversation', async (req: AuthRequest, res: Response) => {
+  try { res.json(await adminStartCreatorConversation(idParam(req.params.appId), req.userId!, str(req.body?.message, 4000) || null)); } catch (e) { fail(res, e, 'Could not start the conversation.'); }
+});
 admin.post('/creators/:userId/status', async (req: AuthRequest, res: Response) => {
   try {
     const s = str(req.body?.status, 20);
@@ -177,6 +181,10 @@ admin.delete('/codes/:id', async (req: AuthRequest, res: Response) => {
 });
 admin.post('/users/:userId/leaderboard', async (req: AuthRequest, res: Response) => {
   try { await adminSetLeaderboardHidden(idParam(req.params.userId), req.body?.hidden === true, req.userId!); res.json({ ok: true }); } catch (e) { fail(res, e, 'Could not update the leaderboard.'); }
+});
+/** Opens (or reuses) a support ticket with any referrer so admins can talk to them. */
+admin.post('/users/:userId/conversation', async (req: AuthRequest, res: Response) => {
+  try { res.json(await adminStartUserConversation(idParam(req.params.userId), req.userId!, str(req.body?.message, 4000) || null)); } catch (e) { fail(res, e, 'Could not start the conversation.'); }
 });
 admin.post('/users/:userId/credits', async (req: AuthRequest, res: Response) => {
   try { res.json({ credits: await adminAdjustCredits(idParam(req.params.userId), Number(req.body?.delta), str(req.body?.reason, 200), req.userId!) }); } catch (e) { fail(res, e, 'Could not adjust credits.'); }

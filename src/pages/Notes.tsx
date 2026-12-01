@@ -1,4 +1,6 @@
 import { tt } from '@/i18n/translations';
+import { AutoDeleteBadge } from '@/components/shared/CompletedTasks';
+import { normalizePlanTier } from '@/lib/planLimits';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { toast as appToast } from '@/hooks/use-toast';
 import NoteFinishButton from '@/components/mascot/NoteFinishButton';
@@ -25,7 +27,7 @@ import { PlannerTableView, PlannerViewToggle, PlannerQuickFilterBar, matchesPlan
 import { CustomDatePicker, CustomTimePicker } from '@/components/shared/CustomPickers';
 import { CustomColorPicker } from '@/components/shared/CustomColorPicker';
 import { QuickEditPriorityBadge, QuickEditSelect } from '@/components/shared/QuickEditControls';
-import { startPlannerItemDrag, endPlannerItemDrag, beginPointerPlannerDrag, finishPointerPlannerDrag } from '@/lib/plannerDrag';
+import { startPlannerItemDrag, endPlannerItemDrag, beginPointerPlannerDrag, finishPointerPlannerDrag, runKeepingDraggableAnchored } from '@/lib/plannerDrag';
 import { DEFAULT_TEMPLATE_TAGS } from '../../shared/defaultTemplates';
 import {
   ArrowDown,
@@ -63,6 +65,7 @@ import {
 } from 'lucide-react';
 import { useAnchoredPopup } from '@/hooks/useAnchoredPopup';
 import { useHiddenProjects } from '@/hooks/useHiddenProjects';
+import { useRowRenderCache } from '@/hooks/useRowRenderCache';
 import CreateTaskModal, { type CreateTaskInitialValues } from '@/components/CreateTaskModal';
 import { NoteDropdownExpanded } from '@/components/notes/NoteDropdownExpanded';
 import DraggableImageGrid from '@/components/shared/DraggableImageGrid';
@@ -74,6 +77,7 @@ import {
   Droppable,
   Draggable,
   DropResult,
+  type BeforeCapture,
 } from '@hello-pangea/dnd';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import CenteredDragClone from '@/components/CenteredDragClone';
@@ -422,14 +426,6 @@ const getStatusLabel = (status: TaskStatus) =>
 
 export const fileToDataUrl = (file: File): Promise<string> => dataUrlForFile(file);
 
-const daysUntilAutoDelete = (completedAt?: string) => {
-  if (!completedAt) return 5;
-  const started = new Date(completedAt);
-  if (Number.isNaN(started.getTime())) return 5;
-  const expires = new Date(started);
-  expires.setDate(expires.getDate() + 5);
-  return Math.max(0, Math.ceil((expires.getTime() - Date.now()) / 86400000));
-};
 
 type DueWarningLevel = null | 'soon' | 'imminent' | 'overdue';
 
@@ -588,7 +584,7 @@ const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({ count, onConf
 
 const Tasks: React.FC = () => {
   // Subscribe to language changes so dates/numbers and auto-translated JSX update straight away with no refresh.
-  useLanguage();
+  const languageCtx = useLanguage();
   const {
     board,
     addTask,
@@ -607,7 +603,9 @@ const Tasks: React.FC = () => {
   const tasksBoard = useBoardContext();
   const { user } = useAuth();
 
-  const tier = (user?.subscriptionTier || 'free').toLowerCase();
+  // Same normalizer as the rest of the client, so plan perks (e.g. Pro never
+  // auto-deletes completed items) apply whatever casing the tier arrives in.
+  const tier = normalizePlanTier(user?.subscriptionTier);
   const isPremium = tier === 'premium' || tier === 'pro';
   const isPro = tier === 'pro';
 
@@ -1306,14 +1304,20 @@ const Tasks: React.FC = () => {
     }
   };
 
+  // True from the dnd lift until onDragEnd (including the drop). The window
+  // pointer-up safety net below must not clear the drag flags while dnd still
+  // owns the drag: doing so on mouseup unmounted drop hints / completed
+  // targets mid-drop, so the card landed in one spot and then jumped.
+  const dndActiveRef = useRef(false);
   useEffect(() => {
-    const onWindowUp = () => setIsTaskDragging(false);
+    const onWindowUp = () => { if (!dndActiveRef.current) setIsTaskDragging(false); };
     window.addEventListener('mouseup', onWindowUp);
     window.addEventListener('touchend', onWindowUp);
     return () => { window.removeEventListener('mouseup', onWindowUp); window.removeEventListener('touchend', onWindowUp); };
   }, []);
 
   const collapseForDrag = () => {
+    dndActiveRef.current = true;
     if (preDragExpandedRef.current !== null) return; // onDragStart after onBeforeCapture already collapsed
     if (expandedTaskIds.length > 0) {
       preDragExpandedRef.current = expandedTaskIds;
@@ -1341,8 +1345,10 @@ const Tasks: React.FC = () => {
       }
     }
   };
-  const handleBeforeCapture = () => {
-    flushSync(() => collapseForDrag());
+  const handleBeforeCapture = (before?: BeforeCapture) => {
+    // Keep the grabbed row under the cursor while expanded rows collapse and
+    // drop hints mount above it — otherwise the lift is measured off-target.
+    runKeepingDraggableAnchored(before?.draggableId, () => flushSync(() => collapseForDrag()));
   };
   const expandDroppableGroup = (droppableId: string) => {
     if (droppableId.startsWith('completed-')) { expandDroppableGroup(droppableId.slice('completed-'.length)); return; }
@@ -1361,6 +1367,7 @@ const Tasks: React.FC = () => {
     }
   };
   const handleDragEnd = (result: DropResult) => {
+    dndActiveRef.current = false;
     setIsTaskDragging(false);
     const toRestore = preDragExpandedRef.current ?? preDragExpanded;
     if (toRestore && toRestore.length > 0) {
@@ -2018,7 +2025,17 @@ const Tasks: React.FC = () => {
     setTagFilterIds(prev => prev.includes(tagId) ? prev.filter(id => id !== tagId) : [...prev, tagId]);
   };
 
-  const renderTaskRow = (task: Task, dragHandleProps?: any, isDragging?: boolean) => {
+  // Row JSX is cached so UI-only changes (collapse/hide a project, filters,
+  // menus) don't rebuild every note row — that rebuild is what made closing
+  // and hiding a project feel slow. Anything a row reads is listed here.
+  const cachedRow = useRowRenderCache([
+    board, modalColumns, projects, allTags, sharedTags, expandedTaskIds, isDeleteMode, selectedDeleteTaskIds,
+    priorityEditTaskId, quickEditTaskId, quickEditField, quickEditProjectId, isTaskDragging, user?.id, languageCtx,
+  ]);
+  const renderTaskRow = (task: Task, dragHandleProps?: any, isDragging?: boolean) =>
+    cachedRow(task, dragHandleProps, isDragging, () => renderTaskRowUncached(task, dragHandleProps, isDragging));
+
+  const renderTaskRowUncached = (task: Task, dragHandleProps?: any, isDragging?: boolean) => {
     const isExpanded = expandedTaskIds.includes(task.id);
     const checklistTotal = task.checklists.reduce((s, l) => s + l.items.length, 0);
     const checklistDone = task.checklists.reduce((s, l) => s + l.items.filter(i => i.completed).length, 0);
@@ -2027,8 +2044,12 @@ const Tasks: React.FC = () => {
     return (
       <div
         key={task.id}
-        draggable={!isDeleteMode}
-        onDragStart={(e) => {
+        // With a pangea drag handle the whole row is the handle (grab anywhere,
+        // one consistent drag). Without one (sorted / disabled) the row falls
+        // back to the native drag used for dropping into chats.
+        {...(dragHandleProps ?? {})}
+        draggable={dragHandleProps ? false : !isDeleteMode}
+        onDragStart={dragHandleProps ? dragHandleProps.onDragStart : (e) => {
           startPlannerItemDrag(e, {
             type: 'note',
             id: task.id,
@@ -2054,13 +2075,13 @@ const Tasks: React.FC = () => {
               ? 'border-destructive bg-destructive/5 hover:bg-destructive/10'
               : 'border-border hover:bg-muted/20'
             : isDragging
-              ? 'border-primary/40 shadow-lg rotate-[2deg]'
+              ? 'border-primary/40 shadow-lg ring-1 ring-primary/20'
               : 'border-border hover:border-border/80 hover:shadow-sm'
         }`}
       >
         <div className="flex items-center gap-1.5 px-3 py-3 min-w-0">
           {dragHandleProps && (
-            <div {...dragHandleProps} className="cursor-grab active:cursor-grabbing p-0.5 text-muted-foreground/30 hover:text-muted-foreground transition-colors flex-shrink-0">
+            <div aria-hidden className="cursor-grab active:cursor-grabbing p-0.5 text-muted-foreground/30 hover:text-muted-foreground transition-colors flex-shrink-0">
               <GripVertical className="w-4 h-4" />
             </div>
           )}
@@ -2244,9 +2265,7 @@ const Tasks: React.FC = () => {
       <span className={`text-sm text-left flex-1 ${isDeleteMode ? 'text-foreground font-medium' : 'text-muted-foreground/80 line-through'}`}>
         {task.title}
       </span>
-      <span className="text-[10px] px-2 py-0.5 rounded-full bg-label-green/15 text-label-green font-medium flex-shrink-0">
-        Auto-delete in {daysUntilAutoDelete(task.completedAt)} day{daysUntilAutoDelete(task.completedAt) === 1 ? '' : 's'}
-      </span>
+      <AutoDeleteBadge completedAt={task.completedAt} tier={tier} kind="note" />
       <button
         onClick={e => { e.stopPropagation(); setSingleDeleteTaskId(task.id); }}
         className="p-1.5 rounded-md text-muted-foreground/40 hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex-shrink-0"
@@ -3454,7 +3473,7 @@ const Tasks: React.FC = () => {
                 {templateMenuOpen && (
                   <>
                     <div className="fixed inset-0 z-20" onClick={() => setTemplateMenuOpen(false)} />
-                    <div className="absolute bottom-full left-0 mb-2 w-48 bg-card border border-border rounded-xl shadow-xl z-30 p-1.5">
+                    <div className="absolute bottom-full left-0 mb-2 w-max min-w-[13rem] bg-card border border-border rounded-xl shadow-xl z-30 p-1.5 whitespace-nowrap">
                       <button
                         onClick={(e) => { e.stopPropagation(); setTemplateMenuOpen(false); setSaveTemplateOpen(true); }}
                         className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-foreground rounded-lg hover:bg-muted transition-all"

@@ -123,3 +123,40 @@ describe('leaderboard', () => {
     expect(rows[2].isYou).toBe(true);
   });
 });
+
+import { milestonesDue, nextMilestone, parseCreatorAnswers, totalFollowers, REFERRAL_MILESTONES } from './referralRules';
+
+describe('referral milestones', () => {
+  it('returns every reached milestone not granted yet, lowest first', () => {
+    expect(milestonesDue(0, []).length).toBe(0);
+    expect(milestonesDue(1, []).map(m => m.threshold)).toEqual([1]);
+    expect(milestonesDue(6, [1]).map(m => m.threshold)).toEqual([3, 5]);
+    expect(milestonesDue(100, REFERRAL_MILESTONES.map(m => m.threshold))).toEqual([]);
+  });
+  it('finds the next milestone ahead', () => {
+    expect(nextMilestone(0)?.threshold).toBe(1);
+    expect(nextMilestone(3)?.threshold).toBe(5);
+    expect(nextMilestone(1000)).toBeNull();
+  });
+});
+
+describe('creator application answers', () => {
+  const good = {
+    region: 'United States', languages: 'English',
+    channels: [{ platform: 'YouTube', url: 'https://youtube.com/@me', followers: '12,000' }, { platform: 'TikTok', url: 'https://tiktok.com/@me', followers: 3000 }],
+    niche: 'Productivity', postingFrequency: 'Weekly', examples: ['https://youtube.com/watch?v=1'], planoraUsage: '3-12 months',
+    contentPlan: 'A weekly planning series showing how I organize my week in Planora, plus a short monthly review video with tips.',
+    whyPlanora: 'I use it every day and my audience keeps asking which planner I use.', agreedDisclosure: true,
+  };
+  it('accepts a complete application and parses follower counts', () => {
+    const r = parseCreatorAnswers(good);
+    expect('answers' in r).toBe(true);
+    if ('answers' in r) expect(totalFollowers(r.answers.channels)).toBe(15000);
+  });
+  it('rejects missing or weak answers', () => {
+    expect(parseCreatorAnswers({ ...good, channels: [] })).toEqual({ error: expect.stringMatching(/channel/) });
+    expect(parseCreatorAnswers({ ...good, channels: [{ platform: 'YouTube', url: 'youtube.com' }] })).toEqual({ error: expect.stringMatching(/https/) });
+    expect(parseCreatorAnswers({ ...good, contentPlan: 'short' })).toEqual({ error: expect.stringMatching(/content plan/) });
+    expect(parseCreatorAnswers({ ...good, agreedDisclosure: false })).toEqual({ error: expect.stringMatching(/disclose/) });
+  });
+});

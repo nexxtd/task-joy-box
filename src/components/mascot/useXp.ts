@@ -60,6 +60,9 @@ export function refreshXp(force = true): Promise<XpSummary | null> {
       const data = (await res.json()) as XpSummary;
       lastFetch = Date.now();
       emit({ summary: data, error: null, loading: false });
+      if (mascotState && (mascotState.tier !== data.tier || mascotState.level !== data.level || JSON.stringify(mascotState.mascot) !== JSON.stringify(data.mascot))) {
+        void loadMascotState(true);
+      }
       return data;
     })
     .catch(err => {
@@ -84,6 +87,57 @@ export function useXpSummary(): Store {
   const s = useSyncExternalStore(subscribe, getXpSnapshot, getXpSnapshot);
   useEffect(() => { void refreshXp(false); }, []);
   return s;
+}
+
+// ---------- Mascot (single source of truth for the character + outfit) ----------
+
+/** /api/xp/mascot payload: what's saved, what's shown (locked choices removed), plan and level. */
+export interface MascotState { stored: MascotConfig; mascot: MascotConfig; tier: MascotTier; level: number; nudgeFrequency?: NudgeFrequency }
+
+let mascotState: MascotState | null = null;
+let mascotInflight: Promise<MascotState | null> | null = null;
+const mascotListeners = new Set<() => void>();
+function emitMascot() { mascotListeners.forEach(l => l()); }
+
+/**
+ * Publish a mascot change to every renderer at once: the wardrobe, the page
+ * header, Deep Focus, dashboard widgets, popups and toasts all read the XP
+ * summary's mascot, so it is patched here instead of waiting for a refetch.
+ */
+export function applyMascotState(next: MascotState) {
+  mascotState = next;
+  emitMascot();
+  if (store.summary) {
+    emit({ summary: { ...store.summary, mascot: next.mascot, tier: next.tier, ...(next.nudgeFrequency ? { nudgeFrequency: next.nudgeFrequency } : {}) } });
+  }
+}
+
+export function loadMascotState(force = false): Promise<MascotState | null> {
+  if (mascotInflight) return mascotInflight;
+  if (mascotState && !force) return Promise.resolve(mascotState);
+  mascotInflight = fetch('/api/xp/mascot', { credentials: 'include' })
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json() as Promise<MascotState>; })
+    .then(d => { applyMascotState(d); return d; })
+    .catch(() => null)
+    .finally(() => { mascotInflight = null; });
+  return mascotInflight;
+}
+
+function subscribeMascot(cb: () => void) { mascotListeners.add(cb); return () => { mascotListeners.delete(cb); }; }
+const getMascot = () => mascotState;
+
+/**
+ * Wardrobe state. Renders instantly from the cached state (or, on first open,
+ * from the XP summary, which already carries the shown mascot, plan and level)
+ * and refreshes in the background, so the page never waits behind a spinner.
+ */
+export function useMascotState(): { state: MascotState | null; error: boolean } {
+  const cached = useSyncExternalStore(subscribeMascot, getMascot, getMascot);
+  const { summary, error } = useSyncExternalStore(subscribe, getXpSnapshot, getXpSnapshot);
+  useEffect(() => { void loadMascotState(true); void refreshXp(false); }, []);
+  if (cached) return { state: cached, error: false };
+  if (summary) return { state: { stored: summary.mascot, mascot: summary.mascot, tier: summary.tier, level: summary.level, nudgeFrequency: summary.nudgeFrequency }, error: false };
+  return { state: null, error: !!error };
 }
 
 /** Ask every XP surface to reload shortly (gives the debounced snapshot save time to land). */

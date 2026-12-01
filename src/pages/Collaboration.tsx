@@ -34,19 +34,24 @@ interface Workspace {
   teams: Team[];
 }
 
+// Last workspace payload, kept for the session so revisiting the page renders
+// instantly from memory while a fresh copy loads in the background.
+// undefined = never loaded, null = user has no workspace.
+let workspaceCache: any | null | undefined;
+
 const Collaboration: React.FC = () => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'team' | 'join' | 'chat'>('team'); // Removed 'workspace'
   const [joinCode, setJoinCode] = useState('');
-  const [workspaceName, setWorkspaceName] = useState('My Workspace');
+  const [workspaceName, setWorkspaceName] = useState<string>(() => workspaceCache?.name ?? 'My Workspace');
   const getFrontendUrl = () => {
     if (typeof window !== 'undefined') {
       return window.location.origin;
     }
     return 'https://task-joy-box.onrender.com';
   };
-  const [inviteLink, setInviteLink] = useState(`${getFrontendUrl()}/join/XXXX-XXXX`);
-  const [members, setMembers] = useState<TeamMember[]>([
+  const [inviteLink, setInviteLink] = useState(() => `${getFrontendUrl()}/join/${workspaceCache?.inviteCode ?? 'XXXX-XXXX'}`);
+  const [members, setMembers] = useState<TeamMember[]>(() => workspaceCache?.members ?? [
     {
       id: String(user?.id || 'owner'),
       name: user?.name || 'Workspace Owner',
@@ -54,14 +59,17 @@ const Collaboration: React.FC = () => {
       role: 'Owner',
     },
   ]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [joinedWorkspaceId, setJoinedWorkspaceId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  // First load only gates workspace-dependent sections; the page chrome
+  // renders immediately. Revisits start from workspaceCache.
+  const [loaded, setLoaded] = useState(() => workspaceCache !== undefined);
+  const [joinedWorkspaceId, setJoinedWorkspaceId] = useState<string | null>(() => workspaceCache?.id ?? null);
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [newMessage, setNewMessage] = useState('');
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [workspace, setWorkspace] = useState<Workspace | null>(() => workspaceCache ?? null);
   const [newTeamName, setNewTeamName] = useState('');
   const [selectedTeam, setSelectedTeam] = useState<string | null>(null);
-  const [teams, setTeams] = useState<Team[]>([]);
+  const [teams, setTeams] = useState<Team[]>(() => workspaceCache?.teams ?? []);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'paypal'>('paypal');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [seatInfo, setSeatInfo] = useState<{ usedSeats: number; currentSeats: number } | null>(null);
@@ -73,6 +81,13 @@ const Collaboration: React.FC = () => {
   useEffect(() => {
     loadUserWorkspace();
   }, []);
+
+  // Keep the session cache in step with local edits (new team, member
+  // changes, leaving) so the next visit paints the current state.
+  useEffect(() => {
+    if (!loaded) return;
+    workspaceCache = workspace ? { ...workspace, members, teams } : null;
+  }, [loaded, workspace, members, teams]);
 
   useEffect(() => {
     if (!joinedWorkspaceId) {
@@ -89,7 +104,6 @@ const Collaboration: React.FC = () => {
   }, [joinedWorkspaceId, selectedTeam]);
 
   const loadUserWorkspace = async () => {
-    setIsLoading(true);
     try {
       // Try to get user's current workspace
       const response = await fetch('/api/workspace', {
@@ -100,6 +114,7 @@ const Collaboration: React.FC = () => {
 
       if (response.ok) {
         const data = await response.json();
+        workspaceCache = data.workspace ?? null;
         if (data.workspace) {
           setWorkspace(data.workspace);
           setMembers(data.workspace.members);
@@ -107,7 +122,6 @@ const Collaboration: React.FC = () => {
           setWorkspaceName(data.workspace.name);
           setInviteLink(`${getFrontendUrl()}/join/${data.workspace.inviteCode}`);
           setJoinedWorkspaceId(data.workspace.id);
-          setActiveTab('team');
         }
       }
     } catch (error) {
@@ -118,7 +132,7 @@ const Collaboration: React.FC = () => {
         variant: 'destructive' 
       });
     } finally {
-      setIsLoading(false);
+      setLoaded(true);
     }
   };
 
@@ -529,33 +543,23 @@ const Collaboration: React.FC = () => {
     );
   }
 
-  if (isLoading) {
-    return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Loader2 className="w-4 h-4 animate-spin" />
-          <span>Loading collaboration...</span>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex-1 overflow-y-auto">
-      <header className="px-4 sm:px-6 py-2 min-h-16 border-b border-border flex items-center flex-shrink-0">
-        <h1 className="text-base font-bold text-foreground truncate">Collaboration</h1>
+    <div className="h-full min-h-0 flex-1 overflow-y-auto">
+      <header className="w-full px-4 md:px-8 pt-6 pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">Collaboration</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Invite people to your workspace, organise them into teams and chat in one place.</p>
       </header>
 
       {/* Tabs */}
-      <div className="px-4 sm:px-6 py-3 border-b border-border overflow-x-auto">
+      <div className="px-4 md:px-8 pb-3 border-b border-border overflow-x-auto">
         <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5 w-fit max-w-full overflow-x-auto">
           {tabs.map(tab => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2 text-xs rounded-md transition-all duration-200 ${
+              className={`px-4 py-2 text-xs font-medium rounded-md transition-colors ${
                 activeTab === tab.id
-                  ? 'bg-card text-foreground shadow-sm font-medium'
+                  ? 'bg-card text-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -565,7 +569,7 @@ const Collaboration: React.FC = () => {
         </div>
       </div>
 
-      <div className="p-4 sm:p-6 w-full">
+      <div className="w-full px-4 md:px-8 py-6">
         {/* Informational banner about collaboration features */}
         <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl p-4 mb-6">
           <div className="flex items-start gap-3">
@@ -605,7 +609,7 @@ const Collaboration: React.FC = () => {
         {activeTab === 'team' && (
           <div className="animate-fade-in space-y-6">
             {/* Create Workspace prompt for users without workspace */}
-            {!joinedWorkspaceId && (
+            {loaded && !joinedWorkspaceId && (
               <div className="bg-card border border-primary/20 rounded-xl p-6 text-center">
                 <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-3">
                   <Building2 className="w-6 h-6 text-primary" />

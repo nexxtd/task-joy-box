@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Loader2, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
-import { Switch } from '@/components/ui/switch';
+import { PillSwitch } from '@/components/settings/SettingsUI';
 import { CustomDatePicker, CustomSelect } from '@/components/shared/CustomPickers';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { cn } from '@/lib/utils';
@@ -23,7 +23,7 @@ interface Coupon {
 
 const COMBOS: Array<[string, string]> = [['premium:monthly', 'Premium / mo'], ['premium:yearly', 'Premium / yr'], ['pro:monthly', 'Pro / mo'], ['pro:yearly', 'Pro / yr']];
 const input = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary';
-const card = 'rounded-2xl border border-border bg-card p-5';
+const card = 'rounded-xl border border-border/60 bg-card p-5';
 
 async function api<T = any>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -39,8 +39,8 @@ async function api<T = any>(url: string, method = 'GET', body?: unknown): Promis
 const SectionTitle: React.FC<{ title: string; hint?: string; action?: React.ReactNode }> = ({ title, hint, action }) => (
   <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
     <div>
-      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      <h3 className="text-base font-semibold text-foreground">{title}</h3>
+      {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
     </div>
     {action}
   </div>
@@ -54,28 +54,33 @@ const SaveButton: React.FC<{ onClick: () => void; saving: boolean; label?: strin
 
 const emptyCoupon = { code: '', discountType: 'percentage', discountValue: '20', plans: [] as string[], duration: 'once', durationMonths: '3', expiresAt: '', maxUses: '', active: true, oneTimePerUser: true };
 
+// Last server answer, kept for the session so reopening the section paints at once.
+let pricingCache: { d: any; c: Coupon[] } | null = null;
+const toPriceDraft = (d: any) => ({
+  premium: { monthly: String(d.prices.premium.monthly), yearly: String(d.prices.premium.yearly) },
+  pro: { monthly: String(d.prices.pro.monthly), yearly: String(d.prices.pro.yearly) },
+});
+
 export const AdminPricingSection: React.FC = () => {
-  const [loading, setLoading] = useState(true);
-  const [content, setContent] = useState<Content | null>(null);
-  const [defaults, setDefaults] = useState<Content | null>(null);
-  const [prices, setPrices] = useState<Record<'premium' | 'pro', Record<Period, string>> | null>(null);
-  const [currencies, setCurrencies] = useState<CurrencyRow[]>([]);
-  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [loading, setLoading] = useState(!pricingCache);
+  const [content, setContent] = useState<Content | null>(pricingCache?.d.content ?? null);
+  const [defaults, setDefaults] = useState<Content | null>(pricingCache?.d.defaults ?? null);
+  const [prices, setPrices] = useState<Record<'premium' | 'pro', Record<Period, string>> | null>(pricingCache ? toPriceDraft(pricingCache.d) : null);
+  const [currencies, setCurrencies] = useState<CurrencyRow[]>(pricingCache?.d.currencies ?? []);
+  const [coupons, setCoupons] = useState<Coupon[]>(pricingCache?.c ?? []);
   const [saving, setSaving] = useState<string | null>(null);
   const [overrideDraft, setOverrideDraft] = useState<Record<string, string>>({});
   const [couponForm, setCouponForm] = useState<typeof emptyCoupon | null>(null);
   const [editingCouponId, setEditingCouponId] = useState<number | null>(null);
 
   const load = async () => {
-    setLoading(true);
+    if (!pricingCache) setLoading(true);
     try {
       const [d, c] = await Promise.all([api<any>('/api/pricing/admin'), api<Coupon[]>('/api/pricing/admin/coupons')]);
+      pricingCache = { d, c };
       setContent(d.content);
       setDefaults(d.defaults || null);
-      setPrices({
-        premium: { monthly: String(d.prices.premium.monthly), yearly: String(d.prices.premium.yearly) },
-        pro: { monthly: String(d.prices.pro.monthly), yearly: String(d.prices.pro.yearly) },
-      });
+      setPrices(toPriceDraft(d));
       setCurrencies(d.currencies);
       setCoupons(c);
     } catch (e: any) {
@@ -173,7 +178,7 @@ export const AdminPricingSection: React.FC = () => {
     }
   };
 
-  if (loading && !content) return <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+  if (loading && !content) return <div className={card}><p className="text-sm text-muted-foreground">Loading current prices and plan text…</p></div>;
   if (!content || !prices) return <div className="py-10 text-center text-sm text-muted-foreground">Pricing settings are unavailable. <button className="text-primary underline" onClick={load}>Retry</button></div>;
 
   const setPlan = (t: Tier, patch: Partial<PlanContent>) => setContent({ ...content, plans: { ...content.plans, [t]: { ...content.plans[t], ...patch } } });
@@ -240,7 +245,7 @@ export const AdminPricingSection: React.FC = () => {
                       </td>
                     );
                   })}
-                  <td className="py-2"><Switch checked={row.enabled} disabled={row.code === 'USD'} onCheckedChange={(v) => toggleCurrency(row, v)} aria-label={'Enable ' + row.code} /></td>
+                  <td className="py-2"><PillSwitch checked={row.enabled} disabled={row.code === 'USD'} onChange={() => toggleCurrency(row, !row.enabled)} label={'Enable ' + row.code} /></td>
                 </tr>
               ))}
             </tbody>
@@ -360,8 +365,8 @@ export const AdminPricingSection: React.FC = () => {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-5 text-sm">
-              <label className="flex items-center gap-2"><Switch checked={couponForm.active} onCheckedChange={(v) => setCouponForm({ ...couponForm, active: v })} /> Active</label>
-              <label className="flex items-center gap-2"><Switch checked={couponForm.oneTimePerUser} onCheckedChange={(v) => setCouponForm({ ...couponForm, oneTimePerUser: v })} /> Once per person and device</label>
+              <div className="flex items-center gap-2"><PillSwitch checked={couponForm.active} onChange={() => setCouponForm({ ...couponForm, active: !couponForm.active })} label="Active" /> Active</div>
+              <div className="flex items-center gap-2"><PillSwitch checked={couponForm.oneTimePerUser} onChange={() => setCouponForm({ ...couponForm, oneTimePerUser: !couponForm.oneTimePerUser })} label="Once per person and device" /> Once per person and device</div>
             </div>
             <div className="flex justify-end gap-2">
               <button onClick={() => { setCouponForm(null); setEditingCouponId(null); }} className="rounded-lg border border-border px-3.5 py-2 text-sm font-medium hover:bg-muted">Cancel</button>
