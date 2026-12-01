@@ -1,25 +1,39 @@
+# Render Blueprint: one Node web service serves the API and the built
+# React app (server/app.ts serves dist/ when NODE_ENV=production).
+# Secrets are NOT stored here (this repo is public) — set every `sync: false`
+# value in the Render dashboard (Environment tab) after creating the Blueprint.
 services:
   - type: web
     name: task-joy-box
-    env: node
+    runtime: node
     plan: free
-    buildCommand: npm run build
+    # NODE_ENV=production would make npm skip devDependencies (vite, tsc),
+    # so install them explicitly for the build.
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
     envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
       - key: DATABASE_URL
-        value: postgresql://postgres:Orel123yy%40%40@db.csjxuecznqdwhzgudnvk.supabase.co:5432/postgres
+        sync: false
       - key: JWT_SECRET
-        value: 7f7fd507eb1a291128e98e02aba7986cb500dc80803f2f4bf53322047c5ecd50
+        sync: false
       - key: SESSION_SECRET
-        value: ab9d468a79b438da15fef57b2e38d2fe06adb159683a44c4a1de9bffe42d4224
+        sync: false
+      - key: CRON_SECRET
+        generateValue: true
       - key: GOOGLE_CLIENT_ID
         value: 920342328322-1so3ocbaio5irpvu81aisab0m2t0ok4o.apps.googleusercontent.com
       - key: VITE_GOOGLE_CLIENT_ID
         value: 920342328322-1so3ocbaio5irpvu81aisab0m2t0ok4o.apps.googleusercontent.com
       - key: GOOGLE_CLIENT_SECRET
         sync: false
-      - key: NODE_ENV
-        value: production
       - key: FRONTEND_URL
         value: https://task-joy-box.onrender.com
       - key: BACKEND_URL
@@ -27,9 +41,7 @@ services:
       - key: GOOGLE_REDIRECT_URI
         value: https://task-joy-box.onrender.com/api/calendar/callback
       - key: ADMIN_EMAILS
-        value: evansanders.1000@gmail.com,orelyehuda1212@gmail.com
-      - key: PORT
-        value: 10000
+        sync: false
       - key: AI_MODEL
         value: openrouter/free
       - key: OPENROUTER_API_KEY
