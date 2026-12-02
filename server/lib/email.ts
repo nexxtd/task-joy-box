@@ -21,6 +21,11 @@ function getTransporter(): nodemailer.Transporter | null {
         port: port || 587,
         secure: process.env.SMTP_SECURE === 'true',
         auth: { user, pass },
+        // Render's free tier blocks outbound SMTP; fail fast instead of hanging
+        // the request for nodemailer's default 2 minutes.
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
+        socketTimeout: 8000,
       });
     }
     return transporter;
@@ -30,6 +35,9 @@ function getTransporter(): nodemailer.Transporter | null {
       transporter = nodemailer.createTransport({
         service: process.env.SMTP_SERVICE,
         auth: { user, pass },
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
+        socketTimeout: 8000,
       });
     }
     return transporter;
@@ -53,6 +61,7 @@ export async function sendEmail(opts: SendEmailOpts): Promise<boolean> {
         method: 'POST',
         headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ from, to: opts.to, subject: opts.subject, html: opts.html, text: opts.text }),
+        signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) {
         const err = await res.text();

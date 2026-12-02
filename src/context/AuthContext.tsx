@@ -50,7 +50,8 @@ export const useAuth = () => {
   return ctx;
 };
 
-async function apiFetch(path: string, options?: RequestInit, timeoutMs = 8000) {
+// 30s: Render free tier cold starts can take ~30-50s on the first request.
+async function apiFetch(path: string, options?: RequestInit, timeoutMs = 30000) {
   const controller = new AbortController();
   const tid = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
