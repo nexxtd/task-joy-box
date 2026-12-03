@@ -26,18 +26,18 @@ export interface SupportCategory {
 }
 
 export const SUPPORT_CATEGORIES: SupportCategory[] = [
-  { id: 'getting-started', label: 'Getting started', description: 'Your first tour: layout, dashboard, first task.', icon: 'rocket', illustration: 'welcome', tone: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' },
-  { id: 'tasks', label: 'Tasks', description: 'Boards, sub-tasks, checklists, priorities and files.', icon: 'check', illustration: 'kanban', tone: 'bg-blue-500/10 text-blue-600 dark:text-blue-400' },
-  { id: 'notes', label: 'Notes', description: 'Write, tag, pin and finish notes.', icon: 'note', illustration: 'notes', tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
-  { id: 'projects', label: 'Projects', description: 'Shared boards, invites, members and columns.', icon: 'folder', illustration: 'projects', tone: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
-  { id: 'calendar-ai', label: 'Calendar & AI', description: 'Scheduling, Smart Schedule and the AI assistant.', icon: 'calendar', illustration: 'calendar', tone: 'bg-teal-500/10 text-teal-600 dark:text-teal-400' },
-  { id: 'focus', label: 'Deep Focus', description: 'Timed sessions tied to one task.', icon: 'timer', illustration: 'deepFocus', tone: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
-  { id: 'mascot', label: 'Pet, XP & streaks', description: 'Levels, XP, streaks, freezes and your pet.', icon: 'paw', illustration: 'mascot', tone: 'bg-orange-500/10 text-orange-600 dark:text-orange-400' },
-  { id: 'referrals', label: 'Referrals & creators', description: 'Invite friends, earn credits, creator earnings.', icon: 'gift', illustration: 'referrals', tone: 'bg-pink-500/10 text-pink-600 dark:text-pink-400' },
-  { id: 'billing', label: 'Plans & billing', description: 'Free, Premium, Pro, codes, refunds, cancelling.', icon: 'card', illustration: 'plans', tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
-  { id: 'integrations', label: 'Integrations', description: 'Trello, ClickUp, file import and Google Calendar.', icon: 'plug', illustration: 'integrations', tone: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400' },
-  { id: 'account', label: 'Account & security', description: 'Profile, two-factor, privacy and deleting data.', icon: 'shield', illustration: 'security', tone: 'bg-slate-500/10 text-slate-600 dark:text-slate-300' },
-  { id: 'organizations', label: 'Organizations', description: 'Family and School plans, seats and admins.', icon: 'building', illustration: 'organizations', tone: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
+  { id: 'getting-started', label: 'Getting started', description: 'Your first tour: layout, dashboard, first task', icon: 'rocket', illustration: 'welcome', tone: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' },
+  { id: 'tasks', label: 'Tasks', description: 'Boards, sub-tasks, checklists, priorities and files', icon: 'check', illustration: 'kanban', tone: 'bg-blue-500/10 text-blue-600 dark:text-blue-400' },
+  { id: 'notes', label: 'Notes', description: 'Write, tag, pin and finish notes', icon: 'note', illustration: 'notes', tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
+  { id: 'projects', label: 'Projects', description: 'Shared boards, invites, members and columns', icon: 'folder', illustration: 'projects', tone: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
+  { id: 'calendar-ai', label: 'Calendar & AI', description: 'Scheduling, Smart Schedule and the AI assistant', icon: 'calendar', illustration: 'calendar', tone: 'bg-teal-500/10 text-teal-600 dark:text-teal-400' },
+  { id: 'focus', label: 'Deep Focus', description: 'Timed sessions tied to one task', icon: 'timer', illustration: 'deepFocus', tone: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
+  { id: 'mascot', label: 'Pet, XP & streaks', description: 'Levels, XP, streaks, freezes and your pet', icon: 'paw', illustration: 'mascot', tone: 'bg-orange-500/10 text-orange-600 dark:text-orange-400' },
+  { id: 'referrals', label: 'Referrals & creators', description: 'Invite friends, earn credits, creator earnings', icon: 'gift', illustration: 'referrals', tone: 'bg-pink-500/10 text-pink-600 dark:text-pink-400' },
+  { id: 'billing', label: 'Plans & billing', description: 'Free, Premium, Pro, codes, refunds, cancelling', icon: 'card', illustration: 'plans', tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
+  { id: 'integrations', label: 'Integrations', description: 'Trello, ClickUp, file import and Google Calendar', icon: 'plug', illustration: 'integrations', tone: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400' },
+  { id: 'account', label: 'Account & security', description: 'Profile, two-factor, privacy and deleting data', icon: 'shield', illustration: 'security', tone: 'bg-slate-500/10 text-slate-600 dark:text-slate-300' },
+  { id: 'organizations', label: 'Organizations', description: 'Family and School plans, seats and admins', icon: 'building', illustration: 'organizations', tone: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
 ];
 
 export const categoryById = (id: string | null | undefined): SupportCategory | undefined =>

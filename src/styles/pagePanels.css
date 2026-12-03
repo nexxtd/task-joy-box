@@ -93,3 +93,23 @@
     display: none;
   }
 }
+
+/* Support keeps one bright moment (the header with the pet); the rest of the
+   page drops the app-wide gradient, coloured shadows and backdrop wash. */
+.app-page-viewport > .support-page.bg-background {
+  background-color: hsl(var(--background));
+}
+.support-page .bg-primary {
+  background-image: none;
+}
+.support-page :is(button, a).bg-primary:not(:disabled) {
+  box-shadow: none;
+}
+.support-page :is(button, a).bg-primary:not(:disabled):hover {
+  filter: none;
+}
+.support-page .rounded-xl.bg-card,
+.support-page .rounded-2xl.bg-card {
+  background-image: none;
+  box-shadow: 0 1px 2px hsl(var(--foreground) / 0.04);
+}

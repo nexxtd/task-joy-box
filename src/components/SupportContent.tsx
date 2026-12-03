@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bot, BookOpen, FileText, Send, ChevronRight, ArrowRight, Search, X, MessageSquare,
   Rocket, CheckSquare, StickyNote, FolderKanban, CalendarDays, Timer, PawPrint, Gift,
-  CreditCard, Plug, ShieldCheck, Building2, HelpCircle, Flame, Sparkles,
+  CreditCard, Plug, ShieldCheck, Building2, HelpCircle,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -23,16 +23,15 @@ export const SUPPORT_ICONS: Record<SupportIcon, React.ComponentType<{ className?
   timer: Timer, paw: PawPrint, gift: Gift, card: CreditCard, plug: Plug, shield: ShieldCheck, building: Building2,
 };
 
-/** One gradient per topic icon, so each topic has its own colour across the Support page. */
-const ICON_GRADIENTS: Record<SupportIcon, string> = {
-  rocket: 'from-indigo-500 to-violet-500', check: 'from-emerald-500 to-teal-500', note: 'from-amber-400 to-orange-500',
-  folder: 'from-sky-500 to-blue-600', calendar: 'from-rose-500 to-pink-500', timer: 'from-violet-500 to-fuchsia-500',
-  paw: 'from-orange-400 to-rose-500', gift: 'from-pink-500 to-fuchsia-500', card: 'from-emerald-500 to-lime-500',
-  plug: 'from-cyan-500 to-sky-500', shield: 'from-slate-500 to-slate-700', building: 'from-blue-500 to-indigo-600',
+/** Planner index-tab colour per topic. The only place topic colour appears: a small mark, never a fill. */
+const ICON_TONES: Record<SupportIcon, string> = {
+  rocket: 'bg-indigo-500', check: 'bg-emerald-500', note: 'bg-amber-500', folder: 'bg-sky-500',
+  calendar: 'bg-rose-500', timer: 'bg-violet-500', paw: 'bg-orange-500', gift: 'bg-pink-500',
+  card: 'bg-lime-600', plug: 'bg-cyan-500', shield: 'bg-slate-500', building: 'bg-blue-600',
 };
-export const categoryGradient = (id: string): string => {
+export const categoryTone = (id: string): string => {
   const cat = categoryById(id);
-  return cat ? ICON_GRADIENTS[cat.icon] : 'from-indigo-500 to-violet-500';
+  return cat ? ICON_TONES[cat.icon] : 'bg-slate-400';
 };
 
 export const CategoryIcon: React.FC<{ id: string; className?: string; size?: 'sm' | 'md' | 'lg' }> = ({ id, className = '', size = 'md' }) => {
@@ -41,7 +40,8 @@ export const CategoryIcon: React.FC<{ id: string; className?: string; size?: 'sm
   const box = size === 'sm' ? 'w-7 h-7 rounded-lg' : size === 'lg' ? 'w-11 h-11 rounded-xl' : 'w-9 h-9 rounded-xl';
   const ic = size === 'sm' ? 'w-3.5 h-3.5' : size === 'lg' ? 'w-5 h-5' : 'w-4 h-4';
   return (
-    <span className={box + ' flex items-center justify-center flex-shrink-0 bg-gradient-to-br text-white shadow-sm shadow-black/10 ring-1 ring-white/20 ' + categoryGradient(id) + ' ' + className}>
+    <span className={box + ' relative overflow-hidden flex items-center justify-center flex-shrink-0 bg-muted text-foreground/70 ' + className}>
+      <span className={'absolute left-0 top-1/4 h-1/2 w-1 rounded-r-full ' + categoryTone(id)} aria-hidden />
       <Icon className={ic} />
     </span>
   );
@@ -132,9 +132,9 @@ export const SearchResultRow: React.FC<{ r: SupportSearchResult; onClick: () => 
     <button
       type="button"
       onClick={onClick}
-      className={'w-full text-left flex items-start gap-3 px-3 py-2.5 rounded-lg transition-colors ' + (active ? 'bg-primary/[0.08]' : 'hover:bg-muted/70')}
+      className={'w-full text-left flex items-start gap-3 px-3 py-2.5 rounded-lg transition-colors ' + (active ? 'bg-muted' : 'hover:bg-muted/70')}
     >
-      <span className={'mt-0.5 w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ' + (r.kind === 'faq' ? 'bg-primary/10 text-primary' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400')}>
+      <span className="mt-0.5 w-7 h-7 rounded-lg bg-muted text-muted-foreground flex items-center justify-center flex-shrink-0">
         {r.kind === 'faq' ? <HelpCircle className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}
       </span>
       <span className="min-w-0 flex-1">
@@ -155,12 +155,9 @@ export const SupportSection: React.FC<{
 }> = ({ title, description, action, className = '', children }) => (
   <section className={'rounded-2xl border border-border/60 bg-card p-5 md:p-6 ' + className}>
     <div className="flex items-start justify-between gap-3 mb-4">
-      <div className="min-w-0 flex gap-3">
-        <span className="mt-0.5 w-1 self-stretch rounded-full bg-grad-hero flex-shrink-0" aria-hidden />
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-foreground">{title}</h2>
-          {description && <p className="text-sm text-muted-foreground mt-0.5">{description}</p>}
-        </div>
+      <div className="min-w-0">
+        <h2 className="text-base font-semibold text-foreground">{title}</h2>
+        {description && <p className="text-sm text-muted-foreground mt-1">{description}</p>}
       </div>
       {action && <div className="flex-shrink-0">{action}</div>}
     </div>
@@ -212,7 +209,6 @@ interface SupportContentProps {
 
 interface CardDef {
   id: 'ai' | 'faqs' | 'resources' | 'submit' | 'tickets';
-  gradient?: string;
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   description: string;
@@ -220,12 +216,12 @@ interface CardDef {
 }
 
 const CARDS: CardDef[] = [
-  { id: 'ai', gradient: 'from-violet-500 to-fuchsia-500', icon: Bot, title: 'Ask the AI assistant', description: 'Instant answers about your tasks, plans and how features work.', buttonLabel: 'Open AI Chat' },
-  { id: 'faqs', gradient: 'from-sky-500 to-indigo-500', icon: BookOpen, title: 'FAQs', description: FAQS.length + ' short answers across ' + SUPPORT_CATEGORIES.length + ' topics.', buttonLabel: 'Browse FAQs' },
-  { id: 'resources', gradient: 'from-emerald-500 to-teal-500', icon: FileText, title: 'Guides', description: ALL_GUIDES.length + ' step-by-step walkthroughs with screenshots.', buttonLabel: 'Read guides' },
-  { id: 'submit', gradient: 'from-orange-400 to-rose-500', icon: Send, title: 'Contact us', description: 'Send a suggestion, bug report or support request to a real person.', buttonLabel: 'Submit a request' },
+  { id: 'ai', icon: Bot, title: 'Ask the AI assistant', description: 'Instant answers about your tasks, plans and how features work', buttonLabel: 'Open AI Chat' },
+  { id: 'faqs', icon: BookOpen, title: 'FAQs', description: FAQS.length + ' short answers across ' + SUPPORT_CATEGORIES.length + ' topics.', buttonLabel: 'Browse FAQs' },
+  { id: 'resources', icon: FileText, title: 'Guides', description: ALL_GUIDES.length + ' step-by-step walkthroughs with screenshots.', buttonLabel: 'Read guides' },
+  { id: 'submit', icon: Send, title: 'Contact us', description: 'Send a suggestion, bug report or support request to a real person', buttonLabel: 'Submit a request' },
 ];
-const TICKETS_CARD: CardDef = { id: 'tickets', gradient: 'from-amber-400 to-orange-500', icon: MessageSquare, title: 'Tickets', description: 'Follow up on requests you have sent and read our replies.', buttonLabel: 'Open tickets' };
+const TICKETS_CARD: CardDef = { id: 'tickets', icon: MessageSquare, title: 'Tickets', description: 'Follow up on requests you have sent and read our replies', buttonLabel: 'Open tickets' };
 
 const POPULAR = FAQS.filter(f => f.popular).slice(0, 5);
 const GUIDE_COUNT: Record<string, number> = {};
@@ -283,11 +279,11 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
   return (
     <div className="space-y-6">
       {/* Search: the fastest route to an answer, so it comes first. */}
-      <SupportSection className="ring-gradient relative z-10" title="Find an answer" description={'Search ' + FAQS.length + ' answers and ' + ALL_GUIDES.length + ' guides. Results appear as you type.'}>
+      <SupportSection className="relative z-10" title="Find an answer" description={'Search ' + FAQS.length + ' answers and ' + ALL_GUIDES.length + ' guides. Results appear as you type.'}>
         <div className="relative max-w-3xl">
           <SupportSearchField value={query} onChange={setQuery} large onKeyDown={onKeyDown} placeholder="Try “streak freeze”, “refund” or “Trello”" />
           {query.trim() && (
-            <div className="absolute left-0 right-0 top-full mt-2 z-20 rounded-xl border border-border bg-popover shadow-lift p-1.5 max-h-[22rem] overflow-y-auto overscroll-contain">
+            <div className="absolute left-0 right-0 top-full mt-2 z-20 rounded-xl border border-border bg-popover shadow-md p-1.5 max-h-[22rem] overflow-y-auto overscroll-contain">
               {results.length === 0 ? (
                 <div className="px-3 py-4 text-sm text-muted-foreground">
                   No matches for “{query.trim()}”.{' '}
@@ -300,9 +296,9 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
           )}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground inline-flex items-center gap-1"><Flame className="w-3.5 h-3.5 text-orange-500" /> Popular:</span>
+          <span className="text-xs text-muted-foreground">Popular</span>
           {POPULAR.map(f => (
-            <button key={f.id} onClick={() => openFaqs(f.id)} className="text-xs px-3 py-1 rounded-full border border-primary/15 bg-primary/[0.06] text-primary hover:bg-primary/[0.12] hover:border-primary/30 transition-colors">
+            <button key={f.id} onClick={() => openFaqs(f.id)} className="text-xs h-7 px-2.5 rounded-lg border border-border bg-background text-foreground hover:bg-muted transition-colors">
               {f.question}
             </button>
           ))}
@@ -310,23 +306,22 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
       </SupportSection>
 
       {/* Ways to get help */}
-      <SupportSection title="Ways to get help" description="Pick the route that fits: self-serve answers, the AI assistant, or our team.">
+      <SupportSection title="Ways to get help" description="Pick the route that fits: self-serve answers, the AI assistant, or our team">
         <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))]">
           {cards.map(card => (
             <button
               key={card.id}
               onClick={() => runCard(card.id)}
-              className="hover-glow group relative overflow-hidden text-left flex flex-col rounded-xl border border-border/60 bg-gradient-to-br from-card to-muted/50 p-4"
+              className="group text-left flex flex-col rounded-xl border border-border/60 bg-background p-4 transition-colors hover:bg-muted/40 hover:border-foreground/15"
             >
-              <span className={'pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full bg-gradient-to-br opacity-[0.12] blur-md ' + card.gradient} aria-hidden />
-              <span className={'relative w-10 h-10 rounded-xl bg-gradient-to-br text-white shadow-md shadow-black/10 flex items-center justify-center mb-3 ' + card.gradient}>
-                <card.icon className="w-[18px] h-[18px]" />
+              <span className="w-9 h-9 rounded-lg bg-muted text-foreground/70 flex items-center justify-center mb-3">
+                <card.icon className="w-4 h-4" />
               </span>
               <span className="text-sm font-semibold text-foreground">{card.title}</span>
               <span className="text-xs text-muted-foreground mt-1 mb-3 flex-1 leading-relaxed">{card.description}</span>
               <span className="text-xs font-semibold text-primary inline-flex items-center gap-1">
                 {card.buttonLabel}
-                <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                <ArrowRight className="w-3.5 h-3.5" />
               </span>
             </button>
           ))}
@@ -336,7 +331,7 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
       {/* Browse by topic */}
       <SupportSection
         title="Browse by topic"
-        description="Guides and answers grouped by feature, so you can read around a subject."
+        description="Guides and answers grouped by feature, so you can read around a subject"
         action={(
           <button onClick={() => openResources()} className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1">
             All guides <ChevronRight className="w-3.5 h-3.5" />
@@ -348,16 +343,13 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
             <button
               key={cat.id}
               onClick={() => openResources(cat.id)}
-              className="hover-glow group text-left flex items-start gap-3 rounded-xl border border-border/60 bg-card/80 p-3.5"
+              className="group text-left flex items-start gap-3 rounded-xl border border-border/60 bg-background p-4 transition-colors hover:bg-muted/40 hover:border-foreground/15"
             >
-              <CategoryIcon id={cat.id} size="lg" />
+              <CategoryIcon id={cat.id} />
               <div className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-foreground truncate">{cat.label}</span>
                 <p className="text-xs text-muted-foreground mt-0.5 leading-snug line-clamp-2">{cat.description}</p>
-                <p className="mt-2 flex gap-1.5 text-[11px] tabular-nums">
-                  <span className="px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground">{GUIDE_COUNT[cat.id] || 0} guides</span>
-                  <span className="px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground">{FAQ_COUNT[cat.id] || 0} FAQs</span>
-                </p>
+                <p className="text-[11px] text-muted-foreground mt-2 tabular-nums">{GUIDE_COUNT[cat.id] || 0} guides · {FAQ_COUNT[cat.id] || 0} FAQs</p>
               </div>
               <ChevronRight className="w-4 h-4 mt-0.5 text-muted-foreground/60 flex-shrink-0" />
             </button>
@@ -366,7 +358,7 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
       </SupportSection>
 
       <div className="grid gap-6 grid-cols-[repeat(auto-fit,minmax(min(100%,380px),1fr))]">
-        <SupportSection title="Quick help" description="The questions people ask most, one click away.">
+        <SupportSection title="Quick help" description="The questions people ask most, one click away">
           <div className="rounded-lg border border-border/60 divide-y divide-border/60 overflow-hidden">
             {QUICK_LINKS.map(link => (
               <button
@@ -377,9 +369,7 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
                 }}
                 className="w-full flex items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-muted/50"
               >
-                {link.kind === 'faq'
-                  ? <span className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center flex-shrink-0"><HelpCircle className="w-3.5 h-3.5" /></span>
-                  : <span className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center flex-shrink-0"><FileText className="w-3.5 h-3.5" /></span>}
+                {link.kind === 'faq' ? <HelpCircle className="w-4 h-4 text-muted-foreground flex-shrink-0" /> : <FileText className="w-4 h-4 text-muted-foreground flex-shrink-0" />}
                 <span className="flex-1 min-w-0 text-sm text-foreground leading-snug">{link.label}</span>
                 <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/60 flex-shrink-0" />
               </button>
@@ -388,11 +378,11 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
         </SupportSection>
 
         {showWhatsNew && (
-          <SupportSection title="What's new" description="Recent changes, so you know what moved and why.">
+          <SupportSection title="What's new" description="Recent changes, so you know what moved and why">
             <div className="rounded-lg border border-border/60 divide-y divide-border/60 overflow-hidden">
               {WHATS_NEW.map(item => (
                 <div key={item.title} className="flex items-start gap-3 px-3.5 py-3">
-                  <span className="mt-0.5 flex-shrink-0 inline-flex items-center gap-1 rounded-full bg-grad-accent px-2 py-0.5 text-[10px] font-semibold text-white tabular-nums"><Sparkles className="w-2.5 h-2.5" />{item.date}</span>
+                  <span className="mt-0.5 w-14 flex-shrink-0 text-[11px] font-medium text-muted-foreground tabular-nums">{item.date}</span>
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-foreground">{item.title}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{item.desc}</p>
