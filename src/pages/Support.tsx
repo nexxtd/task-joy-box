@@ -63,14 +63,14 @@ const PageHeader: React.FC<{ view: View; onChange: (v: View) => void }> = ({ vie
   const petName = summary ? mascotName(summary.mascot) : 'Your pet';
   return (
     <div className={PAD + ' pt-6 flex-shrink-0'}>
-      {/* The page's one bright moment: the user's own pet on the accent gradient. Static, no loops. */}
-      <div className="relative overflow-hidden rounded-2xl bg-grad-hero text-white h-28 px-6 flex items-center justify-between gap-4">
+      {/* Plain surface; the user's own pet is the page's one moment. */}
+      <div className="relative overflow-hidden rounded-2xl border border-border/60 bg-card h-28 px-6 flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight leading-tight">Support</h1>
-          <p className="mt-1 text-sm text-white/85 truncate">{purpose}</p>
+          <h1 className="text-2xl font-semibold tracking-tight leading-tight text-foreground">Support</h1>
+          <p className="mt-1 text-sm text-muted-foreground truncate">{purpose}</p>
         </div>
         <div className="hidden sm:flex items-end gap-3 self-end flex-shrink-0">
-          <p className="mb-8 max-w-[14rem] rounded-xl rounded-br-sm bg-white/95 px-3 py-2 text-xs leading-snug text-slate-900">
+          <p className="mb-8 max-w-[14rem] rounded-xl rounded-br-sm bg-muted px-3 py-2 text-xs leading-snug text-foreground">
             Stuck? Search below, or send us a request
           </p>
           <Pet size={104} title={petName} />
