@@ -247,7 +247,7 @@ const EXTRA_SETTINGS_GROUPS: SystemSettingGroup[] = [
   },
   {
     id: 'xp-streaks',
-    label: 'Mascot, XP and streaks',
+    label: 'Pet, XP and streaks',
     description: 'XP per action, daily caps, streak freezes and level thresholds.',
     rows: [
       n(SETTINGS_KEYS.xpSubtask, 'XP per subtask', 'XP for finishing a subtask.', 'XP'),

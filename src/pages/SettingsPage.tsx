@@ -38,7 +38,7 @@ import { TemplatesBrowser } from '@/pages/Templates';
 import { notificationsSupported, notificationPermission, requestNotificationPermission, deviceNotify, sendTestNotification, setSmartAlertsEnabled } from '@/lib/notifications';
 import TicketConversation, { TicketData, TicketMessage } from '@/components/TicketConversation';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { applyAccentHsl, normalizeAccent } from '@/lib/accent';
+import { applyAccentHsl, normalizeAccent, DEFAULT_HEX, DEFAULT_HSL } from '@/lib/accent';
 import { applyFontFamily, ensureFontLoaded } from '@/lib/fonts';
 import { ColorPicker, ConfigProvider, theme as antdTheme } from 'antd';
 import { trackUsage, trackPageVisit } from '@/lib/usage';
@@ -91,7 +91,8 @@ const hexToHsl = (hex: string) => {
 };
 
 const ACCENT_COLORS = [
-  { hex: '#000000', hsl: '0 0% 0%', label: 'Black' },
+  { hex: '#5458EE', hsl: '239 82% 63%', label: 'Indigo' },
+  { hex: '#111111', hsl: '0 0% 7%', label: 'Black' },
   { hex: '#2563EB', hsl: '220 89% 56%', label: 'Blue' },
   { hex: '#7C3AED', hsl: '263 70% 50%', label: 'Purple' },
   { hex: '#059669', hsl: '161 94% 30%', label: 'Green' },
@@ -148,7 +149,7 @@ const SettingsPage: React.FC = () => {
   const [reduceMotion, setReduceMotion] = useState(() => readReduceMotion());
   const [savingReduceMotion, setSavingReduceMotion] = useState(false);
   // Remove local language state since we're using context
-  const [accentColor, setAccentColor] = useState(() => localStorage.getItem('accentColor') || '#000000');
+  const [accentColor, setAccentColor] = useState(() => localStorage.getItem('accentColor') || DEFAULT_HEX);
   const [normalAlerts, setNormalAlerts] = useState(() => localStorage.getItem('normalAlerts') !== 'false');
   const [smartAlerts, setSmartAlerts] = useState(() => localStorage.getItem('smartAlerts') !== 'false');
   const [emailNotifs, setEmailNotifs] = useState(() => localStorage.getItem('emailNotifs') !== 'false');
@@ -338,7 +339,7 @@ const SettingsPage: React.FC = () => {
       { id: 'templates', label: 'Templates', icon: LayoutTemplate },
     ] },
     { label: 'Progress', items: [
-      { id: 'mascot', label: 'Mascot', icon: Smile },
+      { id: 'mascot', label: 'Pet', icon: Smile },
       { id: 'energy', label: 'Energy levels', icon: Battery },
       { id: 'history', label: 'Focus history', icon: History },
     ] },
@@ -942,7 +943,7 @@ const SettingsPage: React.FC = () => {
     setEnergyTrackerEnabled(true);
     setLanguage('en');
     setFont('Inter');
-    setAccentColor('#000000');
+    setAccentColor(DEFAULT_HEX);
     setSelectedTheme('light');
     
     // Clear all settings from localStorage except essential auth data
@@ -968,15 +969,12 @@ const SettingsPage: React.FC = () => {
     localStorage.setItem('energyTrackerEnabled', 'true');
     localStorage.setItem('language', 'en');
     localStorage.setItem('font', 'Inter');
-    localStorage.setItem('accentColor', '#000000');
-    localStorage.setItem('accentHsl', '0 0% 0%');
+    localStorage.setItem('accentColor', DEFAULT_HEX);
+    localStorage.setItem('accentHsl', DEFAULT_HSL);
     
     // Apply the settings to the DOM
     applyFontFamily('Inter');
-    document.documentElement.style.setProperty('--primary', '0 0% 0%');
-    document.documentElement.style.setProperty('--ring', '0 0% 0%');
-    document.documentElement.style.setProperty('--sidebar-primary', '0 0% 0%');
-    document.documentElement.style.setProperty('--sidebar-ring', '0 0% 0%');
+    applyAccentHsl(DEFAULT_HSL);
     
     // Reset backend settings too
     try {
@@ -987,8 +985,8 @@ const SettingsPage: React.FC = () => {
         body: JSON.stringify({
           theme: 'system',
           fontFamily: 'Inter',
-          accentColor: '#000000',
-          accentHsl: '0 0% 0%',
+          accentColor: DEFAULT_HEX,
+          accentHsl: DEFAULT_HSL,
           language: 'en',
           normalAlerts: true,
           smartAlerts: true,
@@ -1749,7 +1747,7 @@ const SettingsPage: React.FC = () => {
 
           {activeSection === 'mascot' && (
             <div className="space-y-4">
-              <SectionHeader title="Mascot" description="Your character, its wardrobe and reminders. Every item unlocks as you level up." />
+              <SectionHeader title="Pet" description="Your character, its wardrobe and reminders. Every item unlocks as you level up." />
               <MascotSection />
             </div>
           )}

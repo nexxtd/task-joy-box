@@ -3,6 +3,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   FileText, Send, ChevronRight, ChevronDown, Loader2, CheckCircle,
   ArrowLeft, ArrowRight, Clock, Lightbulb, Search, MessageCircleQuestion, Mail,
+  LifeBuoy, LayoutGrid, HelpCircle, BookOpen, MessageSquare, Sparkles, Bug, Flag, Check,
 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from '@/hooks/use-toast';
@@ -10,9 +11,8 @@ import {
   FAQS, ALL_GUIDES, SUPPORT_CATEGORIES, categoryById, findGuide, resolveCategoryId, searchSupport,
   type FaqItem, type Guide, type SupportCategoryId,
 } from '@/data/supportContent';
-import SupportContent, { CategoryIcon, RichText, SupportSearchField, SupportSection, SupportMedia } from '@/components/SupportContent';
+import SupportContent, { CategoryIcon, RichText, SupportSearchField, SupportSection, SupportMedia, categoryGradient } from '@/components/SupportContent';
 import UpdateLogSection from '@/components/UpdateLogSection';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import TicketConversation, { TicketData, TicketMessage } from '@/components/TicketConversation';
 import { useAuth } from '@/context/AuthContext';
 import { trackUsage, trackPageVisit } from '@/lib/usage';
@@ -27,6 +27,13 @@ const TYPE_TOASTS: Record<string, string> = {
   support: 'Thank you for reaching out. A member of our team will get back to you soon.',
 };
 
+const TICKET_TYPES: Array<{ id: string; label: string; desc: string; icon: React.ComponentType<{ className?: string }>; gradient: string }> = [
+  { id: 'support', label: 'Support', desc: 'Help using the app', icon: LifeBuoy, gradient: 'from-sky-500 to-indigo-500' },
+  { id: 'bug', label: 'Bug', desc: 'Something is broken', icon: Bug, gradient: 'from-rose-500 to-orange-500' },
+  { id: 'suggestion', label: 'Suggestion', desc: 'An idea to improve things', icon: Lightbulb, gradient: 'from-amber-400 to-orange-500' },
+  { id: 'report', label: 'Report', desc: 'Report content or a user', icon: Flag, gradient: 'from-violet-500 to-fuchsia-500' },
+];
+
 /* Layout notes (performance + stability):
    - One plain scroll container per view, no sticky blurred headers, no fixed backgrounds,
      no entrance/loop animations. Those were what made scrolling drop to a few fps.
@@ -37,39 +44,53 @@ const TYPE_TOASTS: Record<string, string> = {
 const SCROLL = 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]';
 const PAD = 'w-full px-4 md:px-8';
 
-const TABS: Array<{ id: View; label: string; purpose: string }> = [
-  { id: 'main', label: 'Overview', purpose: 'Search for answers, pick a topic or contact the team.' },
-  { id: 'faqs', label: 'FAQs', purpose: 'Short answers to common questions, grouped by topic.' },
-  { id: 'resources', label: 'Guides', purpose: 'Step-by-step walkthroughs of each part of the app.' },
-  { id: 'tickets', label: 'Tickets', purpose: 'Requests you have sent us and our replies.' },
-  { id: 'submit', label: 'Contact us', purpose: 'Send a suggestion, bug report or support request.' },
-  { id: 'updates', label: 'Updates', purpose: 'What changed in the app recently, and why.' },
+const TABS: Array<{ id: View; label: string; purpose: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'main', icon: LayoutGrid, label: 'Overview', purpose: 'Search for answers, pick a topic or contact the team.' },
+  { id: 'faqs', icon: HelpCircle, label: 'FAQs', purpose: 'Short answers to common questions, grouped by topic.' },
+  { id: 'resources', icon: BookOpen, label: 'Guides', purpose: 'Step-by-step walkthroughs of each part of the app.' },
+  { id: 'tickets', icon: MessageSquare, label: 'Tickets', purpose: 'Requests you have sent us and our replies.' },
+  { id: 'submit', icon: Send, label: 'Contact us', purpose: 'Send a suggestion, bug report or support request.' },
+  { id: 'updates', icon: Sparkles, label: 'Updates', purpose: 'What changed in the app recently, and why.' },
 ];
 
 /** Page title, one line of purpose and the section tabs. Fixed height so switching never shifts content. */
 const PageHeader: React.FC<{ view: View; onChange: (v: View) => void }> = ({ view, onChange }) => {
   const purpose = TABS.find(t => t.id === view)?.purpose || TABS[0].purpose;
   return (
-    <div className={PAD + ' pt-6 flex-shrink-0'}>
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">Support</h1>
-      <p className="mt-1 text-sm text-muted-foreground truncate">{purpose}</p>
-      <nav className="mt-4 flex gap-1 overflow-x-auto border-b border-border/60 [scrollbar-width:none]" role="tablist" aria-label="Support sections">
-        {TABS.map(t => {
-          const on = t.id === view;
-          return (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={on}
-              onClick={() => onChange(t.id)}
-              className={'h-9 px-3 -mb-px flex-shrink-0 text-sm font-medium border-b-2 transition-colors ' +
-                (on ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </nav>
+    <div className={PAD + ' pt-5 pb-1 flex-shrink-0'}>
+      {/* Gradient hero. Static decoration only (no blur filters on scroll, no loops). */}
+      <div className="relative overflow-hidden rounded-2xl bg-grad-hero text-white px-5 py-5 md:px-7 shadow-lift">
+        <div className="absolute inset-0 hero-dots opacity-70 [mask-image:linear-gradient(90deg,transparent,#000_70%)]" aria-hidden />
+        <span className="hero-orb w-60 h-60 -top-24 -right-12 bg-white/25" aria-hidden />
+        <span className="hero-orb w-52 h-52 -bottom-28 left-1/4 bg-[hsl(var(--brand-3)/0.55)]" aria-hidden />
+        <div className="relative flex items-center gap-4 min-w-0">
+          <span className="w-12 h-12 rounded-2xl bg-white/20 ring-1 ring-white/35 shadow-inner flex items-center justify-center flex-shrink-0">
+            <LifeBuoy className="w-6 h-6" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-2xl md:text-[28px] font-bold tracking-tight leading-tight">How can we help?</h1>
+            <p className="mt-0.5 text-sm text-white/85 truncate">{purpose}</p>
+          </div>
+        </div>
+        <nav className="relative mt-5 flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl bg-black/15 p-1 ring-1 ring-white/20 [scrollbar-width:none]" role="tablist" aria-label="Support sections">
+          {TABS.map(t => {
+            const on = t.id === view;
+            return (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={on}
+                onClick={() => onChange(t.id)}
+                className={'h-9 px-3 flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg text-sm font-medium transition-colors ' +
+                  (on ? 'bg-white text-[hsl(var(--primary))] shadow-md' : 'text-white/85 hover:text-white hover:bg-white/10')}
+              >
+                <t.icon className="w-4 h-4" />
+                {t.label}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
     </div>
   );
 };
@@ -88,11 +109,12 @@ const CategoryChips: React.FC<{ value: SupportCategoryId | 'all'; onChange: (v: 
           aria-selected={on}
           disabled={n === 0 && !on}
           onClick={() => onChange(id)}
-          className={'h-8 inline-flex items-center gap-1.5 px-3 rounded-md text-xs font-medium border transition-colors disabled:opacity-40 disabled:cursor-default ' +
-            (on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-foreground border-border hover:bg-muted')}
+          className={'h-8 inline-flex items-center gap-1.5 px-3 rounded-full text-xs font-medium border transition-colors disabled:opacity-40 disabled:cursor-default ' +
+            (on ? 'bg-primary text-primary-foreground border-transparent' : 'bg-card/80 text-foreground border-border hover:border-primary/30 hover:bg-primary/[0.05]')}
         >
+          {id !== 'all' && !on && <span className={'w-2 h-2 rounded-full bg-gradient-to-br ' + categoryGradient(id)} aria-hidden />}
           {id === 'all' ? 'All topics' : categoryById(id)?.label}
-          <span className={'tabular-nums ' + (on ? 'opacity-80' : 'text-muted-foreground')}>{n}</span>
+          <span className={'tabular-nums rounded-full px-1.5 text-[10px] leading-4 ' + (on ? 'bg-white/20' : 'bg-muted text-muted-foreground')}>{n}</span>
         </button>
       );
     })}
@@ -100,23 +122,24 @@ const CategoryChips: React.FC<{ value: SupportCategoryId | 'all'; onChange: (v: 
 );
 
 const StillStuck: React.FC<{ onSubmit: () => void }> = ({ onSubmit }) => (
-  <div className="mt-6 rounded-xl border border-border/60 bg-card p-5 flex flex-col sm:flex-row sm:items-center gap-4">
-    <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
-      <MessageCircleQuestion className="w-4 h-4" />
+  <div className="relative mt-8 overflow-hidden rounded-2xl bg-grad-hero text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4 shadow-lift">
+    <span className="hero-orb w-48 h-48 -right-12 -top-16 bg-white/25" aria-hidden />
+    <span className="relative w-11 h-11 rounded-xl bg-white/20 ring-1 ring-white/30 flex items-center justify-center flex-shrink-0">
+      <MessageCircleQuestion className="w-5 h-5" />
     </span>
-    <div className="flex-1 min-w-0">
-      <p className="text-base font-semibold text-foreground">Still stuck?</p>
-      <p className="text-sm text-muted-foreground mt-0.5">Send us a request and a real person will get back to you. Screenshots help.</p>
+    <div className="relative flex-1 min-w-0">
+      <p className="text-lg font-semibold">Still stuck?</p>
+      <p className="text-sm text-white/85 mt-0.5">Send us a request and a real person will get back to you. Screenshots help.</p>
     </div>
-    <button onClick={onSubmit} className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2">
+    <button onClick={onSubmit} className="relative h-10 px-5 rounded-lg bg-white text-[hsl(var(--primary))] text-sm font-semibold shadow-md hover:bg-white/90 transition-colors inline-flex items-center justify-center gap-2">
       <Send className="w-4 h-4" /> Submit a request
     </button>
   </div>
 );
 
 const EmptyResults: React.FC<{ text: string; children?: React.ReactNode }> = ({ text, children }) => (
-  <div className="mt-2 text-center py-10 rounded-xl border border-dashed border-border">
-    <Search className="w-5 h-5 text-muted-foreground mx-auto mb-2" />
+  <div className="mt-2 text-center py-12 rounded-2xl border border-dashed border-primary/25 bg-primary/[0.03]">
+    <span className="w-11 h-11 rounded-xl bg-grad-accent text-white flex items-center justify-center mx-auto mb-3 shadow-md"><Search className="w-5 h-5" /></span>
     <p className="text-sm font-medium text-foreground">{text}</p>
     {children}
   </div>
@@ -129,14 +152,16 @@ const EmptyResults: React.FC<{ text: string; children?: React.ReactNode }> = ({ 
 const FaqRow = React.memo<{ f: FaqItem; isOpen: boolean; onToggle: (id: string) => void; onOpenGuide: (id: string) => void }>(({ f, isOpen, onToggle, onOpenGuide }) => {
   const guide = f.guideId ? findGuide(f.guideId) : undefined;
   return (
-    <div id={'faq-' + f.id}>
+    <div id={'faq-' + f.id} className={isOpen ? 'bg-primary/[0.04]' : ''}>
       <button
         onClick={() => onToggle(f.id)}
         aria-expanded={isOpen}
-        className="w-full text-left flex items-start justify-between gap-3 px-4 py-3.5 hover:bg-muted/40 transition-colors"
+        className="w-full text-left flex items-start justify-between gap-3 px-4 py-3.5 hover:bg-primary/[0.04] transition-colors"
       >
-        <span className="text-sm font-medium text-foreground leading-snug">{f.question}</span>
-        <ChevronDown className={'w-4 h-4 mt-0.5 text-muted-foreground flex-shrink-0 transition-transform duration-150 ' + (isOpen ? 'rotate-180' : '')} />
+        <span className={'text-sm font-medium leading-snug ' + (isOpen ? 'text-primary' : 'text-foreground')}>{f.question}</span>
+        <span className={'w-6 h-6 -mt-0.5 rounded-full flex items-center justify-center flex-shrink-0 transition-colors ' + (isOpen ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
+          <ChevronDown className={'w-3.5 h-3.5 transition-transform duration-150 ' + (isOpen ? 'rotate-180' : '')} />
+        </span>
       </button>
       {isOpen && (
         <div className="px-4 pb-4 -mt-1">
@@ -225,9 +250,10 @@ const FAQsView: React.FC<{
           ) : (
             <div className="grid gap-6 grid-cols-1 2xl:grid-cols-2 items-start">
               {groups.map(g => (
-                <section key={g.cat.id} className="rounded-xl border border-border/60 bg-card overflow-hidden">
-                  <div className="flex items-center gap-2.5 px-4 py-3 border-b border-border/60">
-                    <CategoryIcon id={g.cat.id} size="sm" />
+                <section key={g.cat.id} className="rounded-2xl border border-border/60 bg-card overflow-hidden">
+                  <div className={'h-1 bg-gradient-to-r ' + categoryGradient(g.cat.id)} aria-hidden />
+                  <div className="flex items-center gap-3 px-4 py-3.5 border-b border-border/60">
+                    <CategoryIcon id={g.cat.id} />
                     <div className="min-w-0">
                       <h2 className="text-base font-semibold text-foreground leading-tight">{g.cat.label}</h2>
                       <p className="text-xs text-muted-foreground truncate">{g.cat.description}</p>
@@ -256,15 +282,18 @@ type GuideWithCat = Guide & { catId: SupportCategoryId };
 const GuideCard = React.memo<{ guide: GuideWithCat; onOpen: (id: string) => void; compact?: boolean }>(({ guide, onOpen, compact }) => {
   const cat = categoryById(guide.catId);
   return (
-    <button onClick={() => onOpen(guide.id)} className="group text-left flex flex-col rounded-xl border border-border/60 bg-card overflow-hidden transition-colors hover:bg-muted/40">
-      <SupportMedia illustration={guide.illustration} image={guide.image} alt={guide.title} className="border-b border-border/60" />
+    <button onClick={() => onOpen(guide.id)} className="hover-glow group text-left flex flex-col rounded-2xl border border-border/60 bg-card overflow-hidden">
+      <div className="relative">
+        <SupportMedia illustration={guide.illustration} image={guide.image} alt={guide.title} className="border-b border-border/60" />
+        <span className={'absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r ' + categoryGradient(guide.catId)} aria-hidden />
+      </div>
       <div className={'flex flex-col flex-1 ' + (compact ? 'p-3' : 'p-4')}>
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-          <span className="font-medium">{cat?.label}</span>
+          <span className={'font-semibold bg-gradient-to-r bg-clip-text text-transparent ' + categoryGradient(guide.catId)}>{cat?.label}</span>
           <span aria-hidden>·</span>
           <span className="inline-flex items-center gap-1 tabular-nums"><Clock className="w-3 h-3" />{guide.minutes} min</span>
         </div>
-        <h3 className="mt-1.5 text-sm font-semibold text-foreground leading-snug">{guide.title}</h3>
+        <h3 className="mt-1.5 text-sm font-semibold text-foreground leading-snug group-hover:text-primary transition-colors">{guide.title}</h3>
         {!compact && <p className="mt-1 text-xs text-muted-foreground leading-relaxed line-clamp-2">{guide.summary}</p>}
       </div>
     </button>
@@ -308,7 +337,7 @@ const GuideArticle: React.FC<{
           <h2 className="text-2xl font-semibold text-foreground tracking-tight leading-tight">{guide.title}</h2>
           <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{guide.summary}</p>
 
-          <figure className="mt-6 rounded-xl border border-border/60 bg-card overflow-hidden">
+          <figure className="mt-6 rounded-2xl border border-border/60 bg-card overflow-hidden shadow-lift">
             <SupportMedia illustration={guide.illustration} image={guide.image} alt={'Screenshot: ' + guide.title} eager />
           </figure>
 
@@ -320,8 +349,8 @@ const GuideArticle: React.FC<{
               <ol className="relative">
                 {guide.steps.map((st, i) => (
                   <li key={i} className="relative flex gap-4 pb-5 last:pb-0">
-                    {i < guide.steps!.length - 1 && <span className="absolute left-[13px] top-7 bottom-0 w-px bg-border" aria-hidden />}
-                    <span className="relative w-7 h-7 rounded-full bg-primary/10 text-primary text-xs font-semibold flex items-center justify-center flex-shrink-0 tabular-nums">{i + 1}</span>
+                    {i < guide.steps!.length - 1 && <span className="absolute left-[13px] top-7 bottom-0 w-0.5 bg-gradient-to-b from-primary/40 to-border" aria-hidden />}
+                    <span className="relative w-7 h-7 rounded-full bg-grad-accent text-white text-xs font-semibold flex items-center justify-center flex-shrink-0 tabular-nums shadow-md ring-4 ring-background">{i + 1}</span>
                     <div className="min-w-0 pt-0.5">
                       <p className="text-sm font-semibold text-foreground">{st.title}</p>
                       <RichText text={st.body} className="mt-1" />
@@ -340,8 +369,8 @@ const GuideArticle: React.FC<{
           ))}
 
           {guide.tips && guide.tips.length > 0 && (
-            <aside className="mt-7 rounded-xl border border-border/60 bg-muted/30 p-4 flex gap-3">
-              <Lightbulb className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
+            <aside className="mt-7 rounded-2xl border border-amber-400/30 bg-gradient-to-br from-amber-400/15 via-orange-400/[0.06] to-transparent p-4 flex gap-3">
+              <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center flex-shrink-0 shadow-sm"><Lightbulb className="w-4 h-4" /></span>
               <div className="space-y-1.5">
                 <p className="text-sm font-semibold text-foreground">{guide.tips.length > 1 ? 'Tips' : 'Tip'}</p>
                 {guide.tips.map((t, i) => <p key={i} className="text-sm text-muted-foreground leading-relaxed">{t}</p>)}
@@ -352,13 +381,13 @@ const GuideArticle: React.FC<{
           {(prev || next) && (
             <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {prev ? (
-                <button onClick={() => onOpenGuide(prev.id)} className="text-left rounded-xl border border-border/60 bg-card p-4 hover:bg-muted/40 transition-colors">
+                <button onClick={() => onOpenGuide(prev.id)} className="hover-glow text-left rounded-2xl border border-border/60 bg-card p-4">
                   <span className="text-[11px] text-muted-foreground inline-flex items-center gap-1"><ArrowLeft className="w-3 h-3" /> Previous</span>
                   <span className="block mt-1 text-sm font-semibold text-foreground">{prev.title}</span>
                 </button>
               ) : <span className="hidden sm:block" />}
               {next && (
-                <button onClick={() => onOpenGuide(next.id)} className="text-right rounded-xl border border-border/60 bg-card p-4 hover:bg-muted/40 transition-colors">
+                <button onClick={() => onOpenGuide(next.id)} className="hover-glow text-right rounded-2xl border border-border/60 bg-card p-4">
                   <span className="text-[11px] text-muted-foreground inline-flex items-center gap-1 justify-end w-full">Next <ArrowRight className="w-3 h-3" /></span>
                   <span className="block mt-1 text-sm font-semibold text-foreground">{next.title}</span>
                 </button>
@@ -598,18 +627,21 @@ const MyTicketsView: React.FC<{ onSubmit: () => void }> = ({ onSubmit }) => {
               {[0, 1, 2].map(i => <div key={i} className="h-[60px] px-4 flex items-center"><div className="h-3 w-1/3 rounded bg-muted" /></div>)}
             </div>
           ) : list.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-10 rounded-lg border border-dashed border-border">
+            <p className="text-sm text-muted-foreground text-center py-12 rounded-xl border border-dashed border-primary/25 bg-primary/[0.03]">
               {tab === 'open' ? 'No open tickets. Submit a request if you need help.' : 'No resolved tickets yet.'}
             </p>
           ) : (
-            <div className="rounded-lg border border-border/60 divide-y divide-border/60 overflow-hidden">
+            <div className="rounded-xl border border-border/60 divide-y divide-border/60 overflow-hidden bg-card">
               {list.map(t => (
                 <button
                   key={t.id}
                   onClick={() => { trackUsage('support', 'open-ticket'); setSelected(t); }}
-                  className="w-full h-[60px] text-left px-4 flex items-center gap-3 hover:bg-muted/50 transition-colors"
+                  className="w-full h-[64px] text-left px-4 flex items-center gap-3 hover:bg-primary/[0.04] transition-colors"
                 >
-                  <span className="text-xs font-mono text-muted-foreground w-12 flex-shrink-0">#{t.id}</span>
+                  <span className={'w-9 h-9 rounded-xl bg-gradient-to-br text-white flex items-center justify-center flex-shrink-0 shadow-sm ' + (TICKET_TYPES.find(x => x.id === t.type)?.gradient || 'from-slate-400 to-slate-500')}>
+                    {React.createElement(TICKET_TYPES.find(x => x.id === t.type)?.icon || MessageSquare, { className: 'w-4 h-4' })}
+                  </span>
+                  <span className="text-xs font-mono text-muted-foreground w-10 flex-shrink-0">#{t.id}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-foreground truncate">{t.subject}</span>
                     <span className="block text-xs text-muted-foreground truncate">
@@ -695,7 +727,7 @@ const SubmitView: React.FC<{ onDone: () => void; onOpenTickets: () => void }> = 
     }
   };
 
-  const field = 'w-full bg-background border border-input rounded-md px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary/60';
+  const field = 'w-full bg-background border border-input rounded-lg px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary/60';
 
   return (
     <div className={SCROLL}>
@@ -704,7 +736,9 @@ const SubmitView: React.FC<{ onDone: () => void; onOpenTickets: () => void }> = 
           <SupportSection title="Submit a request" description="Tell us what happened or what you need. A real person reads every request.">
             {submitted ? (
               <div className="text-center py-10">
-                <CheckCircle className="w-8 h-8 text-primary mx-auto mb-3" />
+                <span className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white flex items-center justify-center mx-auto mb-4 shadow-lift">
+                  <CheckCircle className="w-7 h-7" />
+                </span>
                 <h2 className="text-base font-semibold text-foreground">Request submitted</h2>
                 <p className="text-sm text-muted-foreground mt-1">{TYPE_TOASTS[type]}</p>
                 <div className="mt-5 flex justify-center gap-2">
@@ -715,18 +749,30 @@ const SubmitView: React.FC<{ onDone: () => void; onOpenTickets: () => void }> = 
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4 max-w-2xl">
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1.5">Type</label>
-                  <Select value={type} onValueChange={setType}>
-                    <SelectTrigger className={field + ' h-10'}>
-                      <SelectValue placeholder="Select type" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="support">Support</SelectItem>
-                      <SelectItem value="bug">Bug</SelectItem>
-                      <SelectItem value="suggestion">Suggestion</SelectItem>
-                      <SelectItem value="report">Report</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <p className="block text-sm font-medium text-foreground mb-2" id="ticket-type-label">What is this about?</p>
+                  <div className="grid gap-2.5 grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-labelledby="ticket-type-label">
+                    {TICKET_TYPES.map(tt => {
+                      const on = type === tt.id;
+                      return (
+                        <button
+                          key={tt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          onClick={() => setType(tt.id)}
+                          className={'relative text-left rounded-xl border p-3 transition-[border-color,background-color,box-shadow] ' +
+                            (on ? 'border-primary/50 bg-primary/[0.06] shadow-soft ring-1 ring-primary/30' : 'border-border/70 bg-card hover:border-primary/30 hover:bg-primary/[0.03]')}
+                        >
+                          <span className={'w-8 h-8 rounded-lg bg-gradient-to-br text-white flex items-center justify-center shadow-sm ' + tt.gradient}>
+                            <tt.icon className="w-4 h-4" />
+                          </span>
+                          <span className="block mt-2 text-sm font-semibold text-foreground">{tt.label}</span>
+                          <span className="block text-[11px] text-muted-foreground leading-snug">{tt.desc}</span>
+                          {on && <span className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center"><Check className="w-3 h-3" /></span>}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1.5">Subject</label>
@@ -745,7 +791,7 @@ const SubmitView: React.FC<{ onDone: () => void; onOpenTickets: () => void }> = 
                 <button
                   type="submit"
                   disabled={submitting || hasOpenType}
-                  className="h-10 px-5 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+                  className="h-11 px-6 bg-primary text-primary-foreground rounded-lg text-sm font-semibold hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
                 >
                   {submitting ? <><Loader2 className="w-4 h-4 animate-spin" /> Submitting…</> : <><Send className="w-4 h-4" /> Submit</>}
                 </button>
@@ -753,11 +799,18 @@ const SubmitView: React.FC<{ onDone: () => void; onOpenTickets: () => void }> = 
             )}
           </SupportSection>
           <SupportSection title="Before you send" description="These details help us fix things on the first reply.">
-            <ul className="space-y-2 text-sm text-muted-foreground">
-              <li>• What you were trying to do, and what happened instead.</li>
-              <li>• The page you were on and roughly when it happened.</li>
-              <li>• For bugs: whether it happens every time.</li>
-              <li>• You can attach screenshots in the ticket chat after sending.</li>
+            <ul className="space-y-3 text-sm text-muted-foreground">
+              {[
+                'What you were trying to do, and what happened instead.',
+                'The page you were on and roughly when it happened.',
+                'For bugs: whether it happens every time.',
+                'You can attach screenshots in the ticket chat after sending.',
+              ].map(tip => (
+                <li key={tip} className="flex gap-2.5">
+                  <span className="mt-0.5 w-5 h-5 rounded-full bg-grad-accent text-white flex items-center justify-center flex-shrink-0"><Check className="w-3 h-3" /></span>
+                  <span>{tip}</span>
+                </li>
+              ))}
             </ul>
           </SupportSection>
         </div>

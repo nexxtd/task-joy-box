@@ -1443,7 +1443,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
           <div className="hidden lg:flex w-80 flex-shrink-0 h-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border/70 bg-card/60 p-6 text-center">
             <PanelRightOpen className="w-5 h-5 text-muted-foreground" />
             <p className="text-sm font-medium text-foreground">Side view hidden</p>
-            <p className="text-xs text-muted-foreground">Shows today's focus goal, streak, your mascot and what's still due.</p>
+            <p className="text-xs text-muted-foreground">Shows today's focus goal, streak, your pet and what's still due.</p>
             <button
               type="button"
               onClick={() => setProgressCollapsed(false)}

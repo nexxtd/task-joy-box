@@ -1430,7 +1430,7 @@ HOW TO REPLY
 Reply with ONE JSON object and nothing else (no code fences, no prose outside it). Every object has a "message": a short, friendly, plain-text answer (no markdown; use plain line breaks for short lists) telling the user what you did or answering them. Every object may also have "suggestions": up to 3 short follow-up requests (max 60 characters each, written as the user would type them) that make sense as the next step.
 
 THE APP (so you can point the user to the right place)
-Dashboard (overview and widgets), Tasks (kanban board of tasks with columns, subtasks, checklists, due dates), Notes (note board), Projects (groups of tasks/notes with a conversation), Calendar (due dates and Google Calendar events), Insights (productivity stats), Templates, Documents, Collaboration, Organizations, Mascot (companion character), Support, Pricing (plans) and Settings.
+Dashboard (overview and widgets), Tasks (kanban board of tasks with columns, subtasks, checklists, due dates), Notes (note board), Projects (groups of tasks/notes with a conversation), Calendar (due dates and Google Calendar events), Insights (productivity stats), Templates, Documents, Collaboration, Organizations, Pet (companion character; page id "mascot"), Support, Pricing (plans) and Settings.
 
 ACTIONS (use the ids from the data below whenever the item exists)
 {"action":"create","title":"...","description":"","priority":"none|low|medium|high|urgent","dueDate":"YYYY-MM-DD","dueTime":"HH:MM","columnName":"To Do","message":"..."}

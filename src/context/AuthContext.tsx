@@ -165,8 +165,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           try {
             document.body.style.fontFamily = '';
             const r = document.documentElement.style;
-            r.setProperty('--primary', '0 0% 0%');
-            r.setProperty('--ring', '0 0% 0%');
+            r.removeProperty('--primary');
+            r.removeProperty('--ring');
           } catch {}
           setUser(null);
         }
@@ -202,8 +202,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           try {
             document.body.style.fontFamily = '';
             const r = document.documentElement.style;
-            r.setProperty('--primary', '0 0% 0%');
-            r.setProperty('--ring', '0 0% 0%');
+            r.removeProperty('--primary');
+            r.removeProperty('--ring');
           } catch {}
           setUser(null);
           fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
@@ -304,10 +304,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       document.body.style.fontFamily = '';
       const r = document.documentElement.style;
-      r.setProperty('--primary', '0 0% 0%');
-      r.setProperty('--ring', '0 0% 0%');
-      r.setProperty('--sidebar-primary', '0 0% 0%');
-      r.setProperty('--sidebar-ring', '0 0% 0%');
+      r.removeProperty('--primary');
+      r.removeProperty('--ring');
+      r.removeProperty('--sidebar-primary');
+      r.removeProperty('--sidebar-ring');
     } catch {}
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' });

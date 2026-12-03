@@ -71,7 +71,7 @@ const sharedTagToLabel = (tag: SharedTag): Label => ({
 
 const WIDGET_DEFS: GridWidgetDef<InsightWidgetType>[] = [
   { type: 'xp-weekly', title: 'XP & Focus This Week', desc: 'XP earned next to focus minutes for the last 7 days', icon: Zap, accent: 'label-purple', w: 8, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 6 },
-  { type: 'mascot-streak', title: 'Planora & Streak', desc: 'Your mascot, level bar and daily streak', icon: Flame, accent: 'label-orange', w: 4, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 8, maxH: 4 },
+  { type: 'mascot-streak', title: 'Planora & Streak', desc: 'Your pet, level bar and daily streak', icon: Flame, accent: 'label-orange', w: 4, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 8, maxH: 4 },
   { type: 'xp-today', title: 'XP Today', desc: "Today's XP from tasks, notes, checklists and focus", icon: Sparkles, accent: 'label-purple', w: 4, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 8, maxH: 4 },
   { type: 'completion-overview', title: 'Completion Overview', desc: 'Total, completed & active tasks with what drives the rate', icon: Target, accent: 'label-green', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 7 },
   { type: 'active-vs-overdue', title: 'Active vs Overdue', desc: 'Every overdue task, how far past due, and why it matters', icon: AlertTriangle, accent: 'label-red', w: 6, h: 4, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },

@@ -82,7 +82,7 @@ const PAGE_LINKS: Record<string, { title: string; path: string }> = {
   organizations: { title: 'Organizations', path: '/organizations' },
   support: { title: 'Support', path: '/support' },
   pricing: { title: 'Pricing', path: '/pricing' },
-  mascot: { title: 'Mascot', path: '/mascot' },
+  mascot: { title: 'Pet', path: '/mascot' },
   settings: { title: 'Settings', path: '/settings' },
 };
 const pageLink = (page: string, verb?: string): ItemLink => {

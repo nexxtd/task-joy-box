@@ -84,7 +84,7 @@ export const MascotWardrobe: React.FC<{ compact?: boolean }> = ({ compact = fals
       }
     } catch (e) {
       applyMascotState(prev);
-      toast({ title: "Couldn't save your mascot", description: e instanceof Error ? e.message : 'Please try again.', variant: 'destructive' });
+      toast({ title: "Couldn't save your pet", description: e instanceof Error ? e.message : 'Please try again.', variant: 'destructive' });
     } finally {
       setSaving(false);
     }
@@ -104,7 +104,7 @@ export const MascotWardrobe: React.FC<{ compact?: boolean }> = ({ compact = fals
   if (!state || !preview) {
     return (
       <div className="rounded-xl border border-border/60 bg-card p-5 text-sm text-muted-foreground flex items-center justify-center" style={{ minHeight: stageH + 120 }}>
-        {error ? "Couldn't load your mascot. It will retry shortly." : 'Loading your mascot…'}
+        {error ? "Couldn't load your pet. It will retry shortly." : 'Loading your pet…'}
       </div>
     );
   }
@@ -138,7 +138,7 @@ export const MascotWardrobe: React.FC<{ compact?: boolean }> = ({ compact = fals
   return (
     <div className={'grid gap-4 ' + (compact ? '2xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]' : 'lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]')}>
       {/* Stage */}
-      <section className="rounded-xl border border-border/60 bg-card overflow-hidden flex flex-col min-w-0" aria-label="Your mascot">
+      <section className="rounded-xl border border-border/60 bg-card overflow-hidden flex flex-col min-w-0" aria-label="Your pet">
         <div className="flex items-start justify-between gap-3 p-5 pb-0">
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-foreground truncate">{species.label}</h2>
@@ -161,7 +161,7 @@ export const MascotWardrobe: React.FC<{ compact?: boolean }> = ({ compact = fals
           <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-xs text-muted-foreground bg-background/90 rounded-md px-2 py-0.5 pointer-events-none whitespace-nowrap">Drag to turn · tap to say hi</div>
           <div className="absolute top-2 right-3 flex flex-col gap-1.5">
             <button type="button" onClick={() => setViewKey(v => v + 1)} className="h-8 w-8 rounded-md bg-background border border-border/60 flex items-center justify-center hover:bg-muted" title="Reset view" aria-label="Reset view"><RotateCcw className="w-4 h-4" /></button>
-            <button type="button" onClick={hi} className="h-8 w-8 rounded-md bg-background border border-border/60 flex items-center justify-center hover:bg-muted" title="Say hi" aria-label="Make your mascot wave"><Hand className="w-4 h-4" /></button>
+            <button type="button" onClick={hi} className="h-8 w-8 rounded-md bg-background border border-border/60 flex items-center justify-center hover:bg-muted" title="Say hi" aria-label="Make your pet wave"><Hand className="w-4 h-4" /></button>
           </div>
           <span className={'absolute top-2 left-3 text-xs font-medium rounded-md bg-background border border-border/60 px-2 py-0.5 text-muted-foreground transition-opacity ' + (tryOn ? 'opacity-100' : 'opacity-0')} aria-hidden={!tryOn}>Preview</span>
         </div>
@@ -196,7 +196,7 @@ export const MascotWardrobe: React.FC<{ compact?: boolean }> = ({ compact = fals
         <div className="p-5 pb-3 flex items-start justify-between gap-3 flex-wrap">
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-foreground">Character and wardrobe</h2>
-            <p className="text-sm text-muted-foreground">Pick who keeps you company and dress them up. Changes show everywhere the mascot appears.</p>
+            <p className="text-sm text-muted-foreground">Pick who keeps you company and dress them up. Changes show everywhere the pet appears.</p>
           </div>
           <button type="button" disabled={saving || equippedCount === 0} onClick={() => void save({ hat: null, top: null, bottom: null, feet: null, accessory: null })}
             className={'inline-flex items-center gap-1.5 rounded-md border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 ' + (equippedCount === 0 ? 'invisible' : '')}>

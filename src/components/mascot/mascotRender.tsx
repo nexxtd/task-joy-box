@@ -151,7 +151,7 @@ const LazyCanvas = React.lazy(() => import('./three/MascotCanvas'));
 class GLBoundary extends React.Component<{ fallback: React.ReactNode; children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(err: unknown) { console.warn('Mascot 3D view failed, showing the fallback.', err); }
+  componentDidCatch(err: unknown) { console.warn('Pet 3D view failed, showing the fallback.', err); }
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 

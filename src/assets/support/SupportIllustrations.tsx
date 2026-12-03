@@ -245,7 +245,7 @@ const DeepFocus: React.FC = () => {
   const r = 50;
   const circ = 2 * Math.PI * r;
   return (
-    <Frame label="Deep Focus timer with the mascot keeping you company">
+    <Frame label="Deep Focus timer with the pet keeping you company">
       <rect className="si-card si-shadow" x={40} y={16} width={240} height={168} rx="16" />
       <L x={108} y={30} w={104} h={6} c="si-ink" />
       <circle className="si-line-soft" cx={160} cy={102} r={r} fill="none" strokeWidth="9" style={{ stroke: 'hsl(var(--muted-foreground) / 0.16)', fill: 'none' }} />
@@ -305,7 +305,7 @@ const Dashboard: React.FC = () => (
 );
 
 const Welcome: React.FC = () => (
-  <Frame label="App layout: sidebar navigation, dashboard and your mascot">
+  <Frame label="App layout: sidebar navigation, dashboard and your pet">
     <Win x={18} y={14} w={284} h={172} title={false}>
       <path className="si-chrome" d="M30 14h46v172h-46a12 12 0 0 1 -12 -12v-148a12 12 0 0 1 12 -12z" />
       <rect className="si-primary" x={30} y={26} width={22} height={22} rx="7" />
@@ -332,7 +332,7 @@ const Welcome: React.FC = () => (
 
 const MascotScene: React.FC<{ streak?: boolean }> = ({ streak }) => (
   <div>
-    <Frame label={streak ? 'Daily streak with freezes and best streak' : 'Your mascot with level and XP progress'}>
+    <Frame label={streak ? 'Daily streak with freezes and best streak' : 'Your pet with level and XP progress'}>
       <rect className="si-card si-shadow" x={128} y={30} width={170} height={140} rx="16" />
       {!streak ? (
         <>
@@ -373,7 +373,7 @@ const MascotScene: React.FC<{ streak?: boolean }> = ({ streak }) => (
       <ellipse className="si-line-soft" cx={72} cy={162} rx={40} ry={7} />
       <foreignObject x={8} y={40} width={128} height={128}>
         <div className="si-float" style={{ width: 128, height: 128 }}>
-          <Mascot size={128} title="Mascot" />
+          <Mascot size={128} title="Pet" />
         </div>
       </foreignObject>
     </Frame>

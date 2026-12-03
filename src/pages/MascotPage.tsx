@@ -13,7 +13,7 @@ const MascotPage: React.FC = () => (
   <div className="h-full min-h-0 w-full flex-1 overflow-y-auto">
     <div className="w-full px-4 md:px-8 py-6 space-y-6">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Mascot</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-gradient w-fit">Pet</h1>
         <p className="text-sm text-muted-foreground">Your companion grows with every task, note, checklist and focus session you finish. Pick a character, dress it up and keep your streak going.</p>
       </header>
       <MascotWardrobe />

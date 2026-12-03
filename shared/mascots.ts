@@ -263,7 +263,7 @@ export function unlocksAtLevel(level: number, tier: MascotTier): string[] {
     }
   }
   const stage = MASCOT_STAGES.find(s => s.fromLevel === level && level > 1);
-  if (stage) out.unshift('Your mascot evolved: ' + stage.label);
+  if (stage) out.unshift('Your pet evolved: ' + stage.label);
   return out;
 }
 

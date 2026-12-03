@@ -49,7 +49,7 @@ export interface DashboardExtensionWidget {
 }
 
 export const DASHBOARD_EXTENSION_WIDGETS: DashboardExtensionWidget[] = [
-  { type: 'mascot-streak', title: 'Planora & Streak', desc: 'Your mascot, level bar and daily streak', icon: Flame, accent: 'label-orange', w: 4, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 8, maxH: 4, Body: MascotStreakBody },
+  { type: 'mascot-streak', title: 'Planora & Streak', desc: 'Your pet, level bar and daily streak', icon: Flame, accent: 'label-orange', w: 4, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 8, maxH: 4, Body: MascotStreakBody },
   { type: 'xp-today', title: 'XP Today', desc: "Today's XP from tasks, notes, checklists and focus", icon: Sparkles, accent: 'label-purple', w: 4, h: 2, tier: 'free', minW: 3, minH: 1, maxW: 8, maxH: 4, Body: XpTodayBody },
 ];
 

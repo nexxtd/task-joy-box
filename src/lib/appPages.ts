@@ -178,7 +178,7 @@ export const APP_PAGES: AppPageDef[] = [
   },
   {
     path: '/mascot',
-    label: 'Mascot',
+    label: 'Pet',
     icon: Smile,
     component: lazyPage(() => import('@/pages/MascotPage')),
     minSplitWidth: 560,

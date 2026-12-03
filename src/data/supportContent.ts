@@ -32,7 +32,7 @@ export const SUPPORT_CATEGORIES: SupportCategory[] = [
   { id: 'projects', label: 'Projects', description: 'Shared boards, invites, members and columns.', icon: 'folder', illustration: 'projects', tone: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
   { id: 'calendar-ai', label: 'Calendar & AI', description: 'Scheduling, Smart Schedule and the AI assistant.', icon: 'calendar', illustration: 'calendar', tone: 'bg-teal-500/10 text-teal-600 dark:text-teal-400' },
   { id: 'focus', label: 'Deep Focus', description: 'Timed sessions tied to one task.', icon: 'timer', illustration: 'deepFocus', tone: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
-  { id: 'mascot', label: 'Mascot, XP & streaks', description: 'Levels, XP, streaks, freezes and your mascot.', icon: 'paw', illustration: 'mascot', tone: 'bg-orange-500/10 text-orange-600 dark:text-orange-400' },
+  { id: 'mascot', label: 'Pet, XP & streaks', description: 'Levels, XP, streaks, freezes and your pet.', icon: 'paw', illustration: 'mascot', tone: 'bg-orange-500/10 text-orange-600 dark:text-orange-400' },
   { id: 'referrals', label: 'Referrals & creators', description: 'Invite friends, earn credits, creator earnings.', icon: 'gift', illustration: 'referrals', tone: 'bg-pink-500/10 text-pink-600 dark:text-pink-400' },
   { id: 'billing', label: 'Plans & billing', description: 'Free, Premium, Pro, codes, refunds, cancelling.', icon: 'card', illustration: 'plans', tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
   { id: 'integrations', label: 'Integrations', description: 'Trello, ClickUp, file import and Google Calendar.', icon: 'plug', illustration: 'integrations', tone: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400' },
@@ -59,7 +59,7 @@ export interface FaqItem {
 
 export const FAQS: FaqItem[] = [
   // Getting started
-  { id: 'what-is', category: 'getting-started', popular: true, guideId: 'gs-welcome', question: 'What is My Planner?', answer: 'My Planner keeps your tasks, notes, projects, calendar, focus sessions and an AI assistant in one app. Everything syncs to your account, so you can pick up on any device where you sign in.\n\nA mascot keeps you company along the way. You earn XP for finishing work, level up and unlock outfits, and build a daily streak.' },
+  { id: 'what-is', category: 'getting-started', popular: true, guideId: 'gs-welcome', question: 'What is My Planner?', answer: 'My Planner keeps your tasks, notes, projects, calendar, focus sessions and an AI assistant in one app. Everything syncs to your account, so you can pick up on any device where you sign in.\n\nA pet keeps you company along the way. You earn XP for finishing work, level up and unlock outfits, and build a daily streak.' },
   { id: 'where-start', category: 'getting-started', guideId: 'gs-first-day', question: 'Where should I start?', answer: 'A good first ten minutes:\n1. Add three tasks you need to do this week on the Tasks page.\n2. Give one a due date so it shows on the Calendar.\n3. Open it and start a short Deep Focus session.\n4. Customise your Dashboard with the widgets you care about.\n\nYou can replay the guided tutorial at any time from Settings > Appearance > Redo Tutorial.' },
   { id: 'devices', category: 'getting-started', question: 'Does it work on my phone?', answer: 'Yes. My Planner runs in any modern browser on desktop, tablet and phone, and the layout adapts to small screens. On mobile the sidebar becomes a menu and boards scroll sideways. Your data is saved to your account, so changes appear on every device after a refresh.' },
   { id: 'dashboard-widgets', category: 'getting-started', guideId: 'gs-dashboard', question: 'How do I customise the dashboard?', answer: 'On the Dashboard, click Customize Dashboard. Add widgets from the panel, drag them to rearrange, and resize them from the corner. Reset puts the default layout back.\n\nHow many widgets you can place depends on your plan: up to 8 on Free, 14 on Premium and unlimited on Pro.' },
@@ -100,7 +100,7 @@ export const FAQS: FaqItem[] = [
   { id: 'energy', category: 'calendar-ai', question: 'What is the Energy Tracker?', answer: 'Log how much energy you have in the morning, at midday and in the afternoon. Dashboard widgets and Smart Schedule use these logs to suggest the right kind of task for each part of your day. Set your usual pattern in Settings > Energy Levels.' },
 
   // Deep Focus
-  { id: 'deep-focus', category: 'focus', popular: true, guideId: 'focus-start', question: 'What is Deep Focus?', answer: 'Deep Focus is a distraction-free timer tied to one task. The screen clears down to the task name, a timer and your mascot. When you stop, the session is saved to Settings > History > Deep Focus so you can see how much focused time you put in.' },
+  { id: 'deep-focus', category: 'focus', popular: true, guideId: 'focus-start', question: 'What is Deep Focus?', answer: 'Deep Focus is a distraction-free timer tied to one task. The screen clears down to the task name, a timer and your pet. When you stop, the session is saved to Settings > History > Deep Focus so you can see how much focused time you put in.' },
   { id: 'deep-focus-mode', category: 'focus', guideId: 'focus-start', question: 'How do I start a Deep Focus session?', answer: 'Open any task and click "Start Deep Focus". Press play to begin, pause for a break and stop when you are done. The session saves automatically when you stop.' },
   { id: 'focus-xp', category: 'focus', guideId: 'mascot-xp', question: 'How much XP does Deep Focus give?', answer: 'By default you earn 1 XP for every focused minute, plus a 10 XP bonus for finishing the session. A session has to last at least 5 minutes to earn XP.\n\nFocus XP is capped at 150 XP per day, so long marathons don\'t outweigh steady daily work.' },
   { id: 'focus-history', category: 'focus', question: 'Where can I see my past focus sessions?', answer: 'Settings > History > Deep Focus lists every session with the task, the length and whether it was completed or partial. Focus time also feeds the Insights page and dashboard widgets.' },
@@ -110,10 +110,10 @@ export const FAQS: FaqItem[] = [
   { id: 'xp-how', category: 'mascot', popular: true, guideId: 'mascot-xp', question: 'How do I earn XP?', answer: 'By default:\n• Complete a task: 10 XP\n• Complete a sub-task: 5 XP\n• Finish a note: 5 XP\n• Complete a checklist (3+ items): 10 XP\n• Deep Focus: 1 XP per minute, plus a 10 XP bonus for finishing\n\nDaily caps: notes and checklists together give up to 50 XP a day, and focus up to 150 XP a day. Tasks and sub-tasks have no cap.' },
   { id: 'xp-undo', category: 'mascot', question: 'Why did my XP go down?', answer: 'Undoing an action takes back exactly the XP it gave. If you un-tick a task, sub-task or checklist, or mark a note unfinished, those XP are removed. Ticking it again gives them back once.' },
   { id: 'levels', category: 'mascot', guideId: 'mascot-xp', question: 'How do levels work?', answer: 'Your total XP decides your level. Level 2 needs 50 XP, level 3 needs 120, level 5 needs 350, and level 10 needs 1,650. Each level takes a bit more than the last. The level bar on your dashboard shows how many XP you need for the next one, and a pop-up tells you what you unlocked.' },
-  { id: 'mascot-what', category: 'mascot', guideId: 'mascot-customise', question: 'What does the mascot do?', answer: 'Your mascot sits on the dashboard and keeps you company in Deep Focus. It cheers when you finish things and can nudge you about due tasks, your streak in the evening and focus time.\n\nChange how often it nudges you in Settings > Notifications: Off, Low (1 a day), Normal (3 a day) or High (6 a day).' },
-  { id: 'mascot-unlock', category: 'mascot', guideId: 'mascot-customise', question: 'How do I unlock outfits and new mascots?', answer: 'Outfits (hats, tops, bottoms, shoes and accessories) unlock as you level up. Most are free, and a few rare ones need Premium.\n\nAnimals depend on your plan: Free keeps the red panda, Premium unlocks the otter, owl, axolotl, corgi and cat as you level up, and Pro unlocks every animal straight away (including the capybara, octopus, beaver and fox). Pick them in Settings > Mascot.' },
-  { id: 'mascot-downgrade', category: 'mascot', question: 'What happens to my mascot if my plan ends?', answer: 'Your choices are kept. Anything your plan no longer includes switches back to the default while you are on Free, and comes back as soon as you renew.' },
-  { id: 'streak-how', category: 'mascot', popular: true, guideId: 'mascot-streaks', question: 'How do streaks work?', answer: 'Your streak counts days in a row on which you earned XP. Today doesn\'t break it until the day is over. If you haven\'t done anything yet today, your streak is "at risk" and the mascot may remind you in the evening.\n\nDays use your local time zone.' },
+  { id: 'mascot-what', category: 'mascot', guideId: 'mascot-customise', question: 'What does the pet do?', answer: 'Your pet sits on the dashboard and keeps you company in Deep Focus. It cheers when you finish things and can nudge you about due tasks, your streak in the evening and focus time.\n\nChange how often it nudges you in Settings > Notifications: Off, Low (1 a day), Normal (3 a day) or High (6 a day).' },
+  { id: 'mascot-unlock', category: 'mascot', guideId: 'mascot-customise', question: 'How do I unlock outfits and new pets?', answer: 'Outfits (hats, tops, bottoms, shoes and accessories) unlock as you level up. Most are free, and a few rare ones need Premium.\n\nAnimals depend on your plan: Free keeps the red panda, Premium unlocks the otter, owl, axolotl, corgi and cat as you level up, and Pro unlocks every animal straight away (including the capybara, octopus, beaver and fox). Pick them in Settings > Pet.' },
+  { id: 'mascot-downgrade', category: 'mascot', question: 'What happens to my pet if my plan ends?', answer: 'Your choices are kept. Anything your plan no longer includes switches back to the default while you are on Free, and comes back as soon as you renew.' },
+  { id: 'streak-how', category: 'mascot', popular: true, guideId: 'mascot-streaks', question: 'How do streaks work?', answer: 'Your streak counts days in a row on which you earned XP. Today doesn\'t break it until the day is over. If you haven\'t done anything yet today, your streak is "at risk" and the pet may remind you in the evening.\n\nDays use your local time zone.' },
   { id: 'freezes', category: 'mascot', guideId: 'mascot-streaks', question: 'What are streak freezes?', answer: 'A freeze covers one missed day so your streak survives. Freezes are used automatically. By default you get 1 per 30 days on Free, 2 on Premium and 4 on Pro.\n\nTwo missed days in a row always break the streak, even if you have freezes left. Frozen days keep your streak alive but don\'t count toward your best streak.' },
 
   // Referrals & creators
@@ -131,7 +131,7 @@ export const FAQS: FaqItem[] = [
   { id: 'switch-plan', category: 'billing', guideId: 'bill-change', question: 'Can I upgrade or downgrade?', answer: 'Yes, from Settings > Billing > Change plan. Upgrades start straight away and you only pay the difference for the days left, because unused time is credited. Downgrades start at the end of your current period, with nothing charged.' },
   { id: 'cancel', category: 'billing', popular: true, guideId: 'bill-cancel', question: 'How do I cancel?', answer: 'Go to Settings > Billing and choose Cancel plan. You keep your plan until the end of the period you paid for, then move to Free. Changed your mind? Click Keep plan before the end date and it renews as normal.' },
   { id: 'refunds', category: 'billing', guideId: 'bill-cancel', question: 'Can I get a refund?', answer: 'If something is wrong with a payment, contact support within 14 days and we will sort it out. Cancellations and downgrades don\'t refund the current period, but you keep access until it ends.' },
-  { id: 'over-limit', category: 'billing', question: 'What happens to my data if I downgrade?', answer: 'Your tasks, notes and projects are kept. If you are over a Free limit (for example more than 25 active tasks), you won\'t be able to add more until you are back under the limit or upgrade again. Paid-only extras, such as extra mascot characters, switch back to the default until you renew.' },
+  { id: 'over-limit', category: 'billing', question: 'What happens to my data if I downgrade?', answer: 'Your tasks, notes and projects are kept. If you are over a Free limit (for example more than 25 active tasks), you won\'t be able to add more until you are back under the limit or upgrade again. Paid-only extras, such as extra pet characters, switch back to the default until you renew.' },
   { id: 'receipts', category: 'billing', question: 'Where are my receipts?', answer: 'Settings > Billing lists every payment with its date, receipt number and any code you used. Your renewal date and price are shown at the top.' },
   { id: 'currency', category: 'billing', question: 'Can I pay in my own currency?', answer: 'Yes. Pick your currency on the Pricing page or at checkout. Prices are converted and rounded to clean amounts.' },
 
@@ -144,7 +144,7 @@ export const FAQS: FaqItem[] = [
   // Account & security
   { id: '2fa', category: 'account', popular: true, guideId: 'acc-2fa', question: 'How do I turn on two-factor authentication?', answer: 'Go to Settings > Security and switch on Two-factor authentication (email). When you sign in, we email you a 6-digit code to enter. To turn it off, we send a code to confirm it\'s really you.' },
   { id: 'password', category: 'account', question: 'How is my password protected?', answer: 'Passwords are hashed with bcrypt and never stored in plain text. Your session uses secure httpOnly cookies, which page scripts can\'t read. Use a password you don\'t reuse anywhere else.' },
-  { id: 'profile', category: 'account', guideId: 'gs-profile', question: 'How do I change my name or email preferences?', answer: 'Settings > Account lets you update your display name and see your plan. Settings > Notifications controls email notifications, overdue alerts, Smart Alerts and how often your mascot nudges you.' },
+  { id: 'profile', category: 'account', guideId: 'gs-profile', question: 'How do I change my name or email preferences?', answer: 'Settings > Account lets you update your display name and see your plan. Settings > Notifications controls email notifications, overdue alerts, Smart Alerts and how often your pet nudges you.' },
   { id: 'delete-account', category: 'account', question: 'How do I delete my account?', answer: 'Settings > Account > Delete Account. You\'ll be asked to confirm twice. Deleting removes your tasks, notes, projects you own and your settings permanently. Cancel any paid plan first if you don\'t want it to renew.' },
   { id: 'signout', category: 'account', question: 'How do I sign out on a shared computer?', answer: 'Click Sign Out in Settings > Account. That ends the session in this browser. If you think someone else has access, change your password and turn on two-factor authentication.' },
   { id: 'tickets', category: 'account', question: 'How do I contact support?', answer: 'Open Support and choose Submit to send a suggestion, bug, report or support request. You can follow the conversation and reply in Settings > Tickets. Attach screenshots where they help. You can have one open ticket of each type at a time.' },
@@ -195,7 +195,7 @@ export const RESOURCES: ResourceCategory[] = [
       intro: 'My Planner combines tasks, notes, projects, a calendar, focus sessions and an AI assistant in one place. Here is what lives where.',
       sections: [
         { heading: 'The sidebar', body: '• Dashboard: your daily overview, built from widgets\n• Tasks: your personal board\n• Projects: shared boards for teams\n• Calendar: everything with a due date\n• Notes: free-form notes with tags\n• AI Chat: your planning assistant\n• Insights: productivity analytics\n• Support: guides, FAQs and tickets\n• Settings: preferences, billing and account' },
-        { heading: 'Your mascot and XP', body: 'Finishing tasks, sub-tasks, notes, checklists and focus sessions earns XP. XP raises your level and unlocks mascot outfits, and doing something every day builds a streak.' },
+        { heading: 'Your pet and XP', body: 'Finishing tasks, sub-tasks, notes, checklists and focus sessions earns XP. XP raises your level and unlocks pet outfits, and doing something every day builds a streak.' },
         { heading: 'Search everything', body: 'Press Ctrl+K (Cmd+K on Mac) to search tasks, notes, projects and settings from anywhere.' },
       ],
       tips: ['Replay the tutorial any time from Settings > Appearance > Redo Tutorial.'],
@@ -218,7 +218,7 @@ export const RESOURCES: ResourceCategory[] = [
     {
       id: 'gs-dashboard', title: 'Customising your dashboard', minutes: 3, illustration: 'dashboard',
       summary: 'Add, move and resize widgets to build your daily view.',
-      intro: 'The dashboard is a grid of widgets: progress, upcoming tasks, focus time, energy, your mascot and streak, and more.',
+      intro: 'The dashboard is a grid of widgets: progress, upcoming tasks, focus time, energy, your pet and streak, and more.',
       steps: [
         { title: 'Open the editor', body: 'Click Customize Dashboard in the top right of the Dashboard.' },
         { title: 'Add widgets', body: 'Pick widgets from the panel. They drop into the first free space.' },
@@ -234,7 +234,7 @@ export const RESOURCES: ResourceCategory[] = [
       intro: 'A few minutes in Settings makes the app feel like yours.',
       steps: [
         { title: 'Appearance', body: 'Choose Light, Dark or System theme, pick an accent colour and choose a font. Custom colours and fonts are part of Premium and Pro.' },
-        { title: 'Notifications', body: 'Choose which alerts you get, whether emails are sent, and how often your mascot nudges you.' },
+        { title: 'Notifications', body: 'Choose which alerts you get, whether emails are sent, and how often your pet nudges you.' },
         { title: 'Energy levels', body: 'Tell the app when you usually have high and low energy so Smart Schedule can plan around it.' },
         { title: 'Account', body: 'Update your display name and see your current plan.' },
       ],
@@ -428,10 +428,10 @@ export const RESOURCES: ResourceCategory[] = [
     {
       id: 'focus-start', title: 'Running a Deep Focus session', minutes: 3, illustration: 'deepFocus',
       summary: 'Start, pause and finish a distraction-free session.',
-      intro: 'Deep Focus clears everything except one task, a timer and your mascot.',
+      intro: 'Deep Focus clears everything except one task, a timer and your pet.',
       steps: [
         { title: 'Pick a task', body: 'Open the task you want to work on and click "Start Deep Focus".' },
-        { title: 'Start the timer', body: 'Press play. Your mascot settles in with you.' },
+        { title: 'Start the timer', body: 'Press play. Your pet settles in with you.' },
         { title: 'Take breaks', body: 'Press pause for a break and resume when you are ready.' },
         { title: 'Finish', body: 'Press stop. The session is saved to Settings > History > Deep Focus.' },
       ],
@@ -460,7 +460,7 @@ export const RESOURCES: ResourceCategory[] = [
         { heading: 'What earns XP', body: '• Complete a task: 10 XP\n• Complete a sub-task: 5 XP\n• Finish a note: 5 XP\n• Complete a checklist with 3+ items: 10 XP\n• Deep Focus: 1 XP per minute (5 minutes minimum) + 10 XP bonus' },
         { heading: 'Daily caps', body: 'Notes and checklists together: 50 XP per day. Deep Focus: 150 XP per day. Tasks and sub-tasks have no cap.' },
         { heading: 'Fair play', body: 'Each item can only earn XP once. Undoing it takes the XP back, and redoing it gives them back once.' },
-        { heading: 'Levels', body: 'Level 2 needs 50 XP in total, level 3 needs 120, level 5 needs 350, level 10 needs 1,650 and level 20 needs 9,300. Each level unlocks something for your mascot.' },
+        { heading: 'Levels', body: 'Level 2 needs 50 XP in total, level 3 needs 120, level 5 needs 350, level 10 needs 1,650 and level 20 needs 9,300. Each level unlocks something for your pet.' },
       ],
       related: ['mascot-streaks', 'mascot-customise'],
     },
@@ -477,11 +477,11 @@ export const RESOURCES: ResourceCategory[] = [
       related: ['mascot-xp'],
     },
     {
-      id: 'mascot-customise', title: 'Customising your mascot', minutes: 2, illustration: 'mascot',
+      id: 'mascot-customise', title: 'Customising your pet', minutes: 2, illustration: 'mascot',
       summary: 'Characters, outfits and nudges.',
-      intro: 'Your mascot grows with you. Dress it up as you level up.',
+      intro: 'Your pet grows with you. Dress it up as you level up.',
       steps: [
-        { title: 'Open Settings > Mascot', body: 'See your character, its wardrobe and what each item needs.' },
+        { title: 'Open Settings > Pet', body: 'See your character, its wardrobe and what each item needs.' },
         { title: 'Pick an outfit', body: 'Hats, tops, bottoms, shoes and accessories unlock at different levels. Most are free, and a few rare ones need Premium.' },
         { title: 'Choose an animal', body: 'Free keeps the red panda. Premium unlocks more animals as you level up. Pro unlocks every animal.' },
         { title: 'Set nudges', body: 'In Settings > Notifications, choose Off, Low (1 a day), Normal (3) or High (6).' },
@@ -528,8 +528,8 @@ export const RESOURCES: ResourceCategory[] = [
       intro: 'Start free and upgrade when you need more. Yearly billing saves about a third.',
       sections: [
         { heading: 'Free: $0', body: '• 5 projects, 10 members each\n• 25 active tasks and 25 active notes\n• 20 sub-tasks and 20 checklists per task\n• 10 tags, 5 templates\n• Up to 8 dashboard widgets\n• 1 streak freeze per 30 days' },
-        { heading: 'Premium: $4.99/month or $39.99/year', body: '• Everything in Free\n• 15 projects, 15 members each\n• 100 active tasks and notes\n• Attachments: 15 files and 15 images per task, 10 MB each\n• 14 widgets, Premium Insights, CSV export\n• AI Assistant (20 a day), Smart Alerts, email notifications\n• Custom colours and fonts, priority support\n• 2 streak freezes per 30 days, more mascot characters' },
-        { heading: 'Pro: $7.99/month or $64.99/year', body: '• Everything in Premium\n• 20 projects, 20 members each\n• Unlimited tasks, notes and templates\n• Attachments: 25 of each, 25 MB each\n• Unlimited widgets, CSV and PDF export\n• AI Task and Note Builders, task and note analysis\n• Weekly AI summary emails\n• 4 streak freezes per 30 days, every mascot character' },
+        { heading: 'Premium: $4.99/month or $39.99/year', body: '• Everything in Free\n• 15 projects, 15 members each\n• 100 active tasks and notes\n• Attachments: 15 files and 15 images per task, 10 MB each\n• 14 widgets, Premium Insights, CSV export\n• AI Assistant (20 a day), Smart Alerts, email notifications\n• Custom colours and fonts, priority support\n• 2 streak freezes per 30 days, more pet characters' },
+        { heading: 'Pro: $7.99/month or $64.99/year', body: '• Everything in Premium\n• 20 projects, 20 members each\n• Unlimited tasks, notes and templates\n• Attachments: 25 of each, 25 MB each\n• Unlimited widgets, CSV and PDF export\n• AI Task and Note Builders, task and note analysis\n• Weekly AI summary emails\n• 4 streak freezes per 30 days, every pet character' },
       ],
       tips: ['Prices are shown in your local currency at checkout.'],
       related: ['bill-codes', 'bill-change', 'org-family'],
@@ -729,8 +729,8 @@ export const WHATS_NEW = [
   },
   {
     date: 'New',
-    title: 'Mascot, XP and streaks',
-    desc: 'Earn XP for finished work, level up to unlock mascot outfits and keep a daily streak with freezes.',
+    title: 'Pet, XP and streaks',
+    desc: 'Earn XP for finished work, level up to unlock pet outfits and keep a daily streak with freezes.',
   },
   {
     date: 'New',

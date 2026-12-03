@@ -45,7 +45,9 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
   const scale = stageScale(stage);
   const hk = HEAD_K[Math.max(0, Math.min(3, stage - 1))];
   const sx = (s.head.sx ?? 1) * hk, sy = (s.head.sy ?? 1) * hk;
-  const rest = ARM_REST[s.arms.kind];
+  const quad = s.form === 'quad';
+  const rest = quad ? 0 : ARM_REST[s.arms.kind];
+  const headYaw = s.headYaw ?? 0;
 
   const root = useRef<THREE.Group>(null);
   const bodyG = useRef<THREE.Group>(null);
@@ -53,6 +55,8 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
   const armL = useRef<THREE.Group>(null);
   const armR = useRef<THREE.Group>(null);
   const tailG = useRef<THREE.Group>(null);
+  const legL = useRef<THREE.Group>(null);
+  const legR = useRef<THREE.Group>(null);
   const eyeL = useRef<THREE.Group>(null);
   const eyeR = useRef<THREE.Group>(null);
   const nextBlink = useRef(2);
@@ -88,14 +92,22 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
     if (headG.current) {
       headG.current.rotation.z = 0.05 * Math.sin(t * 0.7);
       headG.current.rotation.x = 0.03 * Math.sin(t * 0.9 + 1);
-      headG.current.rotation.y = 0.08 * Math.sin(t * 0.45);
+      headG.current.rotation.y = headYaw + 0.08 * Math.sin(t * 0.45);
     }
-    if (armL.current) armL.current.rotation.z = -rest - 0.05 * Math.sin(t * 2.2) - jump * 0.6;
-    if (armR.current) {
-      const base = rest + 0.05 * Math.sin(t * 2.2) + jump * 0.6;
-      armR.current.rotation.z = base + wave * (2.3 + 0.25 * Math.sin(t * 16) - base);
+    if (quad) {
+      // Front legs: tuck on a hop; the right paw lifts forward to wave.
+      if (armL.current) armL.current.rotation.x = -jump * 0.55;
+      if (armR.current) armR.current.rotation.x = -jump * 0.55 - wave * (1.25 + 0.15 * Math.sin(t * 16));
+      if (legL.current) legL.current.rotation.x = jump * 0.45;
+      if (legR.current) legR.current.rotation.x = jump * 0.45;
+    } else {
+      if (armL.current) armL.current.rotation.z = -rest - 0.05 * Math.sin(t * 2.2) - jump * 0.6;
+      if (armR.current) {
+        const base = rest + 0.05 * Math.sin(t * 2.2) + jump * 0.6;
+        armR.current.rotation.z = base + wave * (2.3 + 0.25 * Math.sin(t * 16) - base);
+      }
     }
-    if (tailG.current) tailG.current.rotation.y = 0.22 * Math.sin(t * 2.6);
+    if (tailG.current) tailG.current.rotation.y = (quad ? 0.3 : 0.22) * Math.sin(t * (quad ? 3.2 : 2.6));
     // Blink
     if (t > nextBlink.current + 0.14) nextBlink.current = t + 2.5 + Math.random() * 3;
     const blinking = t > nextBlink.current && mood !== 'cheer';
@@ -107,10 +119,11 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
   const anim = useMemo(() => ({ animate, pop }), [animate, pop]);
   const fur = mat(s.fur);
   const B = s.body, H = s.head, A = s.arms, L = s.legs;
+  const bz = B.z ?? 0;
   const armTube = (side: number) => taperTubeGeo('arm-' + side, [[0, 0.04, 0], [0, -0.12, 0.02], [side * 0.04, -0.26, 0.06], [side * 0.11, -0.33, 0.11]], A.r * 1.1, A.r * 0.4);
 
   const arm = (side: 1 | -1) => (
-    <group ref={side > 0 ? armR : armL} position={[side * A.x, A.y, 0.03]} rotation={[0, 0, side * rest]}>
+    <group ref={side > 0 ? armR : armL} position={[side * A.x, A.y, A.z ?? 0.03]} rotation={[0, 0, side * rest]}>
       {showBody && A.kind === 'paw' && (
         <>
           <mesh geometry={capsuleGeo(A.r, A.len)} material={mat(A.color)} position={[0, -A.len / 2, 0]} />
@@ -130,31 +143,36 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
         </>
       )}
       {top && <Pop key={top.id}><SleeveItem item={top} s={s} /></Pop>}
+      {quad && shoe(side, 0, 0, -(A.len + A.r))}
     </group>
   );
 
-  const shoe = (side: 1 | -1, x: number, z: number) => feet && (
-    <group position={[x, 0, z]}><Pop key={feet.id} at={[0, 0.08, 0]}><ShoeItem item={feet} s={s} side={side} /></Pop></group>
+  const shoe = (side: 1 | -1, x: number, z: number, y = 0) => feet && (
+    <group position={[x, y, z]}><Pop key={feet.id} at={[0, 0.08, 0]}><ShoeItem item={feet} s={s} side={side} /></Pop></group>
   );
 
   return (
     <AnimCtx.Provider value={anim}>
-      <group ref={root} scale={scale}>
+      <group ref={root} scale={scale} rotation={[0, s.yaw ?? 0, 0]}>
         <group ref={bodyG}>
           {/* Body */}
-          {showBody && <mesh geometry={sphereGeo()} material={fur} position={[0, B.y, 0]} scale={[B.rx, B.ry, B.rz]} />}
+          {showBody && <mesh geometry={sphereGeo()} material={fur} position={[0, B.y, bz]} scale={[B.rx, B.ry, B.rz]} />}
+          {showBody && s.neck && <mesh geometry={taperTubeGeo('neck:' + s.neck.pts.join('|'), s.neck.pts, s.neck.r0, s.neck.r1, 12)} material={mat(s.neck.color ?? s.fur)} />}
           {showBody && s.Body && <s.Body {...ctx} />}
-          {top && <Pop key={top.id} at={[0, B.y, 0]}><TopItem item={top} s={s} accessory={acc?.id} /></Pop>}
-          {bottom && <Pop key={bottom.id} at={[0, B.y - B.ry * 0.5, 0]}><BottomItem item={bottom} s={s} /></Pop>}
-          {acc && !isFaceAccessory(acc.id) && <Pop key={acc.id} at={[0, B.y + B.ry * 0.5, 0]}><BodyAccessory item={acc} s={s} /></Pop>}
+          {top && <Pop key={top.id} at={[0, B.y, bz]}><TopItem item={top} s={s} accessory={acc?.id} /></Pop>}
+          {bottom && <Pop key={bottom.id} at={quad ? [0, B.y, bz - B.rz * 0.5] : [0, B.y - B.ry * 0.5, 0]}><BottomItem item={bottom} s={s} /></Pop>}
+          {acc && !isFaceAccessory(acc.id) && <Pop key={acc.id} at={[0, B.y + B.ry * 0.5, bz]}><BodyAccessory item={acc} s={s} /></Pop>}
 
           {/* Legs */}
           {L && (
             <Pair>{side => (
-              <group position={[side * L.x, 0, 0]}>
+              <group ref={quad ? (side > 0 ? legR : legL) : undefined} position={[side * L.x, quad ? L.len + 2 * L.r : 0, L.z ?? 0]}>
+               <group position={[0, quad ? -(L.len + 2 * L.r) : 0, 0]}>
                 {showBody && <mesh geometry={capsuleGeo(L.r, L.len)} material={mat(L.color)} position={[0, L.r + L.len / 2, 0]} />}
+                {showBody && quad && <Ell c={s.fur} s={[L.r * 1.5, L.r * 2.3, L.r * 2.4]} p={[0, L.len + L.r * 1.4, -0.01]} />}
                 {bottom && <Pop key={bottom.id} at={[0, L.len + L.r, 0]}><PantsLeg item={bottom} s={s} side={side} /></Pop>}
                 {shoe(side, 0, 0)}
+               </group>
               </group>
             )}</Pair>
           )}
@@ -168,7 +186,7 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
           {showBody && s.Tail && s.tailAt && <group ref={tailG} position={s.tailAt}><s.Tail {...ctx} /></group>}
 
           {/* Head */}
-          <group ref={headG} position={[0, H.y, H.z || 0]}>
+          <group ref={headG} position={[0, H.y, H.z || 0]} rotation={[0, headYaw, 0]}>
             <group scale={[sx, sy, hk]}>
               {showBody && (
                 <>

@@ -38,7 +38,7 @@ export const MascotNudgeSetting: React.FC<{ className?: string }> = ({ className
       void refreshXp();
     } catch (e) {
       setValue(prev);
-      toast({ title: "Couldn't save mascot reminders", description: e instanceof Error ? e.message : 'Please try again.', variant: 'destructive' });
+      toast({ title: "Couldn't save pet reminders", description: e instanceof Error ? e.message : 'Please try again.', variant: 'destructive' });
     } finally {
       setSaving(false);
     }
@@ -46,7 +46,7 @@ export const MascotNudgeSetting: React.FC<{ className?: string }> = ({ className
 
   const name = mascotName(summary?.mascot);
   return (
-    <section className={'rounded-xl border border-border/60 bg-card p-5 ' + className} aria-label="Mascot reminders">
+    <section className={'rounded-xl border border-border/60 bg-card p-5 ' + className} aria-label="Pet reminders">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-start gap-3 flex-1 min-w-[220px]">
           <BellRing className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
@@ -56,7 +56,7 @@ export const MascotNudgeSetting: React.FC<{ className?: string }> = ({ className
           </div>
         </div>
         <div className="w-full sm:w-64">
-          <CustomSelect ariaLabel="Mascot reminder frequency" value={value} options={OPTIONS} onChange={change} disabled={saving} size="sm" />
+          <CustomSelect ariaLabel="Pet reminder frequency" value={value} options={OPTIONS} onChange={change} disabled={saving} size="sm" />
         </div>
       </div>
     </section>

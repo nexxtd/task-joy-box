@@ -95,7 +95,7 @@ export const MascotInsights: React.FC = () => {
       {/* Level */}
       <section className="rounded-xl border border-border/60 bg-card p-5 min-w-0 flex flex-col" aria-label="Level">
         <h2 className="flex items-center gap-2 text-base font-semibold text-foreground"><Sparkles className="w-4 h-4 text-primary" />Level</h2>
-        <p className="text-sm text-muted-foreground">XP from finished work levels you and your mascot up.</p>
+        <p className="text-sm text-muted-foreground">XP from finished work levels you and your pet up.</p>
         <div className="mt-3 flex items-end gap-3">
           <span className="text-5xl font-semibold tracking-tight tabular-nums leading-none text-foreground">{s.level}</span>
           <span className="pb-1 text-sm font-medium text-primary">{stage.label}</span>
@@ -107,7 +107,7 @@ export const MascotInsights: React.FC = () => {
         </dl>
         <p className="mt-auto pt-3 text-xs text-muted-foreground">
           {s.nextLevelXp != null ? toNext + ' XP to level ' + (s.level + 1) + '. ' : 'Max level reached. '}
-          {next ? 'Your mascot grows into ' + next.label + ' at level ' + next.fromLevel + '.' : 'Your mascot is fully grown.'}
+          {next ? 'Your pet grows into ' + next.label + ' at level ' + next.fromLevel + '.' : 'Your pet is fully grown.'}
         </p>
       </section>
 
