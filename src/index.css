@@ -20,11 +20,6 @@
     --primary: 239 82% 63%;
     --primary-foreground: 0 0% 100%;
 
-    /* Brand gradient stops: indigo -> violet -> coral */
-    --brand-1: 239 82% 63%;
-    --brand-2: 275 78% 62%;
-    --brand-3: 12 92% 64%;
-
     --secondary: 228 32% 94%;
     --secondary-foreground: 222 22% 18%;
 
@@ -84,10 +79,6 @@
        Pure black (0 0% 0%) is invisible on dark backgrounds. */
     --primary: 239 84% 67%;
     --primary-foreground: 0 0% 100%;
-
-    --brand-1: 239 84% 67%;
-    --brand-2: 275 80% 66%;
-    --brand-3: 12 92% 66%;
 
     --secondary: 220 12% 18%;
     --secondary-foreground: 210 16% 82%;
@@ -350,8 +341,7 @@ html.reduce-motion *::after {
 }
 html.reduce-motion button:active,
 html.reduce-motion .hover-lift:hover,
-html.reduce-motion .hover-lift:active,
-html.reduce-motion .hover-glow:hover {
+html.reduce-motion .hover-lift:active {
   transform: none !important;
 }
 /* Spinners still need to show progress: keep them turning, just slowly. */
@@ -603,129 +593,10 @@ html.reduce-motion *::after {
 }
 
 
-/* ---------- Colour & depth layer -------------------------------------------
-   Gradients are built from --primary (the user's accent) so they follow
-   Settings > Appearance. The second stop shifts the accent's hue by ~40deg
-   (relative colour syntax); browsers without it fall back to the flat colour. */
-:root {
-  --accent-2: hsl(var(--brand-2));
-  --grad-accent: linear-gradient(135deg, hsl(var(--primary)) 0%, var(--accent-2) 100%);
-  --grad-hero: linear-gradient(125deg, hsl(var(--primary)) 0%, var(--accent-2) 55%, hsl(var(--brand-3)) 120%);
-  --shadow-soft: 0 1px 2px hsl(var(--foreground) / 0.04), 0 8px 24px -14px hsl(var(--primary) / 0.28);
-  --shadow-lift: 0 2px 4px hsl(var(--foreground) / 0.05), 0 18px 36px -18px hsl(var(--primary) / 0.45);
-}
-@supports (color: hsl(from red h s l)) {
-  :root {
-    --accent-2: hsl(from hsl(var(--primary)) calc(h + 40) s l);
-  }
-}
-
-/* Soft colour wash behind every page (pages stay transparent so it shows). */
-.app-page-viewport {
-  background:
-    radial-gradient(1200px 520px at 0% -10%, hsl(var(--primary) / 0.09), transparent 60%),
-    radial-gradient(900px 480px at 100% 0%, hsl(var(--brand-3) / 0.07), transparent 60%),
-    radial-gradient(900px 600px at 60% 110%, hsl(var(--brand-2) / 0.06), transparent 60%),
-    hsl(var(--background));
-}
-.app-page-viewport > .bg-background {
-  background-color: transparent;
-}
-
-/* Solid accent surfaces (buttons, active chips, badges) get a gradient. */
-.bg-primary {
-  background-image: var(--grad-accent);
-}
-:is(button, a).bg-primary:not(:disabled) {
-  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.18) inset, 0 6px 16px -8px hsl(var(--primary) / 0.7);
-}
-:is(button, a).bg-primary:not(:disabled):hover {
-  filter: brightness(1.06) saturate(1.05);
-}
-
-/* Cards: a faint accent tint toward the bottom and a coloured soft shadow. */
-.rounded-xl.bg-card,
-.rounded-2xl.bg-card,
-.rounded-lg.border.bg-card.shadow-sm {
-  background-image: linear-gradient(180deg, transparent 40%, hsl(var(--primary) / 0.04) 100%);
-  box-shadow: var(--shadow-soft);
-}
-
-/* Reusable pieces */
-.bg-grad-accent { background-image: var(--grad-accent); }
-.bg-grad-hero { background-image: var(--grad-hero); }
-.text-gradient {
-  background-image: var(--grad-hero);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.shadow-soft { box-shadow: var(--shadow-soft); }
-.shadow-lift { box-shadow: var(--shadow-lift); }
-.ring-gradient {
-  position: relative;
-  isolation: isolate;
-}
-.ring-gradient::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  background: var(--grad-hero);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0.55;
-  pointer-events: none;
-  z-index: -1;
-}
-/* Decorative blurred orbs for hero banners (static: no animation cost). */
-.hero-orb {
-  position: absolute;
-  border-radius: 9999px;
-  filter: blur(40px);
-  pointer-events: none;
-}
-/* Fine dot texture for hero banners. */
-.hero-dots {
-  background-image: radial-gradient(hsl(0 0% 100% / 0.18) 1px, transparent 1px);
-  background-size: 16px 16px;
-}
-@media (hover: hover) and (pointer: fine) {
-  .hover-glow {
-    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease, border-color 180ms ease;
-  }
-  .hover-glow:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-lift);
-    border-color: hsl(var(--primary) / 0.35);
-  }
-}
-
-/* ---------- Depth pass 2: accents everywhere ------------------------------
-   Stronger, still subtle: cards pick up a top-left accent glow, headers get a
-   gradient hairline, inputs and tab chips get accent focus states. All built
-   from --primary so the user's accent colour drives the whole look. */
-.rounded-xl.bg-card,
-.rounded-2xl.bg-card,
-.rounded-lg.border.bg-card.shadow-sm {
-  background-image:
-    radial-gradient(120% 90% at 0% 0%, hsl(var(--primary) / 0.07), transparent 55%),
-    linear-gradient(180deg, transparent 40%, hsl(var(--primary) / 0.05) 100%);
-}
-/* Card with a thin accent bar across the top edge. */
-.card-accent { position: relative; overflow: hidden; }
-.card-accent::after {
-  content: "";
-  position: absolute;
-  left: 0; right: 0; top: 0;
-  height: 2px;
-  background: var(--grad-hero);
-  opacity: 0.7;
-  pointer-events: none;
-}
-/* Gradient icon bubble. */
+/* Flat helpers (no gradients). Kept because pages use these class names. */
+.text-gradient { color: hsl(var(--foreground)); }
+.bg-grad-accent, .bg-grad-hero { background-color: hsl(var(--primary)); }
+.card-accent { position: relative; }
 .icon-chip {
   display: inline-flex;
   align-items: center;
@@ -734,48 +605,27 @@ html.reduce-motion *::after {
   width: 2rem;
   height: 2rem;
   border-radius: 0.6rem;
-  color: #fff;
-  background-image: var(--grad-accent);
-  box-shadow: 0 6px 14px -8px hsl(var(--primary) / 0.8);
+  color: hsl(var(--primary-foreground));
+  background-color: hsl(var(--primary));
 }
-/* Primary call-to-action with the accent gradient. */
 .btn-gradient {
   color: hsl(var(--primary-foreground));
-  background-image: var(--grad-accent);
-  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.18) inset, 0 6px 16px -8px hsl(var(--primary) / 0.7);
-  transition: filter 150ms ease, transform 150ms ease;
+  background-color: hsl(var(--primary));
+  transition: background-color 150ms ease, transform 150ms ease;
 }
-.btn-gradient:hover:not(:disabled) { filter: brightness(1.07) saturate(1.05); }
+.btn-gradient:hover:not(:disabled) { background-color: hsl(var(--primary) / 0.9); }
 .btn-gradient:active:not(:disabled) { transform: translateY(1px); }
 .btn-gradient:disabled { opacity: 0.55; cursor: not-allowed; }
-/* Page headers (the bar under the title that lines up with the sidebar logo row). */
-.page-header-bar {
-  position: relative;
-  background-image: linear-gradient(90deg, hsl(var(--primary) / 0.06), transparent 60%);
+.page-header-bar { position: relative; }
+@media (hover: hover) and (pointer: fine) {
+  .hover-glow { transition: border-color 150ms ease; }
+  .hover-glow:hover { border-color: hsl(var(--primary) / 0.35); }
 }
-.page-header-bar::after {
-  content: "";
-  position: absolute;
-  left: 0; right: 0; bottom: -1px;
-  height: 1px;
-  background: linear-gradient(90deg, hsl(var(--primary) / 0.55), hsl(var(--border)) 45%, hsl(var(--border)));
-  pointer-events: none;
-}
-/* Inputs: accent focus ring everywhere. */
+/* Inputs: accent focus ring. */
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible,
 textarea:focus-visible,
 select:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px hsl(var(--primary) / 0.18);
   border-color: hsl(var(--primary) / 0.55);
-}
-/* Muted tab strips: the selected chip lifts with a soft accent shadow. */
-[role="tablist"] [aria-selected="true"].bg-background,
-[role="group"] [aria-pressed="true"].bg-background {
-  box-shadow: 0 1px 2px hsl(var(--foreground) / 0.06), 0 4px 12px -6px hsl(var(--primary) / 0.45);
-}
-/* Dialog surfaces get the same accent glow as cards. */
-[role="dialog"].bg-background,
-[role="dialog"] > .bg-background {
-  background-image: radial-gradient(120% 70% at 0% 0%, hsl(var(--primary) / 0.06), transparent 55%);
 }

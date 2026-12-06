@@ -25,12 +25,12 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({ onTaskClick, classNam
   };
 
   return (
-    <div className={cn("w-80 max-w-[85vw] min-h-0 shrink-0 flex flex-col h-full overflow-y-auto overscroll-contain bg-gradient-to-b from-card/50 to-background border-r border-border/60", className)}>
-      <div className="p-4 border-b border-border/60 bg-gradient-to-r from-primary/[0.02] to-transparent">
+    <div className={cn("w-80 max-w-[85vw] min-h-0 shrink-0 flex flex-col h-full overflow-y-auto overscroll-contain bg-card border-r border-border/60", className)}>
+      <div className="p-4 border-b border-border/60">
         <div className="flex items-center gap-2.5">
           <div className="w-2 h-2 rounded-full bg-primary/40" />
           <h2 className="text-[11px] font-bold text-muted-foreground uppercase tracking-[0.15em]">Productivity</h2>
-          <div className="h-px flex-1 bg-gradient-to-r from-border/60 to-transparent" />
+          <div className="h-px flex-1 bg-border/60" />
         </div>
       </div>
 
@@ -66,7 +66,7 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({ onTaskClick, classNam
                     subtasks: task.subtasks,
                   })}
                   onClick={() => onTaskClick(task)}
-                  className="group p-3 bg-gradient-to-br from-card to-muted/20 border border-border/60 rounded-xl hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-grab active:cursor-grabbing flex items-start gap-2.5"
+                  className="group p-3 bg-card border border-border/60 rounded-xl hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-grab active:cursor-grabbing flex items-start gap-2.5"
                 >
                   <div className="p-1 rounded-md bg-muted/50 group-hover:bg-primary/5 transition-colors">
                     <GripVertical className="w-3.5 h-3.5 text-muted-foreground/40 group-hover:text-primary/50 transition-colors" />
@@ -118,7 +118,7 @@ function CollapsibleSection({
     )}>
       <button
         onClick={onToggle}
-        className="w-full flex items-center justify-between px-3 py-2.5 bg-gradient-to-r from-muted/40 to-muted/10 hover:from-muted/60 hover:to-muted/20 transition-all duration-200"
+        className="w-full flex items-center justify-between px-3 py-2.5 bg-muted/30 hover:bg-muted/50 transition-all duration-200"
       >
         <div className="flex items-center gap-2">
           <div className={cn(

@@ -63,7 +63,7 @@ export function PillSwitch({
       onClick={onChange}
       className={cn(
         'relative inline-block h-6 w-11 flex-shrink-0 overflow-hidden rounded-full p-0 align-middle transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60',
-        checked ? 'bg-gradient-to-r from-primary to-primary/80 shadow-inner' : 'bg-muted-foreground/25',
+        checked ? 'bg-primary' : 'bg-muted-foreground/25',
       )}
     >
       <span

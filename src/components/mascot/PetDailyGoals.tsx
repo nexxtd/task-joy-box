@@ -46,7 +46,7 @@ export const PetDailyGoals: React.FC = () => {
                   : <span className="text-xs text-muted-foreground tabular-nums">{g.id === 'streak' ? '0/1' : `${g.done}/${g.target}${g.unit}`}</span>}
               </div>
               <div className="mt-2 h-1.5 rounded-full bg-muted overflow-hidden">
-                <div className={'h-full rounded-full transition-all ' + (complete ? 'bg-emerald-500' : 'bg-gradient-to-r from-primary to-primary/60')} style={{ width: pct + '%' }} />
+                <div className={'h-full rounded-full transition-all ' + (complete ? 'bg-emerald-500' : 'bg-primary')} style={{ width: pct + '%' }} />
               </div>
               {!complete && (g.to === '#focus' ? (
                 <button type="button" onClick={() => document.dispatchEvent(new CustomEvent('openDeepFocus', { detail: {} }))} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">

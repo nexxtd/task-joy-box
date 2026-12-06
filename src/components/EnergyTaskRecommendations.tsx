@@ -28,7 +28,7 @@ const getIntensity = (priority?: string): Intensity =>
       : 'light';
 
 const slotGradient = (accent: string) =>
-  `linear-gradient(135deg, hsl(var(--${accent})) 0%, hsl(var(--${accent}) / 0.72) 130%)`;
+  `hsl(var(--${accent}))`;
 
 const EnergyTaskRecommendations: React.FC<EnergyTaskRecommendationsProps> = ({
   tasks,

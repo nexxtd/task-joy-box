@@ -103,7 +103,7 @@ const AppSidebar: React.FC = () => {
   return (
     <div
       style={{ width: collapsed ? 68 : sidebarResize.width }}
-      className={`relative h-dvh bg-card bg-gradient-to-b from-primary/[0.05] via-transparent to-[hsl(var(--brand-3)/0.04)] border-r border-border flex flex-col flex-shrink-0 overflow-hidden ${
+      className={`relative h-dvh bg-card border-r border-border flex flex-col flex-shrink-0 overflow-hidden ${
         sidebarResize.isResizing ? 'transition-none select-none' : 'transition-[width] duration-200 ease-out'
       }`}
     >
@@ -114,7 +114,7 @@ const AppSidebar: React.FC = () => {
             <Sparkles className="w-4 h-4 text-primary-foreground" />
           </div>
           {!collapsed && (
-            <span className="font-bold text-gradient text-base whitespace-nowrap truncate min-w-0 animate-fade-in">
+            <span className="font-bold text-foreground text-base whitespace-nowrap truncate min-w-0 animate-fade-in">
               MyPlanner
             </span>
           )}
@@ -144,7 +144,7 @@ const AppSidebar: React.FC = () => {
               data-testid={`nav-${item.path === '/' ? 'dashboard' : item.path.slice(1)}`}
               className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-colors duration-150 group font-medium ${
                 active
-                  ? 'bg-gradient-to-r from-primary/[0.16] via-primary/[0.07] to-transparent text-primary border border-primary/20 shadow-sm'
+                  ? 'bg-primary/10 text-primary border border-primary/20'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
               }`}
             >
@@ -177,7 +177,7 @@ const AppSidebar: React.FC = () => {
                   data-testid={`nav-org-${org.id}`}
                   className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2 text-sm rounded-lg transition-colors duration-150 group font-medium ${
                     active
-                      ? 'bg-gradient-to-r from-primary/[0.16] via-primary/[0.07] to-transparent text-primary border border-primary/20 shadow-sm'
+                      ? 'bg-primary/10 text-primary border border-primary/20'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
                   }`}
                 >
@@ -225,7 +225,7 @@ const AppSidebar: React.FC = () => {
               data-testid={`nav-${item.path.slice(1)}`}
               className={`w-full min-w-0 overflow-hidden flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-colors duration-150 font-medium ${
                 active
-                  ? 'bg-gradient-to-r from-primary/[0.16] via-primary/[0.07] to-transparent text-primary border border-primary/20 shadow-sm'
+                  ? 'bg-primary/10 text-primary border border-primary/20'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
               }`}
             >

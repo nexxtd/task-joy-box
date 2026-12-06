@@ -162,7 +162,7 @@ const PricingPage = () => {
             </ul>
             <button
               onClick={() => startPayPalCheckout('premium', 'personal')}
-              className="w-full py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-sm font-bold shadow-lg shadow-blue-500/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+              className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-lg shadow-blue-500/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
             >
               <DollarSign className="inline w-4 h-4 mr-1" />
               Get Premium
@@ -172,7 +172,7 @@ const PricingPage = () => {
           {/* PRO — Most Popular */}
           <div className="rounded-2xl border-2 border-purple-400/60 bg-card p-6 sm:p-8 flex flex-col gap-6 shadow-xl shadow-purple-500/10 md:scale-[1.03] relative">
             <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-              <span className="bg-gradient-to-r from-purple-600 to-pink-600 text-white text-[11px] font-bold px-4 py-1.5 rounded-full shadow-lg uppercase tracking-wider">
+              <span className="bg-purple-600 text-white text-[11px] font-bold px-4 py-1.5 rounded-full shadow-lg uppercase tracking-wider">
                 Most Popular
               </span>
             </div>
@@ -194,7 +194,7 @@ const PricingPage = () => {
             </ul>
             <button
               onClick={() => startPayPalCheckout('pro', 'personal')}
-              className="w-full py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white rounded-xl text-sm font-bold shadow-lg shadow-purple-500/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+              className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-sm font-bold shadow-lg shadow-purple-500/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
             >
               <Sparkles className="inline w-4 h-4 mr-1" />
               Get Pro

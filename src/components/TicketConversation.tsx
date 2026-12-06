@@ -230,7 +230,7 @@ export const TicketConversation: React.FC<Props> = ({
           <p className="text-xs text-white/90 truncate" title={ticket.subject}>{ticket.subject}</p>
         </div>
       </div>
-      <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 space-y-3 min-h-0 bg-gradient-to-b from-muted/30 to-transparent">
+      <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 space-y-3 min-h-0 bg-muted/20">
         {messages.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">No messages yet. Say hello!</p>}
         {messages.map((msg, i) => {
           const isMe = isCurrentUserMessage(msg);

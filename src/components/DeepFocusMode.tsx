@@ -902,7 +902,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
         <div className="p-4 sm:p-8 space-y-8 pb-24 max-w-3xl mx-auto w-full">
           <div className="flex flex-col items-center">
               <div className="relative w-60 h-60 sm:w-72 sm:h-72 lg:w-80 lg:h-80 max-w-[78vw] max-h-[78vw] mb-8 rounded-full">
-              <div className="absolute inset-3 rounded-full bg-gradient-to-b from-muted/40 to-transparent" aria-hidden="true" />
+              <div className="absolute inset-3 rounded-full bg-muted/30" aria-hidden="true" />
               <svg className="relative w-full h-full -rotate-90" viewBox="0 0 190 190">
                 <defs>
                   <linearGradient id="deep-focus-ring" x1="0" y1="0" x2="1" y2="1">

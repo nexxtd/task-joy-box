@@ -361,7 +361,7 @@ const AIInsights = () => {
             Advanced AI-powered productivity tools with full access to your tasks and data
           </p>
         </div>
-        <div className="px-3 py-1 bg-gradient-to-r from-purple-500 to-blue-500 text-white rounded-full text-xs font-semibold">
+        <div className="px-3 py-1 bg-purple-600 text-white rounded-full text-xs font-semibold">
           AI FEATURES ACTIVE
         </div>
       </div>
@@ -826,7 +826,7 @@ const AIInsights = () => {
                     <Button
                       size="lg"
                       onClick={handleUpgradeToPro}
-                      className="bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700"
+                      className="bg-purple-600 hover:bg-purple-700"
                     >
                       Upgrade to Pro - $14.99/month
                     </Button>

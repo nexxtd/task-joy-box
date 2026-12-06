@@ -41,9 +41,7 @@ export const CategoryIcon: React.FC<{ id: string; className?: string; size?: 'sm
   const box = size === 'sm' ? 'w-7 h-7 rounded-lg' : size === 'lg' ? 'w-11 h-11 rounded-xl' : 'w-9 h-9 rounded-xl';
   const ic = size === 'sm' ? 'w-3.5 h-3.5' : size === 'lg' ? 'w-5 h-5' : 'w-4 h-4';
   return (
-    <span className={box + ' relative overflow-hidden flex items-center justify-center flex-shrink-0 text-white shadow-sm ' + categoryTone(id) + ' ' + className}>
-      <span className="absolute inset-0 bg-gradient-to-br from-white/25 to-transparent" aria-hidden />
-      <Icon className={ic + ' relative'} />
+    <span className={box + ' relative overflow-hidden flex items-center justify-center flex-shrink-0 text-white shadow-sm ' + categoryTone(id) + ' ' + className}>      <Icon className={ic + ' relative'} />
     </span>
   );
 };
@@ -219,10 +217,10 @@ interface CardDef {
 }
 
 const CARDS: CardDef[] = [
-  { id: 'ai', icon: Bot, title: 'Ask the AI assistant', description: 'Instant answers about your tasks, plans and how every feature works. Available any time.', buttonLabel: 'Open AI Chat', gradient: 'from-violet-500 to-fuchsia-500' },
-  { id: 'faqs', icon: BookOpen, title: 'Browse the FAQs', description: 'Short answers across ' + SUPPORT_CATEGORIES.length + ' topics, from streaks to billing.', buttonLabel: 'Browse FAQs', gradient: 'from-sky-500 to-indigo-500' },
-  { id: 'resources', icon: FileText, title: 'Read the guides', description: ALL_GUIDES.length + ' step-by-step walkthroughs with screenshots for each part of the app.', buttonLabel: 'Read guides', gradient: 'from-emerald-500 to-teal-500' },
-  { id: 'submit', icon: Send, title: 'Contact our team', description: 'Send a suggestion, bug report or support request. A real person reads every one.', buttonLabel: 'Submit a request', gradient: 'from-orange-500 to-rose-500' },
+  { id: 'ai', icon: Bot, title: 'Ask the AI assistant', description: 'Instant answers about your tasks, plans and how every feature works. Available any time.', buttonLabel: 'Open AI Chat', gradient: 'bg-violet-500' },
+  { id: 'faqs', icon: BookOpen, title: 'Browse the FAQs', description: 'Short answers across ' + SUPPORT_CATEGORIES.length + ' topics, from streaks to billing.', buttonLabel: 'Browse FAQs', gradient: 'bg-sky-500' },
+  { id: 'resources', icon: FileText, title: 'Read the guides', description: ALL_GUIDES.length + ' step-by-step walkthroughs with screenshots for each part of the app.', buttonLabel: 'Read guides', gradient: 'bg-emerald-500' },
+  { id: 'submit', icon: Send, title: 'Contact our team', description: 'Send a suggestion, bug report or support request. A real person reads every one.', buttonLabel: 'Submit a request', gradient: 'bg-orange-500' },
 ];
 
 const GUIDE_COUNT: Record<string, number> = {};
@@ -302,14 +300,12 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
               key={card.id}
               onClick={() => runCard(card.id)}
               className="hover-glow group relative overflow-hidden text-left flex flex-col rounded-2xl border border-border/60 bg-card p-6 min-h-[13rem]"
-            >
-              <span className={'pointer-events-none absolute -right-10 -top-10 w-44 h-44 rounded-full bg-gradient-to-br opacity-20 blur-2xl transition-opacity group-hover:opacity-35 ' + card.gradient} aria-hidden />
-              <span className={'relative w-12 h-12 rounded-2xl bg-gradient-to-br text-white shadow-lg shadow-black/10 flex items-center justify-center mb-4 transition-transform group-hover:scale-105 ' + card.gradient}>
+            >              <span className={'relative w-12 h-12 rounded-2xl text-white shadow-lg shadow-black/10 flex items-center justify-center mb-4 transition-transform group-hover:scale-105 ' + card.gradient}>
                 <card.icon className="w-6 h-6" />
               </span>
               <span className="relative text-lg font-semibold text-foreground">{card.title}</span>
               <span className="relative text-sm text-muted-foreground mt-1.5 mb-5 flex-1 leading-relaxed">{card.description}</span>
-              <span className={'relative self-start inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r px-4 py-2 text-sm font-semibold text-white shadow-md shadow-black/10 ' + card.gradient}>
+              <span className={'relative self-start inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white shadow-md shadow-black/10 ' + card.gradient}>
                 {card.buttonLabel}
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
               </span>

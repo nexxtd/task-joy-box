@@ -123,7 +123,7 @@ const Tutorial: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
       <div className="bg-card w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-2xl shadow-2xl border border-border animate-in fade-in-0 zoom-in-95 duration-200">
         {/* Header */}
-        <div className="relative bg-gradient-to-r from-primary/10 to-primary/5 p-5 pr-14 sm:p-8 sm:pr-14 border-b border-border">
+        <div className="relative bg-primary/5 p-5 pr-14 sm:p-8 sm:pr-14 border-b border-border">
           <button
             onClick={skipTutorial}
             aria-label="Close tutorial"
