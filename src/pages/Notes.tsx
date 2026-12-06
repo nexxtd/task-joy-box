@@ -779,6 +779,9 @@ const Tasks: React.FC = () => {
     setProjectHidden: setProjectHiddenRaw,
     showAllHiddenProjects,
   } = useHiddenProjects('notes', user?.id);
+  // Number-normalised lookup: project ids can arrive as strings from some
+  // endpoints/caches, and the stored list is numeric, so includes() missed them.
+  const hiddenSet = useMemo(() => new Set(hiddenProjects.map(Number)), [hiddenProjects]);
   const setProjectHidden = useCallback((projectId: number, hidden: boolean) => {
     setProjectHiddenRaw(projectId, hidden);
     // A project selected in the filter is always shown, so hiding it must
@@ -992,7 +995,7 @@ const Tasks: React.FC = () => {
   );
 
   const projectTaskGroups = useMemo(() => {
-    return effectiveProjects.filter(project => !hiddenProjects.includes(project.id) || projectFilterId === project.id).map(project => {
+    return effectiveProjects.filter(project => !hiddenSet.has(Number(project.id)) || projectFilterId === project.id).map(project => {
       const tasks = filtered.active.filter(t => t.projectId === project.id);
       // Project columns live in the tasks board — include them so notes
       // assigned to any project column group under that column the same
@@ -1309,8 +1312,24 @@ const Tasks: React.FC = () => {
   // owns the drag: doing so on mouseup unmounted drop hints / completed
   // targets mid-drop, so the card landed in one spot and then jumped.
   const dndActiveRef = useRef(false);
+  const dragStartedRef = useRef(false);
   useEffect(() => {
-    const onWindowUp = () => { if (!dndActiveRef.current) setIsTaskDragging(false); };
+    const onWindowUp = () => {
+      if (!dndActiveRef.current) { setIsTaskDragging(false); return; }
+      // onBeforeCapture can fire for a drag that never starts (no onDragStart,
+      // so no onDragEnd). Without this the page stayed in "dragging" mode and
+      // every collapsed project rendered open, so collapsing seemed broken.
+      window.setTimeout(() => {
+        if (dndActiveRef.current && !dragStartedRef.current) {
+          dndActiveRef.current = false;
+          setIsTaskDragging(false);
+          const restore = preDragExpandedRef.current;
+          if (restore && restore.length) setExpandedTaskIds(restore);
+          preDragExpandedRef.current = null;
+          setPreDragExpanded(null);
+        }
+      }, 250);
+    };
     window.addEventListener('mouseup', onWindowUp);
     window.addEventListener('touchend', onWindowUp);
     return () => { window.removeEventListener('mouseup', onWindowUp); window.removeEventListener('touchend', onWindowUp); };
@@ -1330,6 +1349,7 @@ const Tasks: React.FC = () => {
     setIsTaskDragging(true);
   };
   const handleDragStart = (start?: any) => {
+    dragStartedRef.current = true;
     collapseForDrag();
     if (start?.draggableId) {
       const n = board.tasks.find(x => x.id === start.draggableId);
@@ -1368,6 +1388,7 @@ const Tasks: React.FC = () => {
   };
   const handleDragEnd = (result: DropResult) => {
     dndActiveRef.current = false;
+    dragStartedRef.current = false;
     setIsTaskDragging(false);
     const toRestore = preDragExpandedRef.current ?? preDragExpanded;
     if (toRestore && toRestore.length > 0) {
@@ -2572,7 +2593,7 @@ const Tasks: React.FC = () => {
                 </button>
                 <div className="space-y-1 max-h-52 overflow-y-auto">
                   {projects.map(project => {
-                    const isHidden = hiddenProjects.includes(project.id);
+                    const isHidden = hiddenSet.has(Number(project.id));
                     return (
                     <div
                       key={project.id}
@@ -2904,7 +2925,7 @@ const Tasks: React.FC = () => {
             </>
           )}
           {projectFilterId === 'all' && (() => {
-            const hiddenCount = effectiveProjects.filter(project => hiddenProjects.includes(project.id)).length;
+            const hiddenCount = effectiveProjects.filter(project => hiddenSet.has(Number(project.id))).length;
             if (hiddenCount === 0) return null;
             return (
               <div className="mt-4 mb-2 flex items-center justify-center gap-2 text-[11px] text-muted-foreground">

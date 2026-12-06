@@ -5,19 +5,16 @@ import {
   ArrowLeft, ArrowRight, Clock, Lightbulb, Search, MessageCircleQuestion, Mail,
   LifeBuoy, LayoutGrid, HelpCircle, BookOpen, MessageSquare, History, Bug, Flag, Check,
 } from 'lucide-react';
-import Pet from '@/components/mascot/MascotFigure';
-import { useXpSummary } from '@/components/mascot/useXp';
-import { mascotName } from '../../shared/mascots';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from '@/hooks/use-toast';
 import {
   FAQS, ALL_GUIDES, SUPPORT_CATEGORIES, categoryById, findGuide, resolveCategoryId, searchSupport,
   type FaqItem, type Guide, type SupportCategoryId,
 } from '@/data/supportContent';
+import { useFaqsVersion } from '@/lib/supportFaqs';
 import SupportContent, { CategoryIcon, RichText, SupportSearchField, SupportSection, SupportMedia, categoryTone } from '@/components/SupportContent';
 import UpdateLogSection from '@/components/UpdateLogSection';
-import TicketConversation, { TicketData, TicketMessage } from '@/components/TicketConversation';
-import { useAuth } from '@/context/AuthContext';
+import UserTicketsPanel, { invalidateTicketCache } from '@/components/support/UserTicketsPanel';
 import { trackUsage, trackPageVisit } from '@/lib/usage';
 import '@/styles/pagePanels.css';
 
@@ -56,27 +53,19 @@ const TABS: Array<{ id: View; label: string; purpose: string; icon: React.Compon
   { id: 'updates', icon: History, label: 'Updates', purpose: 'What changed in the app recently, and why' },
 ];
 
-/** Page title, one line of purpose and the section tabs. Fixed height so switching never shifts content. */
+/** Page title bar (h-16, lines up with the sidebar's logo row) and the section tabs. */
 const PageHeader: React.FC<{ view: View; onChange: (v: View) => void }> = ({ view, onChange }) => {
   const purpose = TABS.find(t => t.id === view)?.purpose || TABS[0].purpose;
-  const { summary } = useXpSummary();
-  const petName = summary ? mascotName(summary.mascot) : 'Your pet';
   return (
-    <div className={PAD + ' pt-6 flex-shrink-0'}>
-      {/* Plain surface; the user's own pet is the page's one moment. */}
-      <div className="relative overflow-hidden rounded-2xl border border-border/60 bg-card h-28 px-6 flex items-center justify-between gap-4">
+    <div className="flex-shrink-0">
+      <header className={'page-header-bar h-16 border-b border-border flex items-center gap-3 ' + PAD}>
+        <span className="icon-chip w-9 h-9"><LifeBuoy className="w-[18px] h-[18px]" /></span>
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight leading-tight text-foreground">Support</h1>
-          <p className="mt-1 text-sm text-muted-foreground truncate">{purpose}</p>
+          <h1 className="text-xl font-semibold leading-7 tracking-tight text-gradient w-fit">Support</h1>
+          <p className="text-xs text-muted-foreground truncate">{purpose}</p>
         </div>
-        <div className="hidden sm:flex items-end gap-3 self-end flex-shrink-0">
-          <p className="mb-8 max-w-[14rem] rounded-xl rounded-br-sm bg-muted px-3 py-2 text-xs leading-snug text-foreground">
-            Stuck? Search below, or send us a request
-          </p>
-          <Pet size={104} title={petName} />
-        </div>
-      </div>
-      <nav className="mt-4 flex gap-1 overflow-x-auto border-b border-border/60 [scrollbar-width:none]" role="tablist" aria-label="Support sections">
+      </header>
+      <nav className={'flex gap-1 overflow-x-auto border-b border-border/60 bg-card/40 [scrollbar-width:none] ' + PAD} role="tablist" aria-label="Support sections">
         {TABS.map(t => {
           const on = t.id === view;
           return (
@@ -85,11 +74,12 @@ const PageHeader: React.FC<{ view: View; onChange: (v: View) => void }> = ({ vie
               role="tab"
               aria-selected={on}
               onClick={() => onChange(t.id)}
-              className={'h-10 px-3 -mb-px flex-shrink-0 inline-flex items-center gap-2 text-sm font-medium border-b-2 transition-colors ' +
-                (on ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
+              className={'relative h-11 px-3 flex-shrink-0 inline-flex items-center gap-2 text-sm font-medium transition-colors ' +
+                (on ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
             >
               <t.icon className={'w-4 h-4 ' + (on ? 'text-primary' : '')} />
               {t.label}
+              {on && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-grad-accent" aria-hidden />}
             </button>
           );
         })}
@@ -113,7 +103,7 @@ const CategoryChips: React.FC<{ value: SupportCategoryId | 'all'; onChange: (v: 
           disabled={n === 0 && !on}
           onClick={() => onChange(id)}
           className={'h-8 inline-flex items-center gap-2 px-3 rounded-lg text-xs font-medium border transition-colors disabled:opacity-40 disabled:cursor-default ' +
-            (on ? 'bg-foreground text-background border-foreground' : 'bg-background text-foreground border-border hover:bg-muted')}
+            (on ? 'bg-primary text-primary-foreground border-transparent shadow-sm' : 'bg-background text-foreground border-border hover:bg-muted hover:border-primary/30')}
         >
           {id !== 'all' && <span className={'w-1 h-3 rounded-full ' + categoryTone(id)} aria-hidden />}
           {id === 'all' ? 'All topics' : categoryById(id)?.label}
@@ -125,15 +115,15 @@ const CategoryChips: React.FC<{ value: SupportCategoryId | 'all'; onChange: (v: 
 );
 
 const StillStuck: React.FC<{ onSubmit: () => void }> = ({ onSubmit }) => (
-  <div className="mt-8 rounded-2xl border border-border/60 bg-card p-5 flex flex-col sm:flex-row sm:items-center gap-4">
-    <span className="w-9 h-9 rounded-lg bg-muted text-foreground/70 flex items-center justify-center flex-shrink-0">
+  <div className="card-accent mt-8 rounded-2xl border border-border/60 bg-card p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+    <span className="icon-chip w-10 h-10">
       <MessageCircleQuestion className="w-4 h-4" />
     </span>
     <div className="flex-1 min-w-0">
       <p className="text-base font-semibold text-foreground">Still stuck?</p>
       <p className="text-sm text-muted-foreground mt-1">Send us a request and a real person will get back to you. Screenshots help.</p>
     </div>
-    <button onClick={onSubmit} className="h-10 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2">
+    <button onClick={onSubmit} className="btn-gradient h-10 px-4 rounded-lg text-sm font-medium inline-flex items-center justify-center gap-2">
       <Send className="w-4 h-4" /> Submit a request
     </button>
   </div>
@@ -203,17 +193,18 @@ const FAQsView: React.FC<{
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   };
 
+  const faqVersion = useFaqsVersion();
   const matches = useMemo(() => {
     if (!query.trim()) return null;
     return searchSupport(query, 200).filter(r => r.kind === 'faq').map(r => r.item as FaqItem);
-  }, [query]);
+  }, [query, faqVersion]);
   const pool = matches || FAQS;
   const counts = useMemo(() => {
     const m: Record<string, number> = { all: pool.length };
     for (const f of pool) m[f.category] = (m[f.category] || 0) + 1;
     return m;
-  }, [pool]);
-  const visible = useMemo(() => pool.filter(f => cat === 'all' || f.category === cat), [pool, cat]);
+  }, [pool, faqVersion]);
+  const visible = useMemo(() => pool.filter(f => cat === 'all' || f.category === cat), [pool, cat, faqVersion]);
   const groups = useMemo(() => SUPPORT_CATEGORIES
     .map(c => ({ cat: c, items: visible.filter(f => f.category === c.id) }))
     .filter(g => g.items.length > 0), [visible]);
@@ -250,8 +241,8 @@ const FAQsView: React.FC<{
           ) : (
             <div className="grid gap-6 grid-cols-1 2xl:grid-cols-2 items-start">
               {groups.map(g => (
-                <section key={g.cat.id} className="rounded-2xl border border-border/60 bg-card overflow-hidden">
-                  <div className="flex items-center gap-3 px-4 py-3 border-b border-border/60">
+                <section key={g.cat.id} className="card-accent rounded-2xl border border-border/60 bg-card overflow-hidden">
+                  <div className="flex items-center gap-3 px-4 py-3 border-b border-border/60 bg-muted/20">
                     <CategoryIcon id={g.cat.id} />
                     <div className="min-w-0">
                       <h2 className="text-base font-semibold text-foreground leading-tight">{g.cat.label}</h2>
@@ -524,150 +515,14 @@ const ResourcesView: React.FC<{
 // Tickets
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Last fetched list, so coming back to the tab shows tickets straight away while it refreshes.
-let ticketCache: TicketData[] | null = null;
-
-const TYPE_BADGE: Record<string, string> = {
-  suggestion: 'Suggestion', bug: 'Bug', report: 'Report', support: 'Support',
-};
-
-const MyTicketsView: React.FC<{ onSubmit: () => void }> = ({ onSubmit }) => {
-  const { user } = useAuth();
-  const [tickets, setTickets] = useState<TicketData[]>(() => ticketCache || []);
-  const [loaded, setLoaded] = useState(ticketCache !== null);
-  const [tab, setTab] = useState<'open' | 'closed'>('open');
-  const [selected, setSelected] = useState<TicketData | null>(null);
-  const [messages, setMessages] = useState<TicketMessage[]>([]);
-  const [sending, setSending] = useState(false);
-
-  const fetchTickets = useCallback(async () => {
-    try {
-      const res = await fetch('/api/support/tickets/my', { credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : [];
-        ticketCache = list;
-        setTickets(list);
-      }
-    } catch {} finally { setLoaded(true); }
-  }, []);
-  useEffect(() => { fetchTickets(); }, [fetchTickets]);
-
-  const fetchMessages = async (ticketId: number) => {
-    try {
-      const res = await fetch(`/api/support/tickets/${ticketId}/messages`, { credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        setMessages(data.messages || []);
-        if (data.ticket) setSelected(data.ticket);
-      }
-    } catch {}
-  };
-
-  useEffect(() => {
-    if (selected) fetchMessages(selected.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.id]);
-
-  const handleSend = async (text: string, file?: File | null) => {
-    if (!selected) return;
-    setSending(true);
-    try {
-      const form = new FormData();
-      if (text) form.append('message', text);
-      if (file) form.append('file', file);
-      const res = await fetch(`/api/support/tickets/${selected.id}/messages`, { method: 'POST', credentials: 'include', body: form as any });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.message) setMessages(prev => [...prev, { ...data.message, senderName: user?.name || 'You' }]);
-        else fetchMessages(selected.id);
-      }
-    } catch {} finally { setSending(false); }
-  };
-
-  const closeSelected = () => { setSelected(null); setMessages([]); fetchTickets(); };
-  const openCount = tickets.filter(t => t.status !== 'closed').length;
-  const list = tickets.filter(t => (tab === 'open' ? t.status !== 'closed' : t.status === 'closed'));
-
-  return (
-    <div className={SCROLL}>
-      <div className={PAD + ' py-6'}>
-        <SupportSection
-          title="Your tickets"
-          description="Every request you have sent. Open one to read replies or add more detail."
-          action={(
-            <button onClick={onSubmit} className="h-8 px-3 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 inline-flex items-center gap-1.5">
-              <Send className="w-3.5 h-3.5" /> New request
-            </button>
-          )}
-        >
-          <div className="flex gap-1 mb-3" role="tablist" aria-label="Ticket status">
-            {(['open', 'closed'] as const).map(id => {
-              const on = tab === id;
-              const n = id === 'open' ? openCount : tickets.length - openCount;
-              return (
-                <button
-                  key={id}
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => setTab(id)}
-                  className={'h-8 px-3 rounded-md text-xs font-medium border transition-colors ' + (on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-foreground border-border hover:bg-muted')}
-                >
-                  {id === 'open' ? 'Open' : 'Resolved'} <span className="tabular-nums opacity-80">{loaded ? n : '–'}</span>
-                </button>
-              );
-            })}
-          </div>
-          {!loaded ? (
-            <div className="rounded-lg border border-border/60 divide-y divide-border/60">
-              {[0, 1, 2].map(i => <div key={i} className="h-[60px] px-4 flex items-center"><div className="h-3 w-1/3 rounded bg-muted" /></div>)}
-            </div>
-          ) : list.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-12 rounded-xl border border-dashed border-border">
-              {tab === 'open' ? 'No open tickets. Submit a request if you need help.' : 'No resolved tickets yet.'}
-            </p>
-          ) : (
-            <div className="rounded-xl border border-border/60 divide-y divide-border/60 overflow-hidden bg-card">
-              {list.map(t => (
-                <button
-                  key={t.id}
-                  onClick={() => { trackUsage('support', 'open-ticket'); setSelected(t); }}
-                  className="w-full h-16 text-left px-4 flex items-center gap-3 hover:bg-muted/40 transition-colors"
-                >
-                  <span className="w-8 h-8 rounded-lg bg-muted text-foreground/70 flex items-center justify-center flex-shrink-0">
-                    {React.createElement(TICKET_TYPES.find(x => x.id === t.type)?.icon || MessageSquare, { className: 'w-4 h-4' })}
-                  </span>
-                  <span className="text-xs font-mono text-muted-foreground w-10 flex-shrink-0">#{t.id}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-foreground truncate">{t.subject}</span>
-                    <span className="block text-xs text-muted-foreground truncate">
-                      {TYPE_BADGE[t.type] || t.type}{t.createdAt ? ' · ' + new Date(t.createdAt).toLocaleDateString() : ''}
-                    </span>
-                  </span>
-                  {t.staffReplied && t.status !== 'closed' && (
-                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-primary/10 text-primary flex-shrink-0">Reply</span>
-                  )}
-                  <ChevronRight className="w-4 h-4 text-muted-foreground/60 flex-shrink-0" />
-                </button>
-              ))}
-            </div>
-          )}
-        </SupportSection>
-      </div>
-      {selected && (
-        <TicketConversation
-          ticket={selected}
-          messages={messages}
-          viewAs="user"
-          currentUserName={user?.name || 'You'}
-          onClose={closeSelected}
-          onSendMessage={handleSend}
-          sending={sending}
-        />
-      )}
+/** Same list as Settings > Tickets (minus the "Need more help?" card). */
+const MyTicketsView: React.FC<{ onSubmit: () => void }> = ({ onSubmit }) => (
+  <div className={SCROLL}>
+    <div className={PAD + ' py-6 max-w-5xl'}>
+      <UserTicketsPanel onNewRequest={onSubmit} />
     </div>
-  );
-};
+  </div>
+);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Contact form
@@ -709,7 +564,7 @@ const SubmitView: React.FC<{ onDone: () => void; onOpenTickets: () => void }> = 
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         trackUsage('support', 'submit-ticket');
-        ticketCache = null;
+        invalidateTicketCache();
         setSubmitted(true);
         toast({ title: 'Submitted', description: TYPE_TOASTS[type] });
         fetchCheck();
@@ -830,6 +685,8 @@ const UpdatesView: React.FC = () => (
 const Support: React.FC = () => {
   // Subscribe to language changes so dates/numbers and auto-translated JSX update straight away with no refresh.
   useLanguage();
+  // Admin-edited FAQ list (falls back to the built-in one).
+  useFaqsVersion();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [supportEmail, setSupportEmail] = useState<string | null>(null);

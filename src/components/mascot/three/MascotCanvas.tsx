@@ -4,6 +4,7 @@ import { Sparkles } from '@react-three/drei';
 import type * as THREE from 'three';
 import { mascotStage, type MascotConfig, type MascotMood } from '../../../../shared/mascots';
 import { MascotModel, stageScale, type MascotAction } from './MascotModel';
+import { specFor } from './species';
 import { Lights, BlobShadow, FIGURE_TARGET, FIGURE_FOV, figureCamera } from './Scene';
 
 export interface MascotCanvasProps {
@@ -197,7 +198,7 @@ const MascotCanvas: React.FC<MascotCanvasProps> = ({ config, level, mood = 'happ
           <MascotModel config={config} stage={stage} mood={mood} animate={animate} pop={pop && animate} actionRef={actionRef} celebrate={celebrate && animate} />
         </Turntable>
         {/* A static blob instead of ContactShadows: that re-rendered the scene into a depth map and blurred it every frame. */}
-        <BlobShadow scale={stageScale(stage)} />
+        {!specFor(config.species).fly && <BlobShadow scale={stageScale(stage)} />}
         {stage >= 4 && animate && <Sparkles count={16} scale={[2.2 * stageScale(stage), 2.2, 2.2]} position={[0, 1.1, 0]} size={3} speed={0.35} color="#fcd34d" />}
       </Canvas>
     </div>

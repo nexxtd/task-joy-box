@@ -1252,7 +1252,8 @@ const Organizations: React.FC = () => {
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-background">
       {/* Header bar */}
-      <header className="px-4 sm:px-6 py-3 border-b border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-card flex-shrink-0">
+      {/* sm:h-16 + border-b matches the sidebar's logo row so the two lines meet. */}
+      <header className="page-header-bar px-4 sm:px-6 py-3 sm:py-0 sm:h-16 border-b border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-card flex-shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           {organizations.length > 1 && (
             <CustomSelect
@@ -1265,7 +1266,7 @@ const Organizations: React.FC = () => {
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">{orgDetail?.name || 'Organization'}</h1>
+              <h1 className="text-xl font-semibold leading-7 tracking-tight text-foreground truncate">{orgDetail?.name || 'Organization'}</h1>
               <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary capitalize">
                 {orgDetail?.tier || 'Pro'}
               </span>

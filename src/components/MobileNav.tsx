@@ -11,6 +11,7 @@ import { useTheme } from '@/context/ThemeContext';
 import NotificationBell from '@/components/NotificationBell';
 import { useFeatureEnabled } from '@/hooks/usePublicSettings';
 import { preloadAppPage } from '@/lib/appPages';
+import { usePetEnabled } from '@/components/mascot/useXp';
 
 const MobileNav: React.FC = () => {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -53,6 +54,7 @@ const MobileNav: React.FC = () => {
     { icon: CheckSquare, label: T.nav_tasks, path: '/tasks' },
   ];
 
+  const petEnabled = usePetEnabled();
   const moreItems = [
     { icon: StickyNote, label: T.nav_notes, path: '/notes' },
     { icon: FileText, label: t('Documents'), path: '/documents' },
@@ -62,7 +64,7 @@ const MobileNav: React.FC = () => {
     { icon: LifeBuoy, label: t('Support'), path: '/support' },
     ...(user?.isAdmin ? [{ icon: ShieldCheck, label: t('Admin Panel'), path: '/admin' }] : []),
     { icon: CreditCard, label: T.nav_pricing, path: '/pricing' },
-    { icon: Smile, label: t('Pet'), path: '/mascot' },
+    ...(petEnabled ? [{ icon: Smile, label: t('Pet'), path: '/mascot' }] : []),
     { icon: Settings, label: T.nav_settings, path: '/settings' },
   ];
 

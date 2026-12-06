@@ -43,6 +43,7 @@ export function ensureXpTables(): Promise<void> {
           updated_at TIMESTAMP NOT NULL DEFAULT NOW()
         );
       `);
+      await pool.query(`ALTER TABLE xp_profiles ADD COLUMN IF NOT EXISTS pet_enabled BOOLEAN NOT NULL DEFAULT TRUE;`);
     })().catch(err => { ensured = null; throw err; });
   }
   return ensured;
@@ -86,7 +87,7 @@ export async function loadXpConfig(): Promise<XpConfig> {
 // ---------- Profile helpers ----------
 
 interface ProfileRow {
-  mascot: string; tz_offset: number; longest_streak: number; nudge_frequency: string;
+  mascot: string; tz_offset: number; longest_streak: number; nudge_frequency: string; pet_enabled?: boolean | null;
   nudge_day: string | null; nudge_count: number; nudge_keys: string;
 }
 
@@ -318,6 +319,7 @@ export async function getXpSummary(userId: number, tzOverride?: number | null) {
     tier,
     mascot: effectiveMascot(stored, tier, lvl.level),
     nudgeFrequency: normalizeNudge(profile.nudge_frequency),
+    petEnabled: profile.pet_enabled !== false,
   };
 }
 
@@ -371,7 +373,7 @@ export async function getMascotState(userId: number) {
   const level = levelFromXp(Number(totalRes.rows[0]?.total) || 0, cfg.levelThresholds).level;
   const raw = safeJson(profile.mascot);
   const stored = raw && typeof raw === 'object' && Object.keys(raw as object).length ? sanitizeMascotConfig(raw) : { ...DEFAULT_MASCOT };
-  return { stored, mascot: effectiveMascot(stored, tier, level), tier, level, nudgeFrequency: normalizeNudge(profile.nudge_frequency) };
+  return { stored, mascot: effectiveMascot(stored, tier, level), tier, level, nudgeFrequency: normalizeNudge(profile.nudge_frequency), petEnabled: profile.pet_enabled !== false };
 }
 
 export async function saveMascot(userId: number, body: unknown): Promise<{ ok: true; state: Awaited<ReturnType<typeof getMascotState>> } | { ok: false; status: number; error: string }> {
@@ -385,7 +387,7 @@ export async function saveMascot(userId: number, body: unknown): Promise<{ ok: t
     for (const k of MASCOT_KEYS) if (raw[k] !== undefined) src[k] = raw[k];
     // Reject ids that don't exist (stored legacy ids are migrated by sanitizeMascotConfig instead).
     if (src.species !== undefined && src.species !== state.stored.species && !isMascotSpecies(src.species)) {
-      return { ok: false, status: 400, error: 'Unknown mascot character' };
+      return { ok: false, status: 400, error: 'Unknown pet character' };
     }
     for (const k of MASCOT_KEYS) {
       if (k === 'species' || src[k] === undefined || src[k] === null) continue;
@@ -405,6 +407,10 @@ export async function saveMascot(userId: number, body: unknown): Promise<{ ok: t
     if (!NUDGE_FREQUENCIES.includes(b.nudgeFrequency as NudgeFrequency)) return { ok: false, status: 400, error: 'Invalid nudge frequency' };
     update.nudge_frequency = b.nudgeFrequency;
   }
+  if (b.petEnabled !== undefined) {
+    if (typeof b.petEnabled !== 'boolean') return { ok: false, status: 400, error: 'petEnabled must be true or false' };
+    update.pet_enabled = b.petEnabled;
+  }
   const keys = Object.keys(update);
   if (keys.length) {
     const sets = keys.map((k, i) => `${k} = $${i + 2}`).join(', ');
@@ -417,6 +423,7 @@ export async function saveMascot(userId: number, body: unknown): Promise<{ ok: t
 
 export async function checkNudge(userId: number, tzOverride?: number | null): Promise<{ nudge: { kind: string; message: string } | null }> {
   const summary = await getXpSummary(userId, tzOverride);
+  if (!summary.petEnabled) return { nudge: null };
   const freq = summary.nudgeFrequency;
   const limit = NUDGE_DAILY_LIMIT[freq];
   if (!limit) return { nudge: null };

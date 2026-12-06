@@ -30,7 +30,7 @@ router.get('/mascot', async (req: AuthRequest, res: Response) => {
     res.json(await getMascotState(req.userId!));
   } catch (err) {
     console.error('Mascot load failed:', err);
-    res.status(500).json({ error: 'Failed to load mascot' });
+    res.status(500).json({ error: 'Failed to load pet' });
   }
 });
 
@@ -41,7 +41,7 @@ router.put('/mascot', async (req: AuthRequest, res: Response) => {
     res.json(result.state);
   } catch (err) {
     console.error('Mascot save failed:', err);
-    res.status(500).json({ error: 'Failed to save mascot' });
+    res.status(500).json({ error: 'Failed to save pet' });
   }
 });
 

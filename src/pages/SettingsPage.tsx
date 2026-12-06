@@ -36,13 +36,14 @@ import { XpProfileBadge } from '@/components/mascot/XpWidgets';
 import { Smile } from 'lucide-react';
 import { TemplatesBrowser } from '@/pages/Templates';
 import { notificationsSupported, notificationPermission, requestNotificationPermission, deviceNotify, sendTestNotification, setSmartAlertsEnabled } from '@/lib/notifications';
-import TicketConversation, { TicketData, TicketMessage } from '@/components/TicketConversation';
+import UserTicketsPanel from '@/components/support/UserTicketsPanel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { applyAccentHsl, normalizeAccent, DEFAULT_HEX, DEFAULT_HSL } from '@/lib/accent';
 import { applyFontFamily, ensureFontLoaded } from '@/lib/fonts';
 import { ColorPicker, ConfigProvider, theme as antdTheme } from 'antd';
 import { trackUsage, trackPageVisit } from '@/lib/usage';
 import { applyReduceMotion, readReduceMotion } from '@/lib/reduceMotion';
+import ChangePasswordCard from '@/components/settings/ChangePasswordCard';
 
 const THEMES = [
   { id: 'light', label: 'Light', icon: Sun },
@@ -102,48 +103,16 @@ const ACCENT_COLORS = [
 ];
 
 
-/** Tickets from the last fetch, kept for the session so the Tickets tab renders instantly. */
-let settingsTicketCache: TicketData[] | null = null;
-
-const TICKET_CATEGORIES = ['all', 'support', 'bug', 'suggestion', 'report'];
-const ticketTypeColor = (type: string) =>
-  type === 'suggestion' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' :
-  type === 'bug' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' :
-  type === 'report' ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300' :
-  'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300';
-
-/**
- * One ticket in the Settings list. Memoized so typing in search or the 3s
- * conversation poll doesn't re-render every row; content-visibility skips
- * painting rows that are off screen.
- */
-const SettingsTicketRow = React.memo(function SettingsTicketRow({ ticket, resolved, onOpen }: { ticket: TicketData; resolved: boolean; onOpen: (t: TicketData) => void }) {
-  return (
-    <button
-      onClick={() => onOpen(ticket)}
-      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' } as React.CSSProperties}
-      className={`w-full flex items-center justify-between p-4 bg-card border border-border/60 rounded-xl hover:bg-muted/50 transition-colors text-left ${resolved ? 'opacity-75' : ''}`}
-    >
-      <div className="flex items-center gap-3 min-w-0">
-        <span className={`text-xs font-medium capitalize px-2 py-0.5 rounded-full flex-shrink-0 ${ticketTypeColor(ticket.type)}`}>{ticket.type}</span>
-        <span className="text-sm font-medium truncate">{ticket.subject}</span>
-      </div>
-      <div className="flex items-center gap-2 flex-shrink-0 ml-3">
-        <span className="text-xs text-muted-foreground">{ticket.createdAt ? new Date(ticket.createdAt).toLocaleDateString(dateLocale()) : ''}</span>
-        {resolved
-          ? <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground">Resolved</span>
-          : <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300">Open</span>}
-      </div>
-    </button>
-  );
-});
-
 const SettingsPage: React.FC = () => {
   const { user, logout, refreshUser } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { board, addTask } = useBoardContext();
   const { lang, setLanguage, t } = useLanguage(); // Use language context
   const [activeSection, setActiveSection] = useState('appearance');
+  // Each section opens at its top; before, switching kept the previous
+  // section's scroll offset, so Profile often opened half-way down.
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { panelRef.current?.scrollTo({ top: 0 }); }, [activeSection]);
   const [selectedTheme, setSelectedTheme] = useState(theme);
   const [font, setFont] = useState(() => localStorage.getItem('font') || 'Inter');
   const [reduceMotion, setReduceMotion] = useState(() => readReduceMotion());
@@ -204,15 +173,6 @@ const SettingsPage: React.FC = () => {
   const isTopTier = planTier === 'pro';
   const isMidTier = planTier === 'premium';
 
-  const [userTickets, setUserTickets] = useState<TicketData[]>(() => settingsTicketCache || []);
-  const [hasTickets, setHasTickets] = useState(() => (settingsTicketCache?.length || 0) > 0);
-  const [ticketsLoaded, setTicketsLoaded] = useState(() => settingsTicketCache !== null);
-  const [activePanelTicket, setActivePanelTicket] = useState<TicketData | null>(null);
-  const [panelMessages, setPanelMessages] = useState<TicketMessage[]>([]);
-  const [sendingMessage, setSendingMessage] = useState(false);
-  const [ticketTab, setTicketTab] = useState<'open' | 'resolved'>('open');
-  const [ticketSearch, setTicketSearch] = useState('');
-  const [ticketCategory, setTicketCategory] = useState('all');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteStep, setDeleteStep] = useState<1 | 2>(1);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -389,27 +349,8 @@ const SettingsPage: React.FC = () => {
     }
   }, [activeSection]);
 
-  const fetchUserTickets = async () => {
-    try {
-      const res = await fetch('/api/support/tickets/my', { credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : [];
-        settingsTicketCache = list;
-        setUserTickets(list);
-        setHasTickets(list.length > 0);
-        setTicketsLoaded(true);
-      } else {
-        setTicketsLoaded(true);
-      }
-    } catch {
-      setTicketsLoaded(true);
-    }
-  };
-
   useEffect(() => {
     fetchSettings();
-    fetchUserTickets();
     trackPageVisit('settings');
     fetch('/api/auth/me', { credentials: 'include' }).then(r => r.json()).then(d => { if (d?.user) setTwoFactorEnabled(!!d.user.twoFactorEnabled); }).catch(() => {});
   }, []);
@@ -427,62 +368,6 @@ const SettingsPage: React.FC = () => {
       document.removeEventListener('visibilitychange', refreshPermission);
     };
   }, []);
-
-  useEffect(() => {
-    if (activeSection === 'tickets') fetchUserTickets();
-  }, [activeSection]);
-
-  useEffect(() => {
-    if (!activePanelTicket) return;
-    const fetchMessages = async () => {
-      try {
-        const res = await fetch(`/api/support/tickets/${activePanelTicket.id}/messages`, { credentials: 'include' });
-        if (res.ok) {
-          const data = await res.json();
-          setPanelMessages(data.messages || []);
-          setActivePanelTicket(prev => prev ? { ...prev, ...data.ticket } : null);
-          setUserTickets(prev => prev.map(t => t.id === data.ticket.id ? { ...t, ...data.ticket } : t));
-        }
-      } catch {}
-    };
-    fetchMessages();
-    const interval = setInterval(fetchMessages, 3000);
-    return () => clearInterval(interval);
-  }, [activePanelTicket?.id]);
-
-  const handleSendTicketMessage = async (text: string, file?: File | null) => {
-    if (!activePanelTicket) return;
-    if (!text.trim() && !file) return;
-    setSendingMessage(true);
-    try {
-      const form = new FormData();
-      if (text.trim()) form.append('message', text.trim());
-      if (file) form.append('file', file);
-      const res = await fetch(`/api/support/tickets/${activePanelTicket.id}/messages`, {
-        method: 'POST',
-        credentials: 'include',
-        body: form as any,
-      });
-      if (res.ok) {
-        const data = await res.json().catch(() => null);
-        if (data?.message) {
-          setPanelMessages(prev => [...prev, { ...data.message, senderName: user?.name || 'You' }]);
-        }
-        const refetch = await fetch(`/api/support/tickets/${activePanelTicket.id}/messages`, { credentials: 'include' });
-        if (refetch.ok) {
-          const msgs = await refetch.json();
-          setPanelMessages(msgs.messages || []);
-          setActivePanelTicket(prev => prev ? { ...prev, ...msgs.ticket } : null);
-          setUserTickets(prev => prev.map(t => t.id === msgs.ticket.id ? { ...t, ...msgs.ticket } : t));
-        }
-      } else {
-        const err = await res.json().catch(() => ({}));
-        console.error('Failed to send message', err);
-      }
-    } catch {} finally {
-      setSendingMessage(false);
-    }
-  };
 
   const fetchSettings = async () => {
     try {
@@ -1007,27 +892,13 @@ const SettingsPage: React.FC = () => {
 
   const tasksWithDates = board.tasks.filter(t => t.dueDate).length;
 
-  // Ticket list filtering is memoized and the search is deferred, so typing
-  // never blocks scrolling or re-filters on unrelated renders.
-  const deferredTicketSearch = useDeferredValue(ticketSearch);
-  const ticketCounts = useMemo(() => ({
-    open: userTickets.filter(t => t.status === 'open').length,
-    closed: userTickets.filter(t => t.status === 'closed').length,
-  }), [userTickets]);
-  const visibleTickets = useMemo(() => {
-    const q = deferredTicketSearch.trim().toLowerCase();
-    const status = ticketTab === 'open' ? 'open' : 'closed';
-    return userTickets.filter(t => t.status === status
-      && (ticketCategory === 'all' || t.type === ticketCategory)
-      && (!q || String(t.subject || '').toLowerCase().includes(q)));
-  }, [userTickets, ticketTab, ticketCategory, deferredTicketSearch]);
-
   return (
     <div className="min-w-0 flex-1 flex flex-col min-h-0 overflow-hidden">
-      <header className="px-4 sm:px-6 py-2 min-h-16 border-b border-border flex items-center justify-between gap-2 flex-shrink-0 bg-background">
+      {/* h-16 + border-b, exactly like the sidebar's logo row, so the two lines meet. */}
+      <header className="page-header-bar px-4 sm:px-6 h-16 border-b border-border flex items-center justify-between gap-2 flex-shrink-0">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">Settings</h1>
-          <p className="text-sm text-muted-foreground truncate">Manage your profile, preferences, plan and support in one place.</p>
+          <h1 className="text-xl font-semibold leading-7 tracking-tight text-gradient w-fit truncate">Settings</h1>
+          <p className="text-xs text-muted-foreground truncate">Manage your profile, preferences, plan and support in one place.</p>
         </div>
         {/* Fixed-width slot so the "Saved" note never shifts the header. */}
         <div className="w-16 flex justify-end flex-shrink-0" aria-live="polite">
@@ -1087,7 +958,7 @@ const SettingsPage: React.FC = () => {
           ))}
         </nav>
 
-        <div className="settings-panel-content flex-1 min-w-0 overflow-y-auto px-4 md:px-8 py-6">
+        <div ref={panelRef} className="settings-panel-content flex-1 min-w-0 overflow-y-auto px-4 md:px-8 py-6">
           <div className="w-full">
           {activeSection === 'appearance' && (
             <div className="space-y-4">
@@ -1387,7 +1258,7 @@ const SettingsPage: React.FC = () => {
                   <p className="text-sm text-muted-foreground">Choose when you hear about friends who join and rewards you earn.</p>
                 </div>
                 {/* Already renders as a card, so it is not wrapped in another one. */}
-                <ReferralNotificationSettings isAdmin={!!(user as any)?.isAdmin} />
+                <ReferralNotificationSettings />
               </div>
             </div>
           )}
@@ -1862,86 +1733,13 @@ const SettingsPage: React.FC = () => {
           )}
 
           {activeSection === 'tickets' && (
-            <div className="space-y-4">
-              <SectionHeader title="Tickets" description="Your conversations with support. Open one to read replies or answer." />
-
-              {/* Fixed-size chips: selection only changes colour, so nothing shifts. */}
-              <div className="flex flex-wrap items-center gap-2">
-                {(['open', 'resolved'] as const).map(tab => (
-                  <button
-                    key={tab}
-                    onClick={() => setTicketTab(tab)}
-                    aria-pressed={ticketTab === tab}
-                    className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                      ticketTab === tab ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {tab === 'open' ? 'Open' : 'Resolved'}
-                    <span className="ml-1.5 tabular-nums">{tab === 'open' ? ticketCounts.open : ticketCounts.closed}</span>
-                  </button>
-                ))}
-                <button onClick={() => { void fetchUserTickets(); }} className="ml-auto text-xs text-primary hover:underline">Refresh</button>
-              </div>
-
-              <div className="flex gap-2">
-                <div className="flex-1 flex items-center gap-2 bg-muted/40 border border-border rounded-lg px-3 py-2">
-                  <MessageSquare className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
-                  <input
-                    type="text"
-                    value={ticketSearch}
-                    onChange={e => setTicketSearch(e.target.value)}
-                    placeholder="Search tickets"
-                    aria-label="Search tickets"
-                    className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                  />
-                  {ticketSearch && (
-                    <button onClick={() => setTicketSearch('')} aria-label="Clear search" title="Clear search" className="text-muted-foreground hover:text-foreground">
-                      <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                <Select value={ticketCategory} onValueChange={setTicketCategory}>
-                  <SelectTrigger className="bg-muted/40 border border-border rounded-lg px-3 py-2 text-xs text-foreground outline-none cursor-pointer capitalize h-9 w-40">
-                    <SelectValue placeholder="Filter" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TICKET_CATEGORIES.map(c => (
-                      <SelectItem key={c} value={c} className="capitalize">{c === 'all' ? 'All categories' : c}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {!ticketsLoaded && userTickets.length === 0 ? (
-                <p className="rounded-xl border border-border/60 bg-card p-5 text-sm text-muted-foreground">Loading your tickets…</p>
-              ) : userTickets.length === 0 ? (
-                <p className="rounded-xl border border-border/60 bg-card p-5 text-sm text-muted-foreground">You don't have any tickets yet.</p>
-              ) : visibleTickets.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-4 text-center">No {ticketTab} tickets match your filters.</p>
-              ) : (
-                <div className="space-y-2">
-                  {visibleTickets.map(ticket => (
-                    <SettingsTicketRow key={ticket.id} ticket={ticket} resolved={ticketTab === 'resolved'} onOpen={setActivePanelTicket} />
-                  ))}
-                </div>
-              )}
-
-              {/* The full help hub lives on its own page; embedding it here made this tab scroll slowly. */}
-              <SettingsCard
-                title="Need more help?"
-                description="Browse guides and FAQs or open a new ticket in the Help center."
-                action={
-                  <button onClick={() => navigate('/support')} className="px-3.5 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90">
-                    Open Help center
-                  </button>
-                }
-              />
-            </div>
+            <UserTicketsPanel onOpenHelp={() => navigate('/support')} />
           )}
 
           {activeSection === 'security' && (
             <div className="space-y-4">
               <SectionHeader title="Security" description="Protect your sign-in and see how your data is kept private." />
+              <ChangePasswordCard />
               <SettingsCard
                 title="Two-factor authentication"
                 description="Stops someone with your password from signing in: a 6-digit code is emailed on every login."
@@ -2392,17 +2190,6 @@ const SettingsPage: React.FC = () => {
         </div>
         </div>
       </div>
-      {activePanelTicket && (
-        <TicketConversation
-          ticket={activePanelTicket}
-          messages={panelMessages}
-          viewAs="user"
-          currentUserName={user?.name || 'You'}
-          onClose={() => { setActivePanelTicket(null); setPanelMessages([]); fetchUserTickets(); }}
-          onSendMessage={handleSendTicketMessage}
-          sending={sendingMessage}
-        />
-      )}
     </div>
   );
 };

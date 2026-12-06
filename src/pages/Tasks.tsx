@@ -787,6 +787,9 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
     setProjectHidden: setProjectHiddenRaw,
     showAllHiddenProjects,
   } = useHiddenProjects('tasks', user?.id);
+  // Number-normalised lookup: project ids can arrive as strings from some
+  // endpoints/caches, and the stored list is numeric, so includes() missed them.
+  const hiddenSet = useMemo(() => new Set(hiddenProjects.map(Number)), [hiddenProjects]);
   const setProjectHidden = useCallback((projectId: number, hidden: boolean) => {
     setProjectHiddenRaw(projectId, hidden);
     // A project selected in the filter is always shown, so hiding it must
@@ -976,7 +979,7 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
   );
 
   const projectTaskGroups = useMemo(() => {
-    return projects.filter(project => !hiddenProjects.includes(project.id) || projectFilterId === project.id).map(project => {
+    return projects.filter(project => !hiddenSet.has(Number(project.id)) || projectFilterId === project.id).map(project => {
       const tasks = filtered.active.filter(t => t.projectId === project.id);
       const columns = board.columns
         .filter(col => (col as any).projectId === project.id)
@@ -1300,8 +1303,24 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
   // owns the drag: doing so on mouseup unmounted drop hints / completed
   // targets mid-drop, so the card landed in one spot and then jumped.
   const dndActiveRef = useRef(false);
+  const dragStartedRef = useRef(false);
   useEffect(() => {
-    const onWindowUp = () => { if (!dndActiveRef.current) setIsTaskDragging(false); };
+    const onWindowUp = () => {
+      if (!dndActiveRef.current) { setIsTaskDragging(false); return; }
+      // onBeforeCapture can fire for a drag that never starts (no onDragStart,
+      // so no onDragEnd). Without this the page stayed in "dragging" mode and
+      // every collapsed project rendered open, so collapsing seemed broken.
+      window.setTimeout(() => {
+        if (dndActiveRef.current && !dragStartedRef.current) {
+          dndActiveRef.current = false;
+          setIsTaskDragging(false);
+          const restore = preDragExpandedRef.current;
+          if (restore && restore.length) setExpandedTaskIds(restore);
+          preDragExpandedRef.current = null;
+          setPreDragExpanded(null);
+        }
+      }, 250);
+    };
     window.addEventListener('mouseup', onWindowUp);
     window.addEventListener('touchend', onWindowUp);
     return () => { window.removeEventListener('mouseup', onWindowUp); window.removeEventListener('touchend', onWindowUp); };
@@ -1321,6 +1340,7 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
     setIsTaskDragging(true);
   };
   const handleDragStart = (start?: any) => {
+    dragStartedRef.current = true;
     collapseForDrag();
     if (start?.draggableId) {
       const t = board.tasks.find(x => x.id === start.draggableId);
@@ -1359,6 +1379,7 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
   };
   const handleDragEnd = (result: DropResult) => {
     dndActiveRef.current = false;
+    dragStartedRef.current = false;
     setIsTaskDragging(false);
     const toRestore = preDragExpandedRef.current ?? preDragExpanded;
     if (toRestore && toRestore.length > 0) {
@@ -2701,7 +2722,7 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
                 </button>
                 <div className="space-y-1 max-h-52 overflow-y-auto">
                   {projects.map(project => {
-                    const isHidden = hiddenProjects.includes(project.id);
+                    const isHidden = hiddenSet.has(Number(project.id));
                     return (
                     <div
                       key={project.id}
@@ -3055,7 +3076,7 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
             </>
           )}
           {!isEmbedded && projectFilterId === 'all' && (() => {
-            const hiddenCount = projects.filter(project => hiddenProjects.includes(project.id)).length;
+            const hiddenCount = projects.filter(project => hiddenSet.has(Number(project.id))).length;
             if (hiddenCount === 0) return null;
             return (
               <div className="mt-4 mb-2 flex items-center justify-center gap-2 text-[11px] text-muted-foreground">

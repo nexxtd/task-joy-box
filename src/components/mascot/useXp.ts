@@ -26,6 +26,8 @@ export interface XpSummary {
   tier: MascotTier;
   mascot: MascotConfig;
   nudgeFrequency: NudgeFrequency;
+  /** false when the user switched the pet off (no bubble, reminders or pet surfaces). */
+  petEnabled?: boolean;
 }
 
 export const XP_REFRESH_EVENT = 'xp:refresh';
@@ -92,7 +94,7 @@ export function useXpSummary(): Store {
 // ---------- Mascot (single source of truth for the character + outfit) ----------
 
 /** /api/xp/mascot payload: what's saved, what's shown (locked choices removed), plan and level. */
-export interface MascotState { stored: MascotConfig; mascot: MascotConfig; tier: MascotTier; level: number; nudgeFrequency?: NudgeFrequency }
+export interface MascotState { stored: MascotConfig; mascot: MascotConfig; tier: MascotTier; level: number; nudgeFrequency?: NudgeFrequency; petEnabled?: boolean }
 
 let mascotState: MascotState | null = null;
 let mascotInflight: Promise<MascotState | null> | null = null;
@@ -108,7 +110,7 @@ export function applyMascotState(next: MascotState) {
   mascotState = next;
   emitMascot();
   if (store.summary) {
-    emit({ summary: { ...store.summary, mascot: next.mascot, tier: next.tier, ...(next.nudgeFrequency ? { nudgeFrequency: next.nudgeFrequency } : {}) } });
+    emit({ summary: { ...store.summary, mascot: next.mascot, tier: next.tier, ...(next.nudgeFrequency ? { nudgeFrequency: next.nudgeFrequency } : {}), ...(typeof next.petEnabled === 'boolean' ? { petEnabled: next.petEnabled } : {}) } });
   }
 }
 
@@ -136,7 +138,7 @@ export function useMascotState(): { state: MascotState | null; error: boolean } 
   const { summary, error } = useSyncExternalStore(subscribe, getXpSnapshot, getXpSnapshot);
   useEffect(() => { void loadMascotState(true); void refreshXp(false); }, []);
   if (cached) return { state: cached, error: false };
-  if (summary) return { state: { stored: summary.mascot, mascot: summary.mascot, tier: summary.tier, level: summary.level, nudgeFrequency: summary.nudgeFrequency }, error: false };
+  if (summary) return { state: { stored: summary.mascot, mascot: summary.mascot, tier: summary.tier, level: summary.level, nudgeFrequency: summary.nudgeFrequency, petEnabled: summary.petEnabled }, error: false };
   return { state: null, error: !!error };
 }
 
@@ -144,4 +146,28 @@ export function useMascotState(): { state: MascotState | null; error: boolean } 
 export function requestXpRefresh(delayMs = 1500) {
   if (typeof window === 'undefined') return;
   window.setTimeout(() => window.dispatchEvent(new Event(XP_REFRESH_EVENT)), delayMs);
+}
+
+/** Whether pet features are on (defaults to on until the summary says otherwise). */
+export function usePetEnabled(): boolean {
+  const { summary } = useSyncExternalStore(subscribe, getXpSnapshot, getXpSnapshot);
+  return summary?.petEnabled !== false;
+}
+
+/** Turn every pet feature on or off for this account. */
+export async function setPetEnabled(enabled: boolean): Promise<void> {
+  const prev = store.summary?.petEnabled;
+  setXpSummary({ petEnabled: enabled });
+  try {
+    const res = await fetch('/api/xp/mascot', {
+      method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ petEnabled: enabled }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error || 'Save failed');
+    if (data?.mascot) applyMascotState({ ...(data as MascotState), petEnabled: enabled });
+  } catch (e) {
+    setXpSummary({ petEnabled: prev });
+    throw e;
+  }
 }

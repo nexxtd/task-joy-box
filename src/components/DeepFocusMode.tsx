@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { X, Play, Pause, Brain, Plus, Volume2, VolumeX, CheckCircle2, Trash2, GripVertical, Paperclip, Image, Loader2, ChevronDown, ChevronUp, PanelRightOpen, ChevronsLeft, Flame, Timer, Target, ListChecks, CalendarCheck, Sparkles } from 'lucide-react';
+import { X, Play, Pause, Brain, Plus, Volume2, VolumeX, CheckCircle2, Trash2, GripVertical, Paperclip, Image, Loader2, ChevronDown, ChevronUp, PanelRightOpen, ChevronsLeft, Sliders, Flame, Timer, Target, ListChecks, CalendarCheck, Sparkles } from 'lucide-react';
 import { useBoardContext } from '@/context/BoardContext';
 import { Subtask, Task } from '@/types/board';
 import { CircleToggle, SquareToggle } from '@/components/ToggleComponents';
@@ -30,6 +30,7 @@ interface TodayStats {
 
 /** Shape of GET /api/xp/summary (owned by the XP feature); every field optional. */
 interface XpSummary {
+  petEnabled?: boolean;
   todayXp?: number;
   streak?: number;
   level?: number;
@@ -77,128 +78,193 @@ const SOUND_OPTIONS: { id: SoundType; label: string }[] = [
   { id: 'nature', label: 'Nature' },
 ];
 
+// Each sound is built from Web Audio nodes so it needs no audio files:
+// - White noise: flat, full-spectrum hiss.
+// - Rain: soft brown-noise rumble, a band of "sheet" hiss and random droplets.
+// - Lofi: a slow jazzy chord loop on a soft electric piano, a lazy kick/hat
+//   beat and vinyl crackle.
+// - Cafe: low murmur of voices that swells and fades, plus cup and spoon clinks.
+// - Nature: wind that rises and falls, a trickling stream and birdsong chirps.
 function createSoundEngine(ctx: AudioContext, type: SoundType): () => void {
   const nodes: AudioNode[] = [];
+  const timers: number[] = [];
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0, ctx.currentTime);
+  master.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.2);
+  master.connect(ctx.destination);
+  nodes.push(master);
 
-  const makeNoise = (gainVal = 0.15) => {
-    const bufferSize = ctx.sampleRate * 3;
-    const buf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufferSize; i += 1) data[i] = Math.random() * 2 - 1;
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
-    const gain = ctx.createGain();
-    gain.gain.value = gainVal;
-    src.connect(gain);
-    nodes.push(src, gain);
-    return { src, gain };
+  const noiseBuffer = (kind: 'white' | 'pink' | 'brown', seconds = 4) => {
+    const len = Math.floor(ctx.sampleRate * seconds);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0; let b0 = 0; let b1 = 0; let b2 = 0;
+    for (let i = 0; i < len; i += 1) {
+      const w = Math.random() * 2 - 1;
+      if (kind === 'white') d[i] = w;
+      else if (kind === 'brown') { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+      else { b0 = 0.997 * b0 + w * 0.029591; b1 = 0.985 * b1 + w * 0.032534; b2 = 0.95 * b2 + w * 0.048056; d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.6; }
+    }
+    return buf;
   };
+  const loopNoise = (kind: 'white' | 'pink' | 'brown', level: number, dest: AudioNode = master) => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(kind);
+    src.loop = true;
+    const g = ctx.createGain();
+    g.gain.value = level;
+    src.connect(g); g.connect(dest);
+    src.start();
+    nodes.push(src, g);
+    return g;
+  };
+  const filter = (t: BiquadFilterType, freq: number, q = 0.7, dest: AudioNode = master) => {
+    const f = ctx.createBiquadFilter();
+    f.type = t; f.frequency.value = freq; f.Q.value = q;
+    f.connect(dest);
+    nodes.push(f);
+    return f;
+  };
+  const lfo = (target: AudioParam, rate: number, depth: number) => {
+    const o = ctx.createOscillator();
+    o.frequency.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = depth;
+    o.connect(g); g.connect(target);
+    o.start();
+    nodes.push(o, g);
+  };
+  /** Runs fn now and again after a random delay, until the engine stops. */
+  const every = (minMs: number, maxMs: number, fn: () => void) => {
+    const tick = () => { fn(); timers.push(window.setTimeout(tick, minMs + Math.random() * (maxMs - minMs))); };
+    timers.push(window.setTimeout(tick, Math.random() * maxMs));
+  };
+  // One-shot voices disconnect themselves so long sessions don't pile up nodes.
+  const ping = (freq: number, at: number, dur: number, level: number, wave: OscillatorType = 'sine', dest: AudioNode = master, glideTo?: number) => {
+    const o = ctx.createOscillator();
+    o.type = wave;
+    o.frequency.setValueAtTime(freq, at);
+    if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, at + dur * 0.8);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(level, at + Math.min(0.02, dur / 4));
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g); g.connect(dest);
+    o.start(at); o.stop(at + dur + 0.05);
+    o.onended = () => { try { o.disconnect(); g.disconnect(); } catch { /* gone */ } };
+  };
+  const burst = (at: number, dur: number, level: number, freq: number, q: number, dest: AudioNode = master) => {
+    const src = ctx.createBufferSource();
+    src.buffer = shortNoise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(level, at);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    src.connect(f); f.connect(g); g.connect(dest);
+    src.start(at); src.stop(at + dur + 0.02);
+    src.onended = () => { try { src.disconnect(); f.disconnect(); g.disconnect(); } catch { /* gone */ } };
+  };
+  const shortNoise = noiseBuffer('white', 0.5);
 
   if (type === 'whitenoise') {
-    const { src, gain } = makeNoise(0.12);
-    gain.connect(ctx.destination);
-    src.start();
+    loopNoise('white', 0.09);
   } else if (type === 'rain') {
-    const { src, gain } = makeNoise(0.25);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 600;
-    gain.connect(filter);
-    filter.connect(ctx.destination);
-    src.start();
-    nodes.push(filter);
-
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.05;
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 80;
-    lfo.connect(lfoGain);
-    lfoGain.connect(filter.frequency);
-    lfo.start();
-    nodes.push(lfo, lfoGain);
+    loopNoise('brown', 0.22, filter('lowpass', 400));
+    const sheet = loopNoise('pink', 0.3, filter('bandpass', 2600, 0.5));
+    lfo(sheet.gain, 0.13, 0.08);
+    loopNoise('white', 0.025, filter('highpass', 6000));
+    every(20, 90, () => {
+      const t = ctx.currentTime + 0.01;
+      burst(t, 0.03 + Math.random() * 0.05, 0.05 + Math.random() * 0.12, 1800 + Math.random() * 4000, 3 + Math.random() * 6);
+    });
   } else if (type === 'lofi') {
-    const osc1 = ctx.createOscillator();
-    osc1.type = 'triangle';
-    osc1.frequency.value = 110;
-    const osc2 = ctx.createOscillator();
-    osc2.type = 'sine';
-    osc2.frequency.value = 165;
-    osc2.detune.value = 8;
-    const gain = ctx.createGain();
-    gain.gain.value = 0.07;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 800;
-    osc1.connect(gain);
-    osc2.connect(gain);
-    gain.connect(filter);
-    filter.connect(ctx.destination);
-    osc1.start();
-    osc2.start();
-    nodes.push(osc1, osc2, gain, filter);
-
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.1;
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 20;
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc1.frequency);
-    lfo.start();
-    nodes.push(lfo, lfoGain);
+    const bus = filter('lowpass', 2200, 0.4);
+    const wow = ctx.createGain(); wow.gain.value = 1; wow.connect(bus); nodes.push(wow);
+    lfo(wow.gain, 0.4, 0.04);
+    // ii-V-I-vi in C: Dm9, G13, Cmaj9, Am9 (Hz)
+    const chords = [
+      [146.83, 174.61, 220.0, 261.63, 329.63],
+      [98.0, 174.61, 246.94, 329.63, 349.23],
+      [130.81, 164.81, 196.0, 246.94, 293.66],
+      [110.0, 130.81, 164.81, 196.0, 246.94],
+    ];
+    const beat = 60 / 74;
+    let bar = 0;
+    let next = ctx.currentTime + 0.2;
+    const schedule = () => {
+      while (next < ctx.currentTime + 1.5) {
+        const chord = chords[bar % chords.length];
+        chord.forEach((f, i) => {
+          ping(f, next + i * 0.018, beat * 3.6, 0.05, 'sine', wow);
+          ping(f * 2, next + i * 0.018, beat * 1.2, 0.012, 'triangle', wow);
+        });
+        ping(chord[0] / 2, next, beat * 1.8, 0.09, 'sine', wow);
+        ping(chord[0] / 2, next + beat * 2.5, beat * 1.3, 0.07, 'sine', wow);
+        for (let b = 0; b < 4; b += 1) {
+          const t = next + b * beat;
+          if (b === 0 || b === 2) ping(110, t, 0.28, 0.22, 'sine', bus, 45);
+          if (b === 1 || b === 3) burst(t, 0.16, 0.12, 1800, 0.8, bus);
+          burst(t + beat / 2 + 0.03, 0.05, 0.05, 8000, 1.5, bus);
+          burst(t, 0.04, 0.035, 9000, 1.5, bus);
+        }
+        next += beat * 4;
+        bar += 1;
+      }
+    };
+    schedule();
+    timers.push(window.setInterval(schedule, 400));
+    loopNoise('pink', 0.012, filter('bandpass', 3000, 0.6));
+    every(60, 400, () => burst(ctx.currentTime + 0.01, 0.008, 0.08 + Math.random() * 0.12, 3000 + Math.random() * 4000, 1));
   } else if (type === 'cafe') {
-    const { src, gain } = makeNoise(0.15);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 800;
-    bp.Q.value = 0.5;
-    gain.connect(bp);
-    bp.connect(ctx.destination);
-    src.start();
-    nodes.push(bp);
-
-    const { src: src2, gain: gain2 } = makeNoise(0.04);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 2000;
-    gain2.connect(hp);
-    hp.connect(ctx.destination);
-    src2.start();
-    nodes.push(hp);
-
-    const lfOsc = ctx.createOscillator();
-    lfOsc.type = 'sine';
-    lfOsc.frequency.value = 80;
-    const lfGain = ctx.createGain();
-    lfGain.gain.value = 0.03;
-    lfOsc.connect(lfGain);
-    lfGain.connect(ctx.destination);
-    lfOsc.start();
-    nodes.push(lfOsc, lfGain);
+    const murmurBus = filter('bandpass', 520, 0.9);
+    const m1 = loopNoise('brown', 0.5, murmurBus);
+    const m2 = loopNoise('pink', 0.1, filter('bandpass', 900, 2.5));
+    lfo(m1.gain, 0.23, 0.18);
+    lfo(m2.gain, 0.37, 0.06);
+    lfo(murmurBus.frequency, 0.6, 140);
+    loopNoise('brown', 0.12, filter('lowpass', 180));
+    every(1800, 6500, () => {
+      const t = ctx.currentTime + 0.01;
+      const base = 2400 + Math.random() * 1800;
+      ping(base, t, 0.6, 0.03);
+      ping(base * 1.51, t, 0.4, 0.012);
+      if (Math.random() < 0.5) { ping(base * 1.1, t + 0.12, 0.35, 0.018); }
+    });
   } else if (type === 'nature') {
-    const { src, gain } = makeNoise(0.18);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 1200;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 200;
-    gain.connect(hp);
-    hp.connect(lp);
-    lp.connect(ctx.destination);
-    src.start();
-    nodes.push(lp, hp);
+    const wind = filter('lowpass', 500, 0.8);
+    const w = loopNoise('brown', 0.35, wind);
+    lfo(wind.frequency, 0.07, 260);
+    lfo(w.gain, 0.05, 0.15);
+    loopNoise('pink', 0.06, filter('bandpass', 1400, 1.2));
+    every(80, 260, () => burst(ctx.currentTime + 0.01, 0.06, 0.03, 900 + Math.random() * 1600, 8));
+    every(2500, 7000, () => {
+      let t = ctx.currentTime + 0.05;
+      const base = 2600 + Math.random() * 1800;
+      const notes = 2 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < notes; i += 1) {
+        const up = Math.random() < 0.6;
+        ping(base * (0.9 + Math.random() * 0.25), t, 0.09 + Math.random() * 0.06, 0.045, 'sine', master, base * (up ? 1.35 : 0.7));
+        t += 0.11 + Math.random() * 0.08;
+      }
+    });
   }
 
   return () => {
-    nodes.forEach(node => {
-      try {
-        if (node instanceof AudioBufferSourceNode || node instanceof OscillatorNode) (node as any).stop();
-        node.disconnect();
-      } catch {
-        // ignore cleanup failures
-      }
-    });
+    timers.forEach(id => { window.clearTimeout(id); window.clearInterval(id); });
+    try {
+      master.gain.cancelScheduledValues(ctx.currentTime);
+      master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
+      master.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.25);
+    } catch { /* closed */ }
+    window.setTimeout(() => {
+      nodes.forEach(node => {
+        try {
+          if (node instanceof AudioBufferSourceNode || node instanceof OscillatorNode) node.stop();
+          node.disconnect();
+        } catch { /* already stopped */ }
+      });
+    }, 300);
   };
 }
 
@@ -788,12 +854,12 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
       )}
 
       <div
-        className="relative z-10 w-[96vw] sm:w-full sm:max-w-4xl lg:max-w-[calc(56rem+1rem+20rem)] h-[92vh] flex gap-4 animate-in fade-in-0 zoom-in-95 duration-300"
+        className="relative z-10 w-[96vw] sm:w-full max-w-6xl h-[92vh] flex items-stretch justify-center gap-4 animate-in fade-in-0 zoom-in-95 duration-300"
         onClick={e => e.stopPropagation()}
       >
-        {/* Main focus card. The side view is a separate card in its own column
-            (own border, background and scroll), never drawn over this one; its
-            column is always reserved, so showing or hiding it never moves this card. */}
+        {/* Main focus card. Same layout as the task editor: this card is flex-1 in a
+            max-w-6xl row and the side view is a 400px card beside it, so both columns
+            are exactly as wide as on the Tasks page. */}
         <div className="h-full min-w-0 flex-1 flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-card shadow-2xl">
         <div className="relative flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-border/60">
           <div className="flex items-center gap-3 min-w-0">
@@ -801,31 +867,27 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
               <Brain className="w-5 h-5 text-primary" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-base font-semibold text-foreground truncate">Deep Focus</h2>
-                <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium flex-shrink-0 ${isRunning ? 'bg-primary/15 text-primary' : timeLeft < totalSecs && timeLeft > 0 ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'bg-muted text-muted-foreground'}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${isRunning ? 'bg-primary' : timeLeft < totalSecs && timeLeft > 0 ? 'bg-amber-500' : 'bg-muted-foreground/60'}`} />
-                  {isRunning ? 'In session' : timeLeft < totalSecs && timeLeft > 0 ? 'Paused' : 'Ready'}
-                </span>
-              </div>
+              <h2 className="text-base font-semibold text-foreground truncate">Deep Focus</h2>
               <p className="text-xs text-muted-foreground truncate">
                 {selectedTask ? selectedTask.title : 'Select a task to focus on'}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1 flex-shrink-0">
-            {/* Always rendered so the header never reflows when the side view opens or closes. */}
-            <button
-              type="button"
-              onClick={() => setProgressCollapsed(!progressCollapsed)}
-              title={progressCollapsed ? 'Show side view' : 'Hide side view'}
-              aria-label={progressCollapsed ? 'Show side view' : 'Hide side view'}
-              aria-expanded={!progressCollapsed}
-              className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${progressCollapsed ? 'border-border bg-muted/40 hover:bg-muted text-foreground' : 'border-primary/30 bg-primary/10 text-primary'}`}
-            >
-              <PanelRightOpen className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Side view</span>
-            </button>
+            {/* Same control as the task editor: only shown while the side view is hidden. */}
+            {progressCollapsed && (
+              <button
+                type="button"
+                onClick={() => setProgressCollapsed(false)}
+                title="Expand side panel"
+                aria-label="Show side view"
+                aria-expanded={false}
+                className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted text-xs font-semibold text-foreground transition-colors"
+              >
+                <PanelRightOpen className="w-3.5 h-3.5 text-primary" />
+                <span className="hidden sm:inline">Side view</span>
+              </button>
+            )}
             <button
               onClick={close}
               aria-label="Close Deep Focus"
@@ -1436,33 +1498,17 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
         </div>
         </div>
 
-        {/* Side view: today's progress. A detached card in its own column with its own
-            scroll, so it never shares borders, background or scrolling with the focus card.
-            Hidden state keeps the column (a quiet placeholder) so nothing jumps. */}
-        {progressCollapsed && (
-          <div className="hidden lg:flex w-80 flex-shrink-0 h-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border/70 bg-card/60 p-6 text-center">
-            <PanelRightOpen className="w-5 h-5 text-muted-foreground" />
-            <p className="text-sm font-medium text-foreground">Side view hidden</p>
-            <p className="text-xs text-muted-foreground">Shows today's focus goal, streak, your pet and what's still due.</p>
-            <button
-              type="button"
-              onClick={() => setProgressCollapsed(false)}
-              aria-expanded={false}
-              className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
-            >
-              Show side view
-            </button>
-          </div>
-        )}
+        {/* Side view: same card, width and header as the task editor's side view
+            (TaskSideViewPanel). Hidden, the focus card takes the full width. */}
         <aside
-          aria-label="Today's progress"
-          className={`${progressCollapsed ? 'hidden' : 'hidden lg:flex'} w-80 flex-shrink-0 h-full flex-col min-h-0 rounded-2xl border border-border/60 bg-card shadow-2xl overflow-hidden`}
+          aria-label="Side view"
+          className={`${progressCollapsed ? 'hidden' : 'hidden lg:flex'} lg:w-[400px] flex-shrink-0 h-full flex-col min-h-0 rounded-2xl border border-border bg-card shadow-2xl overflow-hidden animate-side-panel-in`}
         >
-          <div className="w-80 h-full flex flex-col min-h-0">
-            <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border/60">
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-foreground truncate">Today's progress</h3>
-                <p className="text-xs text-muted-foreground truncate">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · your day at a glance</p>
+          <div className="w-full h-full flex flex-col min-h-0">
+            <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2 bg-muted/40 rounded-t-2xl flex-shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sliders className="w-4 h-4 text-primary flex-shrink-0" />
+                <span className="text-xs font-black uppercase tracking-wider text-foreground truncate">Side View</span>
               </div>
               <button
                 type="button"
@@ -1470,16 +1516,20 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                 title="Hide side view"
                 aria-label="Hide side view"
                 aria-expanded={true}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
               >
-                <ChevronsLeft className="w-4 h-4 rotate-180" />
-                <span>Hide</span>
+                <ChevronsLeft className="w-4 h-4" />
+                <span className="hidden sm:inline">Hide</span>
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Today's progress</h3>
+                <p className="text-xs text-muted-foreground">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</p>
+              </div>
               {/* Mascot slot (renders only if the XP feature ships a Mascot component) */}
-              {Mascot && (
+              {Mascot && xpSummary?.petEnabled !== false && (
                 <React.Suspense fallback={null}>
                   <div className="flex justify-center" data-testid="deep-focus-mascot-slot">
                     <Mascot context="deep-focus" running={isRunning} level={xpSummary?.level} timeLeft={timeLeft} totalSecs={totalSecs} />

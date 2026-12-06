@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import ComingSoon from '@/components/shared/ComingSoon';
 import { ConfirmModal, PromptModal } from '@/components/shared/AppModal';
 import { useAdminPreview } from '@/hooks/useAdminPreview';
+import AutoGrowTextarea from '@/components/shared/AutoGrowTextarea';
 
 interface TeamMember {
   id: string;
@@ -839,20 +840,24 @@ const Collaboration: React.FC = () => {
             
             {/* Message Input */}
             <div className="p-4 border-t border-border">
-              <div className="flex gap-2">
-                <input
-                  type="text"
+              <div className="flex items-end gap-2">
+                <AutoGrowTextarea
                   value={newMessage}
                   onChange={(e) => setNewMessage(e.target.value)}
-                  placeholder="Type your message..."
-                  className="flex-1 bg-background border border-border rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
-                  onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
+                  placeholder="Type your message…  (Shift+Enter for a new line)"
+                  rows={1}
+                  maxHeight={200}
+                  aria-label="Message"
+                  className="flex-1 bg-background border border-border rounded-lg px-4 py-2 text-sm leading-5 focus:outline-none focus:ring-1 focus:ring-primary"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); handleSendMessage(); }
+                  }}
                   disabled={!joinedWorkspaceId}
                 />
                 <button 
                   onClick={handleSendMessage} 
                   disabled={!newMessage.trim() || !joinedWorkspaceId}
-                  className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50"
+                  className="btn-gradient px-4 py-2 rounded-lg"
                 >
                   Send
                 </button>

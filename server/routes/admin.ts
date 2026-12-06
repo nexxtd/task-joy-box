@@ -4,7 +4,7 @@ import { users, workspaces, transactions, coupons, couponGroups, couponRedemptio
 import { eq, sql, desc, and, inArray, count, gte } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
 import { isAdmin as isAdminEmail } from '../lib/adminUtils.js';
-import { invalidateSettingCache, getSettingNumber } from '../lib/settings.js';
+import { invalidateSettingCache, getSettingNumber, validatePasswordPolicy } from '../lib/settings.js';
 import { SETTINGS_KEYS } from '../../shared/settingsKeys.js';
 import { normalizeLanguageCode } from '../lib/language.js';
 import { sendEmail } from '../lib/email.js';
@@ -512,8 +512,9 @@ router.patch('/users/:id', async (req: AuthRequest, res: Response) => {
     if (status !== undefined && !['active', 'inactive', 'trialing'].includes(status)) {
       return res.status(400).json({ error: 'Invalid status' });
     }
-    if (password !== undefined && (typeof password !== 'string' || password.length < 6)) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    if (password !== undefined) {
+      const pwError = typeof password === 'string' ? await validatePasswordPolicy(password) : 'Password must be text';
+      if (pwError) return res.status(400).json({ error: pwError });
     }
 
     const updateData: any = {};
@@ -580,8 +581,9 @@ router.post('/users/:id/request-change', async (req: AuthRequest, res: Response)
       const dup = await db.select({ id: users.id }).from(users).where(and(eq(users.email, payload.email), sql`id != ${userId}`)).limit(1);
       if (dup.length) return res.status(400).json({ error: 'Email already in use' });
     }
-    if (payload.password && (typeof payload.password !== 'string' || payload.password.length < 6)) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    if (payload.password) {
+      const pwError = typeof payload.password === 'string' ? await validatePasswordPolicy(payload.password) : 'Password must be text';
+      if (pwError) return res.status(400).json({ error: pwError });
     }
 
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -1208,7 +1210,14 @@ function normalizeAudience(input: any) {
   const verified = typeof input?.verified === 'string' ? input.verified.toLowerCase() : 'all';
   const activeWithin = typeof input?.activeWithin === 'string' ? input.activeWithin.toLowerCase() : 'all';
   const search = typeof input?.search === 'string' ? input.search.trim().slice(0, 100) : '';
+  const joinedWithin = typeof input?.joinedWithin === 'string' ? input.joinedWithin.toLowerCase() : 'all';
+  // Query strings arrive as 'true'/'false'; JSON bodies as booleans. Default: honour opt-outs.
+  const respectOptOut = !(input?.respectOptOut === false || input?.respectOptOut === 'false');
+  const exclude = String(input?.exclude ?? '').split(/[\s,;]+/).map((e: string) => e.trim().toLowerCase()).filter((e: string) => e.includes('@')).slice(0, 500);
   return {
+    joinedWithin: ['all', '7d', '30d', '90d'].includes(joinedWithin) ? joinedWithin : 'all',
+    respectOptOut,
+    exclude,
     tier: ['all', 'free', 'pro', 'premium'].includes(tier) ? tier : 'all',
     status: ['all', 'active', 'inactive', 'trialing'].includes(status) ? status : 'all',
     verified: ['all', 'verified', 'unverified'].includes(verified) ? verified : 'all',
@@ -1226,6 +1235,12 @@ function audienceConditions(f: ReturnType<typeof normalizeAudience>) {
   if (f.activeWithin === '7d') conds.push(sql`last_active_at >= NOW() - INTERVAL '7 days'`);
   if (f.activeWithin === '30d') conds.push(sql`last_active_at >= NOW() - INTERVAL '30 days'`);
   if (f.activeWithin === 'inactive_30d') conds.push(sql`(last_active_at IS NULL OR last_active_at < NOW() - INTERVAL '30 days')`);
+  if (f.joinedWithin === '7d') conds.push(sql`users.created_at >= NOW() - INTERVAL '7 days'`);
+  if (f.joinedWithin === '30d') conds.push(sql`users.created_at >= NOW() - INTERVAL '30 days'`);
+  if (f.joinedWithin === '90d') conds.push(sql`users.created_at >= NOW() - INTERVAL '90 days'`);
+  // Users who switched off email notifications in Settings are skipped.
+  if (f.respectOptOut) conds.push(sql`NOT EXISTS (SELECT 1 FROM user_settings us WHERE us.user_id = users.id AND us.email_notifs = false)`);
+  if (f.exclude.length) conds.push(sql`lower(users.email) NOT IN (${sql.join(f.exclude.map(e => sql`${e}`), sql`, `)})`);
   if (f.search) {
     const like = `%${f.search.replace(/[%_\\]/g, '')}%`;
     conds.push(sql`(users.name ILIKE ${like} OR users.email ILIKE ${like})`);
@@ -1250,12 +1265,37 @@ function renderTemplate(tpl: string, u: { name: string; email: string; tier: str
   });
 }
 
-function broadcastHtml(recipientName: string, messageText: string): string {
+interface BroadcastStyle { greeting: boolean; ctaLabel: string; ctaUrl: string }
+
+function normalizeStyle(input: any): BroadcastStyle {
+  const ctaUrl = typeof input?.ctaUrl === 'string' ? input.ctaUrl.trim().slice(0, 500) : '';
+  const ctaLabel = typeof input?.ctaLabel === 'string' ? input.ctaLabel.trim().slice(0, 60) : '';
+  const okUrl = /^https?:\/\/[^\s"'<>]+$/i.test(ctaUrl);
+  return { greeting: input?.greeting === true, ctaLabel: okUrl ? (ctaLabel || 'Open the app') : '', ctaUrl: okUrl ? ctaUrl : '' };
+}
+
+/** Escaped text with **bold** and bare https links made clickable. */
+function formatBody(text: string): string {
+  return escapeHtml(text)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, '<a href="$1" style="color:#4f46e5">$1</a>')
+    .replace(/\n/g, '<br>');
+}
+
+function plainText(name: string, message: string, style: BroadcastStyle): string {
+  return (style.greeting ? `Hi ${name || 'there'},\n\n` : '') + message + (style.ctaUrl ? `\n\n${style.ctaLabel}: ${style.ctaUrl}` : '');
+}
+
+function broadcastHtml(recipientName: string, messageText: string, style: BroadcastStyle = { greeting: false, ctaLabel: '', ctaUrl: '' }): string {
   const safeName = escapeHtml(recipientName || 'there');
-  const body = escapeHtml(messageText).replace(/\n/g, '<br>');
+  const body = formatBody(messageText);
+  const cta = style.ctaUrl
+    ? `<p style="margin:20px 0 0"><a href="${escapeHtml(style.ctaUrl)}" style="display:inline-block;background-color:#6366f1;background-image:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 18px;border-radius:8px">${escapeHtml(style.ctaLabel)}</a></p>`
+    : '';
   return `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111">`
-    + `<p style="font-size:15px;margin:0 0 12px">Hi ${safeName},</p>`
+    + (style.greeting ? `<p style="font-size:15px;margin:0 0 12px">Hi ${safeName},</p>` : '')
     + `<div style="font-size:14px;line-height:1.65;white-space:normal">${body}</div>`
+    + cta
     + `<p style="font-size:11px;color:#999;margin-top:24px;border-top:1px solid #eee;padding-top:12px">You receive this because you have an account with us. Manage email preferences in Settings → Notifications.</p>`
     + `</div>`;
 }
@@ -1327,6 +1367,7 @@ router.post('/broadcast-test', async (req: AuthRequest, res: Response) => {
     if (!message || typeof message !== 'string' || !message.trim()) {
       return res.status(400).json({ error: 'Message required' });
     }
+    const style = normalizeStyle(req.body);
     const recipients = await fetchAudience(f, 1);
     const sample = recipients[0] || { name: 'there', email: testEmail, tier: 'free', status: '' };
     const resolvedSubject = renderTemplate(subject.slice(0, 200), sample as any);
@@ -1334,8 +1375,8 @@ router.post('/broadcast-test', async (req: AuthRequest, res: Response) => {
     const ok = await sendEmail({
       to: testEmail.trim(),
       subject: resolvedSubject,
-      html: broadcastHtml(sample.name, resolvedMessage),
-      text: `Hi ${sample.name},\n\n${resolvedMessage}`,
+      html: broadcastHtml(sample.name, resolvedMessage, style),
+      text: plainText(sample.name, resolvedMessage, style),
     });
     if (!ok) return res.status(500).json({ error: 'Failed to send test email — check email provider settings' });
     res.json({ success: true, sentTo: testEmail.trim() });
@@ -1359,6 +1400,7 @@ router.post('/broadcast-email', async (req: AuthRequest, res: Response) => {
     if (subject.length > 200) return res.status(400).json({ error: 'Subject too long (max 200 chars)' });
     if (message.length > 20000) return res.status(400).json({ error: 'Message too long (max 20000 chars)' });
 
+    const style = normalizeStyle(req.body);
     const recipients = await fetchAudience(f, BROADCAST_CAP);
     if (recipients.length === 0) return res.status(400).json({ error: 'No users match this audience' });
 
@@ -1372,8 +1414,8 @@ router.post('/broadcast-email', async (req: AuthRequest, res: Response) => {
         const ok = await sendEmail({
           to: r.email,
           subject: resolvedSubject,
-          html: broadcastHtml(r.name, resolvedMessage),
-          text: `Hi ${r.name || 'there'},\n\n${resolvedMessage}`,
+          html: broadcastHtml(r.name, resolvedMessage, style),
+          text: plainText(r.name, resolvedMessage, style),
         });
         if (ok) sent++;
         else failures.push(r.email);
@@ -1388,7 +1430,7 @@ router.post('/broadcast-email', async (req: AuthRequest, res: Response) => {
       const [row] = await db.insert(emailBroadcasts).values({
         subject: subject.trim().slice(0, 200),
         message: message.trim().slice(0, 20000),
-        audienceFilter: JSON.stringify(f),
+        audienceFilter: JSON.stringify({ ...f, style }),
         recipientCount: recipients.length,
         sentCount: sent,
         failedCount: recipients.length - sent,

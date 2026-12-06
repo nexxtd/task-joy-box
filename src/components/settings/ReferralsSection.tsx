@@ -555,8 +555,12 @@ const ADMIN_NOTIFS: Array<{ key: string; label: string; desc: string }> = [
   { key: 'adminDeviceBlock', label: 'Device-lock block', desc: 'A referral was blocked by the device lock.' },
 ];
 
-/** Settings > Notifications > Referrals. Each event has an in-app and an email switch. */
-export function ReferralNotificationSettings({ isAdmin = false }: { isAdmin?: boolean }) {
+/**
+ * Referral notification switches (in-app + email per event). scope 'user' is
+ * Settings > Referrals; scope 'admin' shows only the staff events and lives in
+ * Admin > Referrals, so admin settings never appear on the user page.
+ */
+export function ReferralNotificationSettings({ scope = 'user' }: { scope?: 'user' | 'admin' }) {
   const [prefs, setPrefs] = useState<Record<string, boolean> | null>(null);
   const [isCreator, setIsCreator] = useState(false);
   useEffect(() => {
@@ -575,11 +579,12 @@ export function ReferralNotificationSettings({ isAdmin = false }: { isAdmin?: bo
     }
   };
   if (!prefs) return null;
-  const groups = [
-    { title: 'Referrals', items: USER_NOTIFS },
-    ...(isCreator ? [{ title: 'Creator program', items: CREATOR_NOTIFS }] : []),
-    ...(isAdmin ? [{ title: 'Referral admin', items: ADMIN_NOTIFS }] : []),
-  ];
+  const groups = scope === 'admin'
+    ? [{ title: 'Your admin alerts', items: ADMIN_NOTIFS }]
+    : [
+      { title: 'Referrals', items: USER_NOTIFS },
+      ...(isCreator ? [{ title: 'Creator program', items: CREATOR_NOTIFS }] : []),
+    ];
   return (
     <div className="p-4 bg-card border border-border rounded-xl space-y-4" data-testid="referral-notification-settings">
       {groups.map(g => (
@@ -604,7 +609,7 @@ export function ReferralNotificationSettings({ isAdmin = false }: { isAdmin?: bo
           </div>
         </div>
       ))}
-      <a href="/settings?tab=referrals" className="inline-flex items-center gap-1 text-xs text-primary hover:underline"><ExternalLink className="w-3 h-3" /> Open referrals</a>
+      {scope === 'user' && <a href="/settings?tab=referrals" className="inline-flex items-center gap-1 text-xs text-primary hover:underline"><ExternalLink className="w-3 h-3" /> Open referrals</a>}
     </div>
   );
 }

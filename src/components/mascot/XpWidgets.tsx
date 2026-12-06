@@ -210,7 +210,8 @@ export const WeeklyXpFocusBody: React.FC<DashboardWidgetRenderContext> = ({ dens
 /** Profile: level + longest streak. */
 export const XpProfileBadge: React.FC<{ className?: string }> = ({ className = '' }) => {
   const { summary: s } = useXpSummary();
-  if (!s) return null;
+  // Same-height placeholder while loading, so the cards below don't jump.
+  if (!s) return <div aria-hidden className={'h-[86px] rounded-xl border border-border bg-muted/30 animate-pulse ' + className} />;
   return (
     <div className={'flex items-center gap-3 p-4 bg-card border border-border rounded-xl min-w-0 ' + className}>
       <Mascot config={s.mascot} level={s.level} size={52} />

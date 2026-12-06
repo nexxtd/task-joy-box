@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Bot, BookOpen, FileText, Send, ChevronRight, ArrowRight, Search, X, MessageSquare,
+  Bot, BookOpen, FileText, Send, ChevronRight, ArrowRight, Search, X,
   Rocket, CheckSquare, StickyNote, FolderKanban, CalendarDays, Timer, PawPrint, Gift,
   CreditCard, Plug, ShieldCheck, Building2, HelpCircle,
 } from 'lucide-react';
@@ -9,6 +9,7 @@ import {
   WHATS_NEW, QUICK_LINKS, SUPPORT_CATEGORIES, FAQS, ALL_GUIDES, searchSupport,
   resolveCategoryId, categoryById, guideImage, type SupportIcon, type SupportSearchResult,
 } from '@/data/supportContent';
+import { useFaqsVersion } from '@/lib/supportFaqs';
 import type { IllustrationKey } from '@/assets/support/SupportIllustrations';
 import SupportIllustration from '@/assets/support/SupportIllustrations';
 
@@ -40,9 +41,9 @@ export const CategoryIcon: React.FC<{ id: string; className?: string; size?: 'sm
   const box = size === 'sm' ? 'w-7 h-7 rounded-lg' : size === 'lg' ? 'w-11 h-11 rounded-xl' : 'w-9 h-9 rounded-xl';
   const ic = size === 'sm' ? 'w-3.5 h-3.5' : size === 'lg' ? 'w-5 h-5' : 'w-4 h-4';
   return (
-    <span className={box + ' relative overflow-hidden flex items-center justify-center flex-shrink-0 bg-muted text-foreground/70 ' + className}>
-      <span className={'absolute left-0 top-1/4 h-1/2 w-1 rounded-r-full ' + categoryTone(id)} aria-hidden />
-      <Icon className={ic} />
+    <span className={box + ' relative overflow-hidden flex items-center justify-center flex-shrink-0 text-white shadow-sm ' + categoryTone(id) + ' ' + className}>
+      <span className="absolute inset-0 bg-gradient-to-br from-white/25 to-transparent" aria-hidden />
+      <Icon className={ic + ' relative'} />
     </span>
   );
 };
@@ -153,7 +154,7 @@ export const SupportSection: React.FC<{
   className?: string;
   children: React.ReactNode;
 }> = ({ title, description, action, className = '', children }) => (
-  <section className={'rounded-2xl border border-border/60 bg-card p-5 md:p-6 ' + className}>
+  <section className={'card-accent rounded-2xl border border-border/60 bg-card p-5 md:p-6 ' + className}>
     <div className="flex items-start justify-between gap-3 mb-4">
       <div className="min-w-0">
         <h2 className="text-base font-semibold text-foreground">{title}</h2>
@@ -208,32 +209,37 @@ interface SupportContentProps {
 }
 
 interface CardDef {
-  id: 'ai' | 'faqs' | 'resources' | 'submit' | 'tickets';
+  id: 'ai' | 'faqs' | 'resources' | 'submit';
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   description: string;
   buttonLabel: string;
+  /** Tailwind gradient stops for the icon, glow and button. */
+  gradient: string;
 }
 
 const CARDS: CardDef[] = [
-  { id: 'ai', icon: Bot, title: 'Ask the AI assistant', description: 'Instant answers about your tasks, plans and how features work', buttonLabel: 'Open AI Chat' },
-  { id: 'faqs', icon: BookOpen, title: 'FAQs', description: FAQS.length + ' short answers across ' + SUPPORT_CATEGORIES.length + ' topics.', buttonLabel: 'Browse FAQs' },
-  { id: 'resources', icon: FileText, title: 'Guides', description: ALL_GUIDES.length + ' step-by-step walkthroughs with screenshots.', buttonLabel: 'Read guides' },
-  { id: 'submit', icon: Send, title: 'Contact us', description: 'Send a suggestion, bug report or support request to a real person', buttonLabel: 'Submit a request' },
+  { id: 'ai', icon: Bot, title: 'Ask the AI assistant', description: 'Instant answers about your tasks, plans and how every feature works. Available any time.', buttonLabel: 'Open AI Chat', gradient: 'from-violet-500 to-fuchsia-500' },
+  { id: 'faqs', icon: BookOpen, title: 'Browse the FAQs', description: 'Short answers across ' + SUPPORT_CATEGORIES.length + ' topics, from streaks to billing.', buttonLabel: 'Browse FAQs', gradient: 'from-sky-500 to-indigo-500' },
+  { id: 'resources', icon: FileText, title: 'Read the guides', description: ALL_GUIDES.length + ' step-by-step walkthroughs with screenshots for each part of the app.', buttonLabel: 'Read guides', gradient: 'from-emerald-500 to-teal-500' },
+  { id: 'submit', icon: Send, title: 'Contact our team', description: 'Send a suggestion, bug report or support request. A real person reads every one.', buttonLabel: 'Submit a request', gradient: 'from-orange-500 to-rose-500' },
 ];
-const TICKETS_CARD: CardDef = { id: 'tickets', icon: MessageSquare, title: 'Tickets', description: 'Follow up on requests you have sent and read our replies', buttonLabel: 'Open tickets' };
 
-const POPULAR = FAQS.filter(f => f.popular).slice(0, 5);
 const GUIDE_COUNT: Record<string, number> = {};
-const FAQ_COUNT: Record<string, number> = {};
 for (const g of ALL_GUIDES) GUIDE_COUNT[g.catId] = (GUIDE_COUNT[g.catId] || 0) + 1;
-for (const f of FAQS) FAQ_COUNT[f.category] = (FAQ_COUNT[f.category] || 0) + 1;
 
 const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, onOpenResources, onOpenSubmit, onOpenTickets, showWhatsNew = true }) => {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const results = useMemo(() => searchSupport(query, 8), [query]);
+  // The FAQ list can be edited by admins, so counts are derived on render.
+  const faqVersion = useFaqsVersion();
+  const { POPULAR, FAQ_COUNT } = useMemo(() => {
+    const count: Record<string, number> = {};
+    for (const f of FAQS) count[f.category] = (count[f.category] || 0) + 1;
+    return { POPULAR: FAQS.filter(f => f.popular).slice(0, 5), FAQ_COUNT: count };
+  }, [faqVersion]);
+  const results = useMemo(() => searchSupport(query, 8), [query, faqVersion]);
   useEffect(() => { setActive(0); }, [query]);
 
   const openAi = () => { if (onOpenAi) { onOpenAi(); } else { navigate('/ai-chat'); } };
@@ -267,18 +273,52 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
     else if (e.key === 'Escape') setQuery('');
   };
 
-  const cards = onOpenTickets ? [...CARDS, TICKETS_CARD] : CARDS;
+  const cards = CARDS;
   const runCard = (id: CardDef['id']) => {
     if (id === 'ai') openAi();
     else if (id === 'faqs') openFaqs();
     else if (id === 'resources') openResources();
-    else if (id === 'tickets') onOpenTickets?.();
     else openSubmit();
   };
 
   return (
-    <div className="space-y-6">
-      {/* Search: the fastest route to an answer, so it comes first. */}
+    <div className="space-y-8">
+      {/* Ways to get help: four big quadrants, one per route. */}
+      <section aria-label="Ways to get help">
+        <div className="flex items-end justify-between gap-3 mb-3">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-foreground">Ways to get help</h2>
+            <p className="text-sm text-muted-foreground mt-0.5">Pick the route that fits: self-serve answers, the AI assistant, or our team.</p>
+          </div>
+          {onOpenTickets && (
+            <button onClick={onOpenTickets} className="flex-shrink-0 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+              View tickets <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+        <div className="grid gap-4 grid-cols-1 md:grid-cols-2">
+          {cards.map(card => (
+            <button
+              key={card.id}
+              onClick={() => runCard(card.id)}
+              className="hover-glow group relative overflow-hidden text-left flex flex-col rounded-2xl border border-border/60 bg-card p-6 min-h-[13rem]"
+            >
+              <span className={'pointer-events-none absolute -right-10 -top-10 w-44 h-44 rounded-full bg-gradient-to-br opacity-20 blur-2xl transition-opacity group-hover:opacity-35 ' + card.gradient} aria-hidden />
+              <span className={'relative w-12 h-12 rounded-2xl bg-gradient-to-br text-white shadow-lg shadow-black/10 flex items-center justify-center mb-4 transition-transform group-hover:scale-105 ' + card.gradient}>
+                <card.icon className="w-6 h-6" />
+              </span>
+              <span className="relative text-lg font-semibold text-foreground">{card.title}</span>
+              <span className="relative text-sm text-muted-foreground mt-1.5 mb-5 flex-1 leading-relaxed">{card.description}</span>
+              <span className={'relative self-start inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r px-4 py-2 text-sm font-semibold text-white shadow-md shadow-black/10 ' + card.gradient}>
+                {card.buttonLabel}
+                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Search: straight to an answer. */}
       <SupportSection className="relative z-10" title="Find an answer" description={'Search ' + FAQS.length + ' answers and ' + ALL_GUIDES.length + ' guides. Results appear as you type.'}>
         <div className="relative max-w-3xl">
           <SupportSearchField value={query} onChange={setQuery} large onKeyDown={onKeyDown} placeholder="Try “streak freeze”, “refund” or “Trello”" />
@@ -298,31 +338,8 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">Popular</span>
           {POPULAR.map(f => (
-            <button key={f.id} onClick={() => openFaqs(f.id)} className="text-xs h-7 px-2.5 rounded-lg border border-border bg-background text-foreground hover:bg-muted transition-colors">
+            <button key={f.id} onClick={() => openFaqs(f.id)} className="text-xs h-7 px-2.5 rounded-full border border-primary/20 bg-primary/5 text-foreground hover:bg-primary/10 hover:border-primary/40 transition-colors">
               {f.question}
-            </button>
-          ))}
-        </div>
-      </SupportSection>
-
-      {/* Ways to get help */}
-      <SupportSection title="Ways to get help" description="Pick the route that fits: self-serve answers, the AI assistant, or our team">
-        <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))]">
-          {cards.map(card => (
-            <button
-              key={card.id}
-              onClick={() => runCard(card.id)}
-              className="group text-left flex flex-col rounded-xl border border-border/60 bg-background p-4 transition-colors hover:bg-muted/40 hover:border-foreground/15"
-            >
-              <span className="w-9 h-9 rounded-lg bg-muted text-foreground/70 flex items-center justify-center mb-3">
-                <card.icon className="w-4 h-4" />
-              </span>
-              <span className="text-sm font-semibold text-foreground">{card.title}</span>
-              <span className="text-xs text-muted-foreground mt-1 mb-3 flex-1 leading-relaxed">{card.description}</span>
-              <span className="text-xs font-semibold text-primary inline-flex items-center gap-1">
-                {card.buttonLabel}
-                <ArrowRight className="w-3.5 h-3.5" />
-              </span>
             </button>
           ))}
         </div>
@@ -343,7 +360,7 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
             <button
               key={cat.id}
               onClick={() => openResources(cat.id)}
-              className="group text-left flex items-start gap-3 rounded-xl border border-border/60 bg-background p-4 transition-colors hover:bg-muted/40 hover:border-foreground/15"
+              className="hover-glow group text-left flex items-start gap-3 rounded-xl border border-border/60 bg-background/60 p-4"
             >
               <CategoryIcon id={cat.id} />
               <div className="min-w-0 flex-1">

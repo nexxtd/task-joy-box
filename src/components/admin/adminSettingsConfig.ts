@@ -69,23 +69,20 @@ const SETTINGS_GROUPS: SystemSettingGroup[] = [
   },
   {
     id: 'pricing',
-    label: 'Plans & pricing',
-    description: 'Monthly plan prices and billing rules synced directly to checkout.',
+    label: 'Organization pricing',
+    description: 'Premium and Pro prices are set on the Pricing page. This is the family plan price, charged per organization.',
     rows: [
-      { key: 'price_pro_monthly', label: 'Pro plan price', description: 'Monthly price shown on the pricing page for the Pro plan.', type: 'currency', defaultValue: '9.99', suffix: '$/mo' },
-      { key: 'price_premium_monthly', label: 'Premium plan price', description: 'Monthly price shown on the pricing page for the Premium plan.', type: 'currency', defaultValue: '4.99', suffix: '$/mo' },
-      { key: 'price_family_monthly', label: 'Team / Family seat price', description: 'Monthly per-organization price for shared workspaces.', type: 'currency', defaultValue: '19.99', suffix: '$/mo' },
+      { key: 'price_family_monthly', label: 'Family plan price', description: 'Monthly price for a family organization.', type: 'currency', defaultValue: '19.99', suffix: '$/mo' },
       { key: 'annual_discount_percent', label: 'Annual billing discount', description: 'Percentage discount applied when users choose yearly subscriptions.', type: 'number', defaultValue: '20', suffix: '%' },
       { key: 'enable_coupons', label: 'Promo coupons enabled', description: 'Allow users to redeem promo codes during plan checkout.', type: 'boolean', defaultValue: 'true' },
     ],
   },
   {
     id: 'features',
-    label: 'Feature gates',
-    description: 'Configure minimum plan tier required to access major platform capabilities.',
+    label: 'Which plan unlocks it',
+    description: 'The lowest plan that can use each feature, when the feature is switched on above.',
     rows: [
       { key: 'feature_ai_tier', label: 'AI Assistant access tier', description: 'Minimum subscription tier allowed to send prompts to Planora AI.', type: 'select', defaultValue: 'premium', options: TIER_GATE_OPTIONS },
-      { key: 'feature_workspaces_tier', label: 'Multi-workspace organizations', description: 'Minimum tier required to create or switch multiple team workspaces.', type: 'select', defaultValue: 'pro', options: TIER_GATE_OPTIONS },
       { key: 'feature_whiteboard_tier', label: 'Collaborative whiteboards', description: 'Minimum tier required to create interactive whiteboards.', type: 'select', defaultValue: 'premium', options: TIER_GATE_OPTIONS },
       { key: 'feature_deepfocus_tier', label: 'Deep Focus timer & logs', description: 'Minimum tier required for uninterrupted Deep Focus sessions.', type: 'select', defaultValue: 'free', options: TIER_GATE_OPTIONS },
       { key: 'feature_collaboration_tier', label: 'Real-time team collaboration', description: 'Minimum tier required to invite members and use project collaboration tools.', type: 'select', defaultValue: 'pro', options: TIER_GATE_OPTIONS },
@@ -106,15 +103,12 @@ const SETTINGS_GROUPS: SystemSettingGroup[] = [
   },
   {
     id: 'usage-limits',
-    label: 'Usage limits',
-    description: 'Per-plan quotas enforced by the backend when creating items or uploading.',
+    label: 'Other limits',
+    description: 'Free-plan goal and habit caps, and upload size for everyone.',
     rows: [
-      { key: 'free_tier_task_limit', label: 'Free task limit', description: 'Maximum active tasks a Free user can have on their board.', type: 'number', defaultValue: '40', suffix: 'tasks' },
-      { key: 'free_tier_project_limit', label: 'Free project limit', description: 'Maximum projects owned by a Free account.', type: 'number', defaultValue: '3', suffix: 'projects' },
       { key: 'free_tier_goal_limit', label: 'Free goal limit', description: 'Maximum active goals allowed on the Free plan.', type: 'number', defaultValue: '5', suffix: 'goals' },
       { key: 'free_tier_habit_limit', label: 'Free habit limit', description: 'Maximum tracked habits allowed on the Free plan.', type: 'number', defaultValue: '4', suffix: 'habits' },
       { key: 'max_attachment_mb', label: 'Attachment size limit', description: 'Maximum upload size for task, document, and project chat attachments.', type: 'number', defaultValue: '25', suffix: 'MB' },
-      { key: 'max_project_members', label: 'Max members per project', description: 'Upper limit of collaborators inside a single shared project.', type: 'number', defaultValue: '50', suffix: 'users' },
     ],
   },
   {
@@ -274,14 +268,10 @@ const EXTRA_SETTINGS_GROUPS: SystemSettingGroup[] = [
   },
   {
     id: 'discounts',
-    label: 'Discounts & coupons',
-    description: 'Promo codes and automatic discounts at checkout.',
+    label: 'Checkout codes',
+    description: 'Switch off to stop all coupon codes at checkout without deleting them. Referral and creator codes are not affected.',
     rows: [
-      { key: 'enable_coupons', label: 'Promo coupons enabled', description: 'Allow users to redeem promo codes during plan checkout.', type: 'boolean', defaultValue: 'true' },
-      { key: 'annual_discount_percent', label: 'Annual billing discount', description: 'Discount when users choose yearly billing.', type: 'number', defaultValue: '20', suffix: '%' },
-      { key: 'first_purchase_discount_pct', label: 'First purchase discount', description: 'Automatic discount on a user\'s first paid month. 0 = off.', type: 'number', defaultValue: '0', suffix: '%' },
-      { key: 'max_coupon_discount_pct', label: 'Maximum coupon discount', description: 'Upper limit for any single coupon.', type: 'number', defaultValue: '100', suffix: '%' },
-      { key: 'allow_coupon_stacking', label: 'Allow stacking with referral discount', description: 'Let a coupon combine with the referral friend discount.', type: 'boolean', defaultValue: 'false' },
+      { key: 'enable_coupons', label: 'Accept coupon codes', description: 'When off, checkout rejects every coupon code.', type: 'boolean', defaultValue: 'true' },
     ],
   },
   {

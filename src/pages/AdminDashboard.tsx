@@ -9,7 +9,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-  Bell, CreditCard, Eye, EyeOff, Gift, LayoutDashboard, LifeBuoy, Lock, Mail, MessageSquare, Megaphone, Receipt,
+  Bell, CreditCard, Eye, EyeOff, Gift, HelpCircle, LayoutDashboard, LifeBuoy, Lock, Mail, MessageSquare, Megaphone, Receipt,
   Search, ShieldCheck, SlidersHorizontal, Tag, Trophy, Users,
 } from 'lucide-react';
 import { useAdminPreview } from '@/hooks/useAdminPreview';
@@ -29,6 +29,7 @@ const loaders = {
   settings: () => import('@/components/admin/AdminSettingsSection'),
   pricing: () => import('@/components/admin/AdminPricingSection'),
   referrals: () => import('@/components/admin/AdminReferralsSection'),
+  faq: () => import('@/components/admin/AdminFaqSection'),
 };
 const AdminOverviewSection = lazy(loaders.overview);
 const AdminUsersSection = lazy(loaders.users);
@@ -39,13 +40,23 @@ const AdminCouponsSection = lazy(loaders.coupons);
 const AdminSettingsSection = lazy(loaders.settings);
 const AdminPricingSection = lazy(loaders.pricing);
 const AdminReferralsSection = lazy(loaders.referrals);
+const AdminFaqSection = lazy(loaders.faq);
+const AdminReferralAlerts = lazy(() => import('@/components/settings/ReferralsSection').then(m => ({ default: () => (
+  <section className="space-y-2">
+    <div>
+      <h2 className="text-base font-semibold text-foreground">Admin alerts</h2>
+      <p className="text-sm text-muted-foreground">When you hear about new creator applications and blocked referrals.</p>
+    </div>
+    <m.ReferralNotificationSettings scope="admin" />
+  </section>
+) })));
 
 type SectionId =
   | 'overview' | 'users'
   | 'coupons' | 'pricing' | 'plan-settings'
   | 'referrals' | 'reward-settings'
   | 'tickets' | 'support-settings'
-  | 'updates' | 'emails' | 'notification-settings'
+  | 'updates' | 'faq' | 'emails' | 'notification-settings'
   | 'feature-settings' | 'access-settings' | 'security-settings';
 
 interface NavItem { id: SectionId; label: string; icon: React.ElementType; description: string }
@@ -60,9 +71,9 @@ const NAV: NavGroup[] = [
     { id: 'users', label: 'Users', icon: Users, description: 'Find any account, change its plan or open the full profile.' },
   ] },
   { label: 'Revenue', items: [
-    { id: 'pricing', label: 'Pricing page', icon: Receipt, description: 'Base prices, currencies, plan descriptions and the comparison table on the public pricing page.' },
-    { id: 'coupons', label: 'Coupons', icon: Tag, description: 'Discount codes users can redeem at checkout.' },
-    { id: 'plan-settings', label: 'Plans and limits', icon: CreditCard, description: 'What each plan costs and how much it can use. Saved values are enforced by the server.' },
+    { id: 'pricing', label: 'Pricing page', icon: Receipt, description: 'The only place to set plan prices. Also currencies, plan card text, the pricing FAQ and the comparison table.' },
+    { id: 'coupons', label: 'Coupons', icon: Tag, description: 'Discount codes users can redeem at checkout, and whether codes are accepted at all.' },
+    { id: 'plan-settings', label: 'Plans and limits', icon: CreditCard, description: 'How much each plan can use: every quota the server enforces, in one place.' },
   ] },
   { label: 'Growth', items: [
     { id: 'referrals', label: 'Referrals and creators', icon: Gift, description: 'Track invites and rewards, review creator applications and manage creator payouts.' },
@@ -73,12 +84,13 @@ const NAV: NavGroup[] = [
     { id: 'support-settings', label: 'Support desk', icon: LifeBuoy, description: 'How the support desk behaves: ticket limits, response targets and refunds.' },
   ] },
   { label: 'Content', items: [
+    { id: 'faq', label: 'Help centre FAQ', icon: HelpCircle, description: 'Every question and answer on Support > FAQs. Add, edit, reorder or remove questions.' },
     { id: 'updates', label: 'Update log', icon: Megaphone, description: "Release notes users see in Support and on What's new." },
     { id: 'emails', label: 'Email broadcast', icon: Mail, description: 'Send an email to a chosen group of users.' },
     { id: 'notification-settings', label: 'Notifications', icon: Bell, description: 'Which automatic emails, digests and reminders users get.' },
   ] },
   { label: 'System', items: [
-    { id: 'feature-settings', label: 'Features', icon: SlidersHorizontal, description: 'Turn features on or off, choose which plan unlocks them, and set default limits and appearance.' },
+    { id: 'feature-settings', label: 'Features', icon: SlidersHorizontal, description: 'Turn whole features on or off, choose which plan unlocks them, and set the default look for new accounts.' },
     { id: 'access-settings', label: 'Access and maintenance', icon: ShieldCheck, description: 'Who can sign up and use the app, maintenance mode and the app-wide announcement banner.' },
     { id: 'security-settings', label: 'Security and integrations', icon: Lock, description: 'Sign-in rules, rate limits and third-party connections.' },
   ] },
@@ -92,9 +104,10 @@ const ALL_IDS = new Set<string>(ITEMS.map(i => i.id));
 const SETTINGS_PAGES: Partial<Record<SectionId, string[]>> = {
   'notification-settings': ['notifications'],
   'support-settings': ['support'],
-  'plan-settings': ['pricing', 'plan-limits', 'discounts'],
+  'plan-settings': ['plan-limits', 'usage-limits', 'pricing'],
+  coupons: ['discounts'],
   'reward-settings': ['referrals', 'xp-streaks'],
-  'feature-settings': ['features', 'feature-toggles', 'usage-limits', 'appearance-defaults'],
+  'feature-settings': ['feature-toggles', 'features', 'appearance-defaults'],
   'access-settings': ['platform-access', 'maintenance'],
   'security-settings': ['security', 'rate-limits', 'integrations'],
 };
@@ -169,7 +182,7 @@ const NavButton = React.memo(function NavButton({ item, active, compact, unread,
 
 const SECTION_LOADER: Partial<Record<SectionId, () => Promise<unknown>>> = {
   overview: loaders.overview, users: loaders.users, tickets: loaders.tickets, emails: loaders.emails, updates: loaders.updates,
-  coupons: loaders.coupons, pricing: loaders.pricing, referrals: loaders.referrals,
+  coupons: loaders.coupons, pricing: loaders.pricing, referrals: loaders.referrals, faq: loaders.faq,
 };
 const prefetched = new Set<SectionId>();
 function prefetch(id: SectionId) {
@@ -247,7 +260,13 @@ const AdminShell: React.FC = () => {
       case 'tickets': return <AdminTicketsSection onUnreadChange={setHasUnread} visible={active === 'tickets'} openTicket={ticketLink} />;
       case 'emails': return <AdminEmailSection />;
       case 'updates': return <AdminUpdatesSection />;
-      case 'coupons': return <AdminCouponsSection />;
+      case 'coupons': return (
+        <div className="space-y-6">
+          <AdminCouponsSection />
+          <AdminSettingsSection groupIds={SETTINGS_PAGES.coupons!} />
+        </div>
+      );
+      case 'faq': return <AdminFaqSection title={item.label} description={item.description} />;
       case 'pricing': return (
         <div className="space-y-6">
           <AdminPageHeader title={item.label} description={item.description} />
@@ -258,6 +277,7 @@ const AdminShell: React.FC = () => {
         <div className="space-y-6">
           <AdminPageHeader title={item.label} description={item.description} />
           <AdminReferralsSection />
+          <AdminReferralAlerts />
         </div>
       );
       default: {

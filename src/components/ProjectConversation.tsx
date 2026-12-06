@@ -33,6 +33,7 @@ import {
 } from '@/lib/plannerDrag';
 import { changeChatWindow, fitChatWindow, type ChatResizeDirection, type ChatWindowAction, type ChatWindowRect } from '@/lib/projectChatWindow';
 import './ProjectConversation.css';
+import AutoGrowTextarea from '@/components/shared/AutoGrowTextarea';
 
 export interface ConversationMessage {
   id: string;
@@ -1153,22 +1154,22 @@ export const ProjectConversation: React.FC<Props> = ({
           )}
         </div>
 
-        <textarea
+        <AutoGrowTextarea
           ref={composerInputRef}
           value={input}
           onChange={event => setInput(event.target.value)}
           onKeyDown={event => {
-            if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); handleSend(); }
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); handleSend(); }
           }}
-          placeholder="Type a message…"
+          placeholder="Type a message…  (Shift+Enter for a new line)"
           rows={1}
-          className="min-w-0 flex-1 bg-muted/50 border border-border rounded-2xl px-4 py-2.5 text-sm resize-none outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-colors"
-          style={{ minHeight: 40, maxHeight: 120 }}
+          maxHeight={200}
+          className="min-w-0 flex-1 bg-muted/50 border border-border rounded-2xl px-4 py-2.5 text-sm leading-5 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-colors"
         />
         <button
           onClick={handleSend}
           disabled={!canSend}
-          className="p-2.5 bg-primary text-primary-foreground rounded-2xl hover:opacity-90 transition-all disabled:opacity-40 flex-shrink-0"
+          className="btn-gradient p-2.5 rounded-2xl flex-shrink-0"
         >
           {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
         </button>

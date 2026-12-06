@@ -48,6 +48,8 @@ export interface Spec {
   tailAt?: V3;
   /** Extra lift for hats on animals with tall ears. */
   hatLift?: number;
+  /** Flying animals hover above the ground, tuck their legs and drift around. */
+  fly?: { height: number; drift: number };
   Head?: React.FC<Ctx>;
   Body?: React.FC<Ctx>;
   Tail?: React.FC<Ctx>;
@@ -546,22 +548,33 @@ const wingGeo = () => geo('dragon-wing', () => {
 const WING_TIPS: V3[] = [[0.78, 0.5, 0], [0.72, 0.1, 0], [0.46, -0.14, 0]];
 const WRIST: V3 = [0.3, 0.42, 0];
 
-/** One wing (right side; mirror for the left). Flaps gently when animated. */
-const DragonWing: React.FC<{ side: 1 | -1 }> = ({ side }) => {
+/** One wing (right side; mirror for the left). Beats up and down in flight. */
+const DragonWing: React.FC<{ side: 1 | -1; flying?: boolean }> = ({ side, flying }) => {
   const { animate } = useContext(AnimCtx);
-  const ref = useRef<THREE.Group>(null);
+  const fold = useRef<THREE.Group>(null);
+  const flap = useRef<THREE.Group>(null);
   useFrame(state => {
-    if (!animate || !ref.current) return;
-    ref.current.rotation.y = 0.35 + 0.18 * Math.sin(state.clock.elapsedTime * 2.4 + (side > 0 ? 0 : 0.3));
+    if (!animate) return;
+    const t = state.clock.elapsedTime;
+    if (flying) {
+      // Big, slightly uneven downstrokes so it reads as real flight.
+      const beat = Math.sin(t * 5.2);
+      if (flap.current) flap.current.rotation.z = 0.32 + 0.62 * beat + 0.12 * Math.sin(t * 10.4);
+      if (fold.current) fold.current.rotation.y = 0.12 - 0.18 * Math.max(0, -beat);
+    } else if (fold.current) {
+      fold.current.rotation.y = 0.35 + 0.18 * Math.sin(t * 2.4 + (side > 0 ? 0 : 0.3));
+    }
   });
   return (
     <group scale={[side, 1, 1]}>
-      <group position={[0.15, 0.9, 0.06]} rotation={[0.15, 0, 0.42]} scale={1.2}>
-        <group ref={ref} rotation={[0, 0.35, 0]}>
-          <mesh geometry={wingGeo()} material={mat(DR.wing, { side: 'double' })} position={[0, 0, -0.005]} />
-          <Bone a={[0, 0, 0]} b={WRIST} r={0.03} r2={0.022} c={DR.dark} />
-          {WING_TIPS.map((t, i) => <Bone key={i} a={WRIST} b={t} r={0.016} r2={0.008} c={DR.dark} />)}
-          <Cone c={DR.horn} rad={0.022} h={0.07} p={[0.31, 0.47, 0]} r={[0, 0, -0.3]} />
+      <group position={[0.15, flying ? 0.86 : 0.9, flying ? 0.0 : 0.06]}>
+        <group ref={flap} rotation={[0.15, 0, flying ? 0.5 : 0.42]} scale={flying ? 1.65 : 1.2}>
+          <group ref={fold} rotation={[0, flying ? 0.12 : 0.35, 0]}>
+            <mesh geometry={wingGeo()} material={mat(DR.wing, { side: 'double' })} position={[0, 0, -0.005]} />
+            <Bone a={[0, 0, 0]} b={WRIST} r={0.03} r2={0.022} c={DR.dark} />
+            {WING_TIPS.map((t, i) => <Bone key={i} a={WRIST} b={t} r={0.016} r2={0.008} c={DR.dark} />)}
+            <Cone c={DR.horn} rad={0.022} h={0.07} p={[0.31, 0.47, 0]} r={[0, 0, -0.3]} />
+          </group>
         </group>
       </group>
     </group>
@@ -571,9 +584,11 @@ const DragonWing: React.FC<{ side: 1 | -1 }> = ({ side }) => {
 const dragon: Spec = {
   fur: DR.scale, light: DR.belly, dark: DR.dark,
   // A proper four-legged dragon: long neck, horned head with a snout, spiky
-  // back ridge, bat wings and a long tail ending in a spade.
+  // back ridge, bat wings and a long tail ending in a spade. It never stands
+  // still: it hovers, beats its wings and loops around the stage.
   ...quadRig({ w: 0.32, h: 0.3, l: 0.55, y: 0.64, z: -0.14, leg: { r: 0.1, color: DR.scale, paw: DR.dark }, head: { r: DR_HEAD, y: 1.42, z: 0.5 }, neck: { r: 0.17 } }),
   neck: { pts: DR_NECK, r0: 0.17, r1: 0.14 },
+  fly: { height: 0.3, drift: 0.34 },
   eyes: { yaw: 30, pitch: 16, size: 0.064, style: 'cat', iris: '#f5b301' },
   mouth: null,
   hatLift: 0.03,
@@ -633,12 +648,12 @@ const dragon: Spec = {
         {!ctx.top && [0.62, 0.32, 0.02, -0.28, -0.58].map((t, i) => (
           <Cone key={t} c={DR.spike} rad={0.055 - i * 0.004} h={0.15 - i * 0.012} p={add(backPoint(s, t), [0, 0.05, 0])} r={[-0.35, 0, 0]} />
         ))}
-        {/* Claws */}
-        {!ctx.feet && ([[1, 1], [-1, 1], [1, -1], [-1, -1]] as const).map(([sx, sz]) => [-0.04, 0, 0.04].map(dx => (
+        {/* Claws (tucked away in flight) */}
+        {!ctx.feet && !s.fly && ([[1, 1], [-1, 1], [1, -1], [-1, -1]] as const).map(([sx, sz]) => [-0.04, 0, 0.04].map(dx => (
           <Cone key={sx + ':' + sz + ':' + dx} c={DR.horn} rad={0.016} h={0.05} p={[sx * (s.arms.x) + dx, 0.025, (b.z || 0) + sz * b.rz * 0.55 + 0.1]} r={[Math.PI / 2, 0, 0]} />
         )))}
-        <DragonWing side={1} />
-        <DragonWing side={-1} />
+        <DragonWing side={1} flying={!!s.fly} />
+        <DragonWing side={-1} flying={!!s.fly} />
       </>
     );
   },

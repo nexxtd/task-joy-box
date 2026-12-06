@@ -1,6 +1,7 @@
 // Coupons: create discount codes, organise them into groups and drag to
 // reorder. Codes are redeemed at checkout.
 import React, { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { format } from 'date-fns';
 import {
   ChevronDown, ChevronUp, Crown, Gift, GripVertical, Heart, Package, Plus, Rocket, Search, Sparkles, Star, Tag, Ticket, Trash2, Trophy, X, Zap,
@@ -127,9 +128,11 @@ const CouponFields: React.FC<{ value: any; onChange: (v: any) => void; groups: C
   );
 };
 
-const ModalShell: React.FC<{ title: string; description: string; onClose: () => void; onSubmit: (e: React.FormEvent) => void; children: React.ReactNode; footer: React.ReactNode; narrow?: boolean }> = ({ title, description, onClose, onSubmit, children, footer, narrow }) => (
+const ModalShell: React.FC<{ title: string; description: string; onClose: () => void; onSubmit: (e: React.FormEvent) => void; children: React.ReactNode; footer: React.ReactNode; narrow?: boolean }> = ({ title, description, onClose, onSubmit, children, footer, narrow }) => createPortal(
+  // Portaled to <body>: rendered inline, the fixed overlay was clipped by the
+  // admin page's transformed/scrolling container and left a white band on top.
   <div className={adminCls.overlay} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-    <form onSubmit={onSubmit} className={`${adminCls.modal} ${narrow ? 'max-w-md' : ''}`}>
+    <form role="dialog" aria-modal="true" onSubmit={onSubmit} className={`${adminCls.modal} ${narrow ? 'max-w-md' : ''}`}>
       <div className="mb-5 flex items-start justify-between gap-4">
         <div>
           <h3 className="text-lg font-semibold">{title}</h3>
@@ -140,7 +143,8 @@ const ModalShell: React.FC<{ title: string; description: string; onClose: () => 
       {children}
       <div className="mt-6 flex gap-2">{footer}</div>
     </form>
-  </div>
+  </div>,
+  document.body,
 );
 
 const AdminCouponsSection: React.FC = () => {

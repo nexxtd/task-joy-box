@@ -1243,7 +1243,7 @@ function localChatFallback(
 }
 
 router.post('/chat', requireAuth, async (req: AuthRequest, res: Response) => {
-  const { message, context, history } = req.body;
+  const { message, context, history, attachments } = req.body;
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ error: 'Message is required' });
   }
@@ -1401,7 +1401,21 @@ router.post('/chat', requireAuth, async (req: AuthRequest, res: Response) => {
         color: n.color,
       }));
 
-  const safeMessage = sanitize(message);
+  // Files attached in the chat composer: text files arrive with their content
+  // (already trimmed client-side), other files by name and type only.
+  const attachmentList: Array<{ name: string; type: string; text?: string }> = Array.isArray(attachments)
+    ? attachments.slice(0, 5).map((a: any) => ({
+        name: String(a?.name || 'file').replace(/[<>]/g, '').slice(0, 120),
+        type: String(a?.type || '').slice(0, 80),
+        text: typeof a?.text === 'string' ? a.text.slice(0, 12000) : undefined,
+      }))
+    : [];
+  const attachmentBlock = attachmentList.length
+    ? '\n\nThe user attached these files:\n' + attachmentList.map(a => a.text
+        ? `--- ${a.name} (${a.type || 'text'}) ---\n${a.text}\n--- end of ${a.name} ---`
+        : `- ${a.name} (${a.type || 'unknown type'}; contents not readable as text, answer from the name and the user's message)`).join('\n')
+    : '';
+  const safeMessage = sanitize(message) + attachmentBlock;
 
   // Prompt task list: prefer the client's tasks (their ids are the ones the app
   // deep-links with), compacted so more of the board fits in the context.

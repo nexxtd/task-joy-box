@@ -7,6 +7,7 @@ import {
 import { format } from 'date-fns';
 import { toast } from '@/hooks/use-toast';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PasswordStrengthMeter } from '@/components/shared/PasswordStrength';
 
 export interface UserDetailViewProps {
   details: any;
@@ -191,8 +192,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({ details, onBack,
   };
 
   const handleChangePassword = async () => {
-    if (!newPassword.trim() || newPassword.length < 6) {
-      toast({ title: 'Error', description: 'Password must be at least 6 characters', variant: 'destructive' });
+    if (!newPassword.trim() || newPassword.length < 8) {
+      toast({ title: 'Error', description: 'Password must be at least 8 characters', variant: 'destructive' });
       return;
     }
     setSaving(true);
@@ -558,7 +559,10 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({ details, onBack,
                     {!editingPassword ? (
                       <p className="text-xs text-muted-foreground">••••••••••••</p>
                     ) : (
-                      <input autoFocus type="password" className="mt-1 w-full bg-background border border-primary/30 rounded-lg px-3 py-1.5 text-xs outline-none" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="New password (min 6 chars)" />
+                      <>
+                        <input autoFocus type="password" className="mt-1 w-full bg-background border border-primary/30 rounded-lg px-3 py-1.5 text-xs outline-none" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="New password" />
+                        <PasswordStrengthMeter password={newPassword} compact />
+                      </>
                     )}
                   </div>
                   {!editingPassword ? (

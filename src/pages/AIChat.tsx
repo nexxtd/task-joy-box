@@ -22,6 +22,9 @@ import {
   type DraggedPlannerItem,
 } from '@/lib/plannerDrag';
 import '@/styles/pagePanels.css';
+import PlannerItemPicker, { type PickableItem } from '@/components/shared/PlannerItemPicker';
+import AutoGrowTextarea from '@/components/shared/AutoGrowTextarea';
+import { readChatAttachments, dragHasFiles, type ChatAttachmentPayload } from '@/lib/chatFiles';
 
 type EntryType = 'user' | 'result-success' | 'result-error' | 'result-info' | 'result-warning' | 'confirm' | 'ai-response';
 
@@ -806,7 +809,7 @@ const AIChat: React.FC = () => {
     return out;
   }, [board.tasks, notesCtx.board.tasks]);
 
-  const processCommand = useCallback(async (text: string, opts?: { retry?: boolean }) => {
+  const processCommand = useCallback(async (text: string, opts?: { retry?: boolean; attachments?: ChatAttachmentPayload[] }) => {
     if (!text.trim() || loading) return;
     stickToBottom.current = true;
     // A retry resends the last message without adding it to the chat again.
@@ -839,6 +842,7 @@ const AIChat: React.FC = () => {
         credentials: 'include',
         body: JSON.stringify({
           message: text.trim(),
+          ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
           history: historyMessages.slice(-8).map(m => ({ role: m.role, text: m.text })),
           context: {
             tasks: board.tasks.map(t => ({
@@ -925,6 +929,7 @@ const AIChat: React.FC = () => {
       e.dataTransfer.types.includes('application/x-planner-item')
       || Boolean(getActiveDraggedPlannerItem())
       || e.dataTransfer.types.includes('text/plain')
+      || dragHasFiles(e)
     ) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
@@ -958,6 +963,14 @@ const AIChat: React.FC = () => {
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
+    // Files dragged from the desktop attach to the message.
+    if (dragHasFiles(e) && e.dataTransfer.files.length) {
+      endPlannerItemDrag();
+      if (!isPro) { navigate('/pricing'); return; }
+      setChatAttachments(prev => [...prev, ...Array.from(e.dataTransfer.files)].slice(0, 5));
+      inputRef.current?.focus();
+      return;
+    }
     const activeFallback = getActiveDraggedPlannerItem();
     endPlannerItemDrag();
     const raw = e.dataTransfer.getData('application/x-planner-item') || e.dataTransfer.getData('text/plain');
@@ -973,7 +986,7 @@ const AIChat: React.FC = () => {
     if (activeFallback) {
       attachPlannerItem(activeFallback);
     }
-  }, [attachPlannerItem]);
+  }, [attachPlannerItem, isPro, navigate]);
 
   const openReferencedItem = useCallback((type: 'task' | 'note', id: string) => {
     navigate(`/${type === 'note' ? 'notes' : 'tasks'}?open=${encodeURIComponent(id)}`);
@@ -1012,9 +1025,12 @@ const AIChat: React.FC = () => {
     // canAccessAi: the panel only mounts once the plan resolves, so re-bind then.
   }, [attachPlannerItem, canAccessAi]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const pickableTasks = useMemo<PickableItem[]>(() => board.tasks.map(t => ({ type: 'task', id: String(t.id), title: t.title, column: columnTitles.get(String(t.columnId)), done: Boolean(t.completed) })), [board.tasks, columnTitles]);
+  const pickableNotes = useMemo<PickableItem[]>(() => notesCtx.board.tasks.map(n => ({ type: 'note', id: String(n.id), title: n.title || 'Untitled note' })), [notesCtx.board.tasks]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ((!input.trim() && referencedItems.length === 0) || loading) return;
+    if ((!input.trim() && referencedItems.length === 0 && chatAttachments.length === 0) || loading) return;
     if (isMsgLimitReached) {
       if (!isPro) navigate('/pricing');
       return;
@@ -1026,11 +1042,13 @@ const AIChat: React.FC = () => {
     const attachmentNote = chatAttachments.length > 0
       ? `\n[Attached ${chatAttachments.length} file(s): ${chatAttachments.map(f => f.name).join(', ')}]`
       : '';
-    const bodyText = input.trim() || 'Please inspect and help with the referenced item.';
-    processCommand(refNote + bodyText + attachmentNote);
+    const bodyText = input.trim() || (chatAttachments.length && !referencedItems.length ? 'Please look at the attached file(s) and help me with them.' : 'Please inspect and help with the referenced item.');
+    const files = chatAttachments;
     setInput('');
     setReferencedItems([]);
     setChatAttachments([]);
+    const attachments = files.length ? await readChatAttachments(files) : undefined;
+    processCommand(refNote + bodyText + attachmentNote, { attachments });
     const nextCount = dailyMsgCount + 1;
     setDailyMsgCount(nextCount);
     try { localStorage.setItem(dailyMsgKey, String(nextCount)); } catch {}
@@ -1119,7 +1137,7 @@ const AIChat: React.FC = () => {
     navigate,
     onAction: newChat,
   });
-  const canSend = (input.trim().length > 0 || referencedItems.length > 0) && !loading;
+  const canSend = (input.trim().length > 0 || referencedItems.length > 0 || chatAttachments.length > 0) && !loading;
 
   return (
     <div className="ai-chat-page flex h-full min-h-0 overflow-hidden">
@@ -1361,13 +1379,24 @@ const AIChat: React.FC = () => {
               multiple
               className="hidden"
               onChange={e => {
-                if (!e.target.files) return;
-                setChatAttachments(prev => [...prev, ...Array.from(e.target.files!)]);
+                const picked = e.target.files ? Array.from(e.target.files) : [];
+                // Reset so choosing the same file again still fires onChange.
+                e.target.value = '';
+                if (!picked.length) return;
+                setChatAttachments(prev => [...prev, ...picked].slice(0, 5));
+                inputRef.current?.focus();
               }}
             />
-            <textarea
+            <PlannerItemPicker
+              tasks={pickableTasks}
+              notes={pickableNotes}
+              onPick={item => attachPlannerItem(item)}
+              disabled={loading}
+            />
+            <AutoGrowTextarea
               ref={inputRef}
               rows={1}
+              maxHeight={240}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -1379,8 +1408,7 @@ const AIChat: React.FC = () => {
               }}
               placeholder='Ask anything, or try "Create a task to call the dentist tomorrow"'
               aria-label="Message the AI assistant"
-              className="min-w-0 flex-1 resize-none bg-muted border border-border/60 rounded-lg px-3.5 py-2.5 text-sm leading-5 text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary/20"
-              style={{ maxHeight: 200 }}
+              className="min-w-0 flex-1 bg-muted border border-border/60 rounded-lg px-3.5 py-2.5 text-sm leading-5 text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary/20"
             />
             {isMsgLimitReached ? (
               <button
@@ -1407,7 +1435,7 @@ const AIChat: React.FC = () => {
           </form>
 
           <div className="pt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-            <span>Enter to send · Shift+Enter for a new line · Drag a task or note here to reference it</span>
+            <span>Enter to send · Shift+Enter for a new line · Drop files, tasks or notes here to attach them</span>
             <span className="ml-auto">
               Messages today: {dailyMsgCount} / {Number.isFinite(maxDailyMsgs) ? maxDailyMsgs : 'unlimited'}
             </span>

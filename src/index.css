@@ -702,3 +702,80 @@ html.reduce-motion *::after {
     border-color: hsl(var(--primary) / 0.35);
   }
 }
+
+/* ---------- Depth pass 2: accents everywhere ------------------------------
+   Stronger, still subtle: cards pick up a top-left accent glow, headers get a
+   gradient hairline, inputs and tab chips get accent focus states. All built
+   from --primary so the user's accent colour drives the whole look. */
+.rounded-xl.bg-card,
+.rounded-2xl.bg-card,
+.rounded-lg.border.bg-card.shadow-sm {
+  background-image:
+    radial-gradient(120% 90% at 0% 0%, hsl(var(--primary) / 0.07), transparent 55%),
+    linear-gradient(180deg, transparent 40%, hsl(var(--primary) / 0.05) 100%);
+}
+/* Card with a thin accent bar across the top edge. */
+.card-accent { position: relative; overflow: hidden; }
+.card-accent::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 2px;
+  background: var(--grad-hero);
+  opacity: 0.7;
+  pointer-events: none;
+}
+/* Gradient icon bubble. */
+.icon-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.6rem;
+  color: #fff;
+  background-image: var(--grad-accent);
+  box-shadow: 0 6px 14px -8px hsl(var(--primary) / 0.8);
+}
+/* Primary call-to-action with the accent gradient. */
+.btn-gradient {
+  color: hsl(var(--primary-foreground));
+  background-image: var(--grad-accent);
+  box-shadow: 0 1px 0 hsl(0 0% 100% / 0.18) inset, 0 6px 16px -8px hsl(var(--primary) / 0.7);
+  transition: filter 150ms ease, transform 150ms ease;
+}
+.btn-gradient:hover:not(:disabled) { filter: brightness(1.07) saturate(1.05); }
+.btn-gradient:active:not(:disabled) { transform: translateY(1px); }
+.btn-gradient:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Page headers (the bar under the title that lines up with the sidebar logo row). */
+.page-header-bar {
+  position: relative;
+  background-image: linear-gradient(90deg, hsl(var(--primary) / 0.06), transparent 60%);
+}
+.page-header-bar::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, hsl(var(--primary) / 0.55), hsl(var(--border)) 45%, hsl(var(--border)));
+  pointer-events: none;
+}
+/* Inputs: accent focus ring everywhere. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px hsl(var(--primary) / 0.18);
+  border-color: hsl(var(--primary) / 0.55);
+}
+/* Muted tab strips: the selected chip lifts with a soft accent shadow. */
+[role="tablist"] [aria-selected="true"].bg-background,
+[role="group"] [aria-pressed="true"].bg-background {
+  box-shadow: 0 1px 2px hsl(var(--foreground) / 0.06), 0 4px 12px -6px hsl(var(--primary) / 0.45);
+}
+/* Dialog surfaces get the same accent glow as cards. */
+[role="dialog"].bg-background,
+[role="dialog"] > .bg-background {
+  background-image: radial-gradient(120% 70% at 0% 0%, hsl(var(--primary) / 0.06), transparent 55%);
+}

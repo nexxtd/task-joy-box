@@ -492,6 +492,40 @@ router.post('/reset-password', async (req: Request, res: Response) => {
   }
 });
 
+// Change (or, for Google sign-ups without one, set) the signed-in user's password.
+router.post('/change-password', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof newPassword !== 'string' || !newPassword) return res.status(400).json({ error: 'New password is required' });
+    const policyError = await validatePasswordPolicy(newPassword);
+    if (policyError) return res.status(400).json({ error: policyError });
+    const [user] = await db.select().from(users).where(eq(users.id, req.userId!)).limit(1);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (user.passwordHash) {
+      if (typeof currentPassword !== 'string' || !currentPassword) return res.status(400).json({ error: 'Enter your current password' });
+      const ok = await bcrypt.compare(currentPassword, user.passwordHash);
+      if (!ok) return res.status(400).json({ error: 'Your current password is incorrect' });
+      if (await bcrypt.compare(newPassword, user.passwordHash)) return res.status(400).json({ error: 'Choose a password you have not used here before' });
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await db.update(users).set({ passwordHash }).where(eq(users.id, user.id));
+    res.json({ message: 'Password updated', hadPassword: !!user.passwordHash });
+  } catch (e) {
+    console.error('change-password failed:', e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Whether the signed-in user has a password (Google-only accounts do not).
+router.get('/password-status', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, req.userId!)).limit(1);
+    res.json({ hasPassword: !!user?.passwordHash });
+  } catch {
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 router.get('/me', async (req: Request, res: Response) => {
   try {
     const token = (req as any).cookies?.token || req.headers.authorization?.replace('Bearer ', '');

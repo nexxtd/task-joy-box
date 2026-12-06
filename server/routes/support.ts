@@ -1,12 +1,13 @@
 import { Router, Response } from 'express';
 import { db } from '../db.js';
-import { supportTickets, ticketMessages, users } from '../../shared/schema.js';
-import { eq, and, desc } from 'drizzle-orm';
+import { supportTickets, ticketMessages, users, systemSettings } from '../../shared/schema.js';
+import { eq, and, desc, sql } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { getSettingNumber } from '../lib/settings.js';
+import { getSettingNumber, getSettingJson, invalidateSettingCache } from '../lib/settings.js';
+import { requireAdmin } from '../middleware/admin.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -39,6 +40,55 @@ const uploadTicket = multer({
     if (ALLOWED_TICKET_MIMES.includes(file.mimetype) || ALLOWED_TICKET_EXT.test(file.originalname)) cb(null, true);
     else cb(new Error('File type not allowed'));
   },
+});
+
+// ── Help centre FAQ ─────────────────────────────────────────────────────────
+// The built-in FAQ list ships with the client. Admins can replace it; the
+// edited list is stored as JSON in system_settings and null means "use the
+// built-in list".
+const FAQ_KEY = 'support_faqs';
+const FAQ_CATEGORIES = new Set(['getting-started', 'tasks', 'notes', 'projects', 'calendar-ai', 'focus', 'mascot', 'referrals', 'billing', 'integrations', 'account', 'organizations']);
+// eslint-disable-next-line no-control-regex -- strips control characters on purpose
+const cleanText = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
+
+router.get('/faqs', async (_req: AuthRequest, res: Response) => {
+  try { res.json({ faqs: await getSettingJson<unknown[] | null>(FAQ_KEY, null) }); }
+  catch { res.json({ faqs: null }); }
+});
+
+router.put('/admin/faqs', requireAdmin, async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.body?.reset === true) {
+      await db.delete(systemSettings).where(eq(systemSettings.key, FAQ_KEY));
+      invalidateSettingCache();
+      return res.json({ faqs: null });
+    }
+    const raw = Array.isArray(req.body?.faqs) ? req.body.faqs : null;
+    if (!raw) return res.status(400).json({ error: 'faqs must be a list' });
+    if (raw.length > 300) return res.status(400).json({ error: 'At most 300 questions' });
+    const seen = new Set<string>();
+    const faqs = raw.map((f: any, i: number) => {
+      let id = cleanText(f?.id, 60).replace(/[^a-z0-9-]/gi, '-').toLowerCase() || `faq-${Date.now().toString(36)}-${i}`;
+      while (seen.has(id)) id += '-x';
+      seen.add(id);
+      const category = FAQ_CATEGORIES.has(String(f?.category)) ? String(f.category) : 'getting-started';
+      return {
+        id, category,
+        question: cleanText(f?.question, 240),
+        answer: cleanText(f?.answer, 4000),
+        guideId: f?.guideId ? cleanText(f.guideId, 60) : undefined,
+        popular: f?.popular === true || undefined,
+      };
+    }).filter((f: any) => f.question && f.answer);
+    const value = JSON.stringify(faqs);
+    await db.insert(systemSettings).values({ key: FAQ_KEY, value, description: 'Help centre FAQ (admin-edited)' })
+      .onConflictDoUpdate({ target: systemSettings.key, set: { value, updatedAt: sql`now()` } });
+    invalidateSettingCache();
+    res.json({ faqs });
+  } catch (e) {
+    console.error('Save FAQs failed', e);
+    res.status(500).json({ error: 'Failed to save FAQs' });
+  }
 });
 
 router.get('/check', async (req: AuthRequest, res: Response) => {

@@ -102,8 +102,9 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
   }, []);
 
   // Mascot reminders (server decides; frequency set on the mascot page).
+  const petOn = summary?.petEnabled !== false;
   const checkNudge = useCallback(async () => {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible' || !petOn) return;
     try {
       const res = await fetch('/api/xp/nudge/check', {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
@@ -116,7 +117,7 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
         window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT));
       }
     } catch { /* offline: try later */ }
-  }, [summary?.mascot]);
+  }, [petOn]);
   useEffect(() => {
     if (!userId) return;
     const first = window.setTimeout(() => { void checkNudge(); }, 20_000);
@@ -127,8 +128,8 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
   if (!userId) return null;
   return (
     <>
-      <MascotCheerBubble userId={userId} />
-      {summary && levelUp != null && <LevelUpPopup summary={summary} level={levelUp} onClose={() => setLevelUp(null)} />}
+      {petOn && <MascotCheerBubble userId={userId} />}
+      {summary && petOn && levelUp != null && <LevelUpPopup summary={summary} level={levelUp} onClose={() => setLevelUp(null)} />}
     </>
   );
 };

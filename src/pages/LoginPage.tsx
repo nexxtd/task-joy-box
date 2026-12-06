@@ -3,6 +3,7 @@ import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '@/context/AuthContext';
 import { Eye, EyeOff, Sparkles, ArrowLeft, CheckCircle } from 'lucide-react';
 import { getDeviceId, getPendingReferralCode, captureReferralCode, setPendingReferralCode } from '@/lib/deviceId';
+import { PasswordStrengthMeter } from '@/components/shared/PasswordStrength';
 
 type Mode = 'login' | 'signup' | 'forgot' | 'reset';
 
@@ -420,6 +421,7 @@ const LoginPage: React.FC<Props> = ({ initialToken }) => {
                       {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
                     </button>
                   </div>
+                  {(mode === 'signup' || mode === 'reset') && <PasswordStrengthMeter password={password} />}
                 </div>
               )}
 
@@ -433,9 +435,10 @@ const LoginPage: React.FC<Props> = ({ initialToken }) => {
                     onChange={e => setConfirmPassword(e.target.value)}
                     placeholder="••••••••"
                     required
-                    className="w-full px-3 py-2.5 rounded-lg border border-border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+                    className={`w-full px-3 py-2.5 rounded-lg border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all ${confirmPassword && confirmPassword !== password ? 'border-destructive' : 'border-border'}`}
                     data-testid="input-confirm-password"
                   />
+                  {confirmPassword && confirmPassword !== password && <p className="mt-1 text-[11px] text-destructive">Passwords don't match</p>}
                 </div>
               )}
 

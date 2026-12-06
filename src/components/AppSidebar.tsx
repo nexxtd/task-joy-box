@@ -12,6 +12,7 @@ import NotificationBell from '@/components/NotificationBell';
 import { preloadAppPage } from '@/lib/appPages';
 import { useResizablePanelWidth } from '@/hooks/useResizablePanelWidth';
 import { useFeatureEnabled } from '@/hooks/usePublicSettings';
+import { usePetEnabled } from '@/components/mascot/useXp';
 
 const AppSidebar: React.FC = () => {
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -58,6 +59,7 @@ const AppSidebar: React.FC = () => {
     return () => window.removeEventListener('orgs-refresh', handler);
   }, [fetchManagedOrgs]);
 
+  const petEnabled = usePetEnabled();
   const navItems = [
     { icon: LayoutDashboard, label: T.nav_dashboard, path: '/' },
     { icon: FolderKanban, label: T.nav_projects, path: '/projects' },
@@ -74,7 +76,7 @@ const AppSidebar: React.FC = () => {
 
   const bottomItems = [
     { icon: CreditCard, label: T.nav_pricing, path: '/pricing' },
-    { icon: Smile, label: t('Pet'), path: '/mascot' },
+    ...(petEnabled ? [{ icon: Smile, label: t('Pet'), path: '/mascot' }] : []),
     { icon: Settings, label: T.nav_settings, path: '/settings' },
   ];
 

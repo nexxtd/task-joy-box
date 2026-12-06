@@ -2,13 +2,26 @@
 // per-recipient variables, send yourself a test, then send to everyone.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { Loader2, Send } from 'lucide-react';
+import { Copy, Loader2, Send } from 'lucide-react';
+import { PillSwitch } from '@/components/settings/SettingsUI';
 import { toast } from '@/hooks/use-toast';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AdminBadge, AdminCard, AdminPageHeader, adminCls } from './AdminUI';
 
 const VARIABLES = ['{{name}}', '{{first_name}}', '{{email}}', '{{tier}}', '{{status}}'];
+const DRAFT_KEY = 'admin-broadcast-draft';
+
+// Starting points; every field stays editable after picking one.
+const TEMPLATES: { id: string; label: string; subject: string; message: string; ctaLabel?: string; ctaPath?: string; tier?: string; activeWithin?: string }[] = [
+  { id: 'update', label: 'Product update', subject: 'New in My Planner: {{tier}} gets an upgrade', message: 'Hi {{first_name}},\n\nWe just shipped something new:\n\n**What changed**\n- \n\nLet us know what you think by replying to this email.', ctaLabel: "See what's new", ctaPath: '/whats-new' },
+  { id: 'winback', label: 'Win back inactive users', subject: 'We saved your spot, {{first_name}}', message: 'Hi {{first_name}},\n\nIt has been a while. Your tasks, notes and your pet are right where you left them.\n\nPick one small task today and your streak starts again.', ctaLabel: 'Open My Planner', ctaPath: '/', activeWithin: 'inactive_30d' },
+  { id: 'upgrade', label: 'Upgrade offer', subject: 'Unlock more with Pro', message: 'Hi {{first_name}},\n\nYou have been getting a lot done on the Free plan. Pro adds the AI assistant, unlimited projects and more.\n\n**This week only:** use code below at checkout.', ctaLabel: 'See plans', ctaPath: '/pricing', tier: 'free' },
+  { id: 'maintenance', label: 'Planned maintenance', subject: 'Planned maintenance this week', message: 'Hi {{first_name}},\n\nWe will be doing planned maintenance on **DATE** from **TIME** for about 30 minutes. The app may be unavailable during that window.\n\nNo action is needed and your data is safe.' },
+];
+
+type Draft = { subject: string; message: string; greeting: boolean; ctaLabel: string; ctaUrl: string };
+const readDraft = (): Partial<Draft> => { try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}'); } catch { return {}; } };
 
 const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div><label className={adminCls.label}>{label}</label>{children}</div>
@@ -20,10 +33,17 @@ const AdminEmailSection: React.FC = () => {
   const [verified, setVerified] = useState('all');
   const [activeWithin, setActiveWithin] = useState('all');
   const [search, setSearch] = useState('');
+  const [joinedWithin, setJoinedWithin] = useState('all');
+  const [respectOptOut, setRespectOptOut] = useState(true);
+  const [exclude, setExclude] = useState('');
+  const [draft] = useState(readDraft);
+  const [greeting, setGreeting] = useState(draft.greeting ?? false);
+  const [ctaLabel, setCtaLabel] = useState(draft.ctaLabel ?? '');
+  const [ctaUrl, setCtaUrl] = useState(draft.ctaUrl ?? '');
   const [audience, setAudience] = useState<{ total: number; breakdown: Record<string, number>; sample: any[]; capped?: boolean } | null>(null);
   const [audienceLoading, setAudienceLoading] = useState(false);
-  const [subject, setSubject] = useState('');
-  const [message, setMessage] = useState('Hi {{name}},\n\n');
+  const [subject, setSubject] = useState(draft.subject ?? '');
+  const [message, setMessage] = useState(draft.message ?? 'Hi {{first_name}},\n\n');
   const [testEmail, setTestEmail] = useState('');
   const [sending, setSending] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -31,16 +51,47 @@ const AdminEmailSection: React.FC = () => {
   const [history, setHistory] = useState<any[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const filters = { tier, status, verified, activeWithin, search };
+  const filters = { tier, status, verified, activeWithin, search, joinedWithin, respectOptOut, exclude };
+  const style = { greeting, ctaLabel, ctaUrl: ctaUrl.trim() };
+  const ctaInvalid = !!ctaUrl.trim() && !/^https?:\/\/\S+$/i.test(ctaUrl.trim());
+
+  // Keep the draft across reloads until it is sent.
+  useEffect(() => {
+    const t = setTimeout(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ subject, message, greeting, ctaLabel, ctaUrl })); } catch { /* full */ } }, 400);
+    return () => clearTimeout(t);
+  }, [subject, message, greeting, ctaLabel, ctaUrl]);
+
+  const applyTemplate = async (id: string) => {
+    const t = TEMPLATES.find(x => x.id === id);
+    if (!t) return;
+    if ((subject.trim() || message.trim().length > 25) && !(await confirmDialog('Replace the current subject and message with this template?'))) return;
+    setSubject(t.subject); setMessage(t.message);
+    if (t.ctaPath) { setCtaLabel(t.ctaLabel || ''); setCtaUrl(window.location.origin + t.ctaPath); } else { setCtaLabel(''); setCtaUrl(''); }
+    if (t.tier) setTier(t.tier);
+    if (t.activeWithin) setActiveWithin(t.activeWithin);
+  };
+
+  const reuse = (h: any) => {
+    setSubject(h.subject || ''); setMessage(h.message || '');
+    try {
+      const f = JSON.parse(h.audienceFilter || '{}');
+      if (f.tier) setTier(f.tier); if (f.status) setStatus(f.status); if (f.verified) setVerified(f.verified);
+      if (f.activeWithin) setActiveWithin(f.activeWithin); setSearch(f.search || ''); setJoinedWithin(f.joinedWithin || 'all');
+      setRespectOptOut(f.respectOptOut !== false); setExclude(Array.isArray(f.exclude) ? f.exclude.join(', ') : '');
+      if (f.style) { setGreeting(!!f.style.greeting); setCtaLabel(f.style.ctaLabel || ''); setCtaUrl(f.style.ctaUrl || ''); }
+    } catch { /* old rows have no filter */ }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    toast({ title: 'Loaded into the editor', description: 'Check the audience before sending again.' });
+  };
 
   const fetchAudience = useCallback(async () => {
     setAudienceLoading(true);
     try {
-      const q = new URLSearchParams({ tier, status, verified, activeWithin, search });
+      const q = new URLSearchParams({ tier, status, verified, activeWithin, search, joinedWithin, respectOptOut: String(respectOptOut), exclude });
       const res = await fetch(`/api/admin/email-audience?${q.toString()}`, { credentials: 'include' });
       if (res.ok) setAudience(await res.json());
     } catch { /* keep last */ } finally { setAudienceLoading(false); }
-  }, [tier, status, verified, activeWithin, search]);
+  }, [tier, status, verified, activeWithin, search, joinedWithin, respectOptOut, exclude]);
 
   const fetchHistory = useCallback(async () => {
     try {
@@ -82,7 +133,7 @@ const AdminEmailSection: React.FC = () => {
     try {
       const res = await fetch('/api/admin/broadcast-test', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-        body: JSON.stringify({ ...filters, subject, message, testEmail: testEmail.trim() }),
+        body: JSON.stringify({ ...filters, ...style, subject, message, testEmail: testEmail.trim() }),
       });
       const d = await res.json().catch(() => ({}));
       if (res.ok) toast({ title: 'Test sent', description: `Preview sent to ${testEmail.trim()}` });
@@ -94,6 +145,7 @@ const AdminEmailSection: React.FC = () => {
 
   const sendBroadcast = async () => {
     if (!subject.trim() || !message.trim()) { toast({ title: 'Subject and message are required', variant: 'destructive' }); return; }
+    if (ctaInvalid) { toast({ title: 'The button link must start with https://', variant: 'destructive' }); return; }
     const total = audience?.total || 0;
     if (total === 0) { toast({ title: 'No users match this audience', variant: 'destructive' }); return; }
     if (!(await confirmDialog(`Send this email to ${total} user${total === 1 ? '' : 's'}? This cannot be undone.`))) return;
@@ -102,10 +154,10 @@ const AdminEmailSection: React.FC = () => {
     try {
       const res = await fetch('/api/admin/broadcast-email', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-        body: JSON.stringify({ ...filters, subject, message }),
+        body: JSON.stringify({ ...filters, ...style, subject, message }),
       });
       const d = await res.json().catch(() => ({}));
-      if (res.ok) { setResult(d); toast({ title: 'Broadcast sent', description: `Sent to ${d.sent}/${d.total}` }); void fetchHistory(); }
+      if (res.ok) { setResult(d); try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ } toast({ title: 'Broadcast sent', description: `Sent to ${d.sent}/${d.total}` }); void fetchHistory(); }
       else toast({ title: 'Broadcast not sent', description: d.error || 'Failed to send broadcast', variant: 'destructive' });
     } catch {
       toast({ title: 'Server error', variant: 'destructive' });
@@ -175,9 +227,32 @@ const AdminEmailSection: React.FC = () => {
                 </Select>
               </Field>
             </div>
-            <Field label="Name or email contains (optional)">
-              <input type="text" placeholder="e.g. gmail.com or Alex" value={search} onChange={e => setSearch(e.target.value)} className={adminCls.input} />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Signed up">
+                <Select value={joinedWithin} onValueChange={setJoinedWithin}>
+                  <SelectTrigger className="h-9 w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Any time</SelectItem>
+                    <SelectItem value="7d">In the last 7 days</SelectItem>
+                    <SelectItem value="30d">In the last 30 days</SelectItem>
+                    <SelectItem value="90d">In the last 90 days</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Name or email contains (optional)">
+                <input type="text" placeholder="e.g. gmail.com or Alex" value={search} onChange={e => setSearch(e.target.value)} className={adminCls.input} />
+              </Field>
+            </div>
+            <Field label="Leave out these emails (optional)">
+              <textarea rows={2} placeholder="Comma or line separated, e.g. team@acme.com" value={exclude} onChange={e => setExclude(e.target.value)} className={`${adminCls.input} resize-y`} />
             </Field>
+            <label className="flex items-start justify-between gap-3 rounded-lg border border-border/60 p-3">
+              <span>
+                <span className="block text-sm font-medium">Skip users who turned off emails</span>
+                <span className="block text-xs text-muted-foreground">Respects Settings &gt; Notifications &gt; Email notifications. Only turn off for legal or security notices.</span>
+              </span>
+              <PillSwitch checked={respectOptOut} onChange={() => setRespectOptOut(v => !v)} label="Skip users who turned off emails" />
+            </label>
             <div className="flex min-h-[24px] flex-wrap items-center gap-2">
               <AdminBadge>Free {audience?.breakdown.free || 0}</AdminBadge>
               <AdminBadge tone="warning">Premium {audience?.breakdown.premium || 0}</AdminBadge>
@@ -195,8 +270,16 @@ const AdminEmailSection: React.FC = () => {
           </div>
         </AdminCard>
 
-        <AdminCard title="2. Write and send" description="Plain text; line breaks are kept. Variables are filled in per recipient.">
+        <AdminCard title="2. Write and send" description="Line breaks are kept, **text** becomes bold and links become clickable. Variables are filled in per recipient.">
           <div className="space-y-4">
+            <div>
+              <label className={adminCls.label}>Start from a template</label>
+              <div className="flex flex-wrap gap-1.5">
+                {TEMPLATES.map(t => (
+                  <button key={t.id} type="button" onClick={() => applyTemplate(t.id)} className="rounded-full border border-border/70 px-3 py-1 text-xs font-medium transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary">{t.label}</button>
+                ))}
+              </div>
+            </div>
             <Field label="Subject">
               <input type="text" maxLength={200} placeholder="e.g. A new Pro feature is live" value={subject} onChange={e => setSubject(e.target.value)} className={adminCls.input} />
             </Field>
@@ -214,10 +297,27 @@ const AdminEmailSection: React.FC = () => {
                 placeholder={'Hi {{name}},\n\nWe just shipped something for {{tier}} users...'} className={`${adminCls.input} resize-y`} />
               <p className={adminCls.hint}>{message.length}/20000</p>
             </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1.4fr]">
+              <Field label="Button text (optional)">
+                <input type="text" maxLength={60} placeholder="e.g. Open My Planner" value={ctaLabel} onChange={e => setCtaLabel(e.target.value)} className={adminCls.input} />
+              </Field>
+              <Field label="Button link">
+                <input type="url" placeholder="https://…" value={ctaUrl} onChange={e => setCtaUrl(e.target.value)} className={`${adminCls.input} ${ctaInvalid ? 'border-destructive' : ''}`} />
+              </Field>
+            </div>
+            {ctaInvalid && <p className="-mt-2 text-xs text-destructive">The link must start with https:// or http://.</p>}
+            <label className="flex items-center justify-between gap-3 text-sm">
+              <span>Add "Hi name," above the message <span className="text-xs text-muted-foreground">(leave off if your message already greets them)</span></span>
+              <PillSwitch checked={greeting} onChange={() => setGreeting(v => !v)} label="Add greeting" />
+            </label>
             <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
               <p className="mb-1 text-xs font-medium text-muted-foreground">Preview for the first recipient</p>
               <p className="text-sm font-medium">{preview(subject) || <span className="font-normal text-muted-foreground">Subject…</span>}</p>
-              <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{preview(message) || 'Message…'}</p>
+              {greeting && <p className="mt-1 text-sm text-muted-foreground">Hi {preview('{{name}}')},</p>}
+              <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{preview(message).replace(/\*\*(.+?)\*\*/g, '$1') || 'Message…'}</p>
+              {ctaUrl.trim() && !ctaInvalid && (
+                <span className="btn-gradient mt-3 inline-flex rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white">{ctaLabel.trim() || 'Open the app'}</span>
+              )}
             </div>
             <div className="flex gap-2">
               <input type="email" placeholder="Send a test to (your email)" value={testEmail} onChange={e => setTestEmail(e.target.value)} className={`${adminCls.input} flex-1`} />
@@ -239,7 +339,7 @@ const AdminEmailSection: React.FC = () => {
         </AdminCard>
       </div>
 
-      <AdminCard title="Sent broadcasts" description="A record of past sends and how many were delivered." padded={false}>
+      <AdminCard title="Sent broadcasts" description="Past sends and how many were delivered. Reuse loads one back into the editor." padded={false}>
         {history.length === 0 ? (
           <p className="px-5 py-6 text-sm text-muted-foreground">Nothing sent yet.</p>
         ) : (
@@ -251,6 +351,7 @@ const AdminEmailSection: React.FC = () => {
                   <p className="text-xs text-muted-foreground">{h.createdAt ? format(new Date(h.createdAt), 'MMM d, HH:mm') : ''}</p>
                 </div>
                 <span className="text-xs tabular-nums text-muted-foreground">{h.sentCount}/{h.recipientCount} sent{h.failedCount ? ` · ${h.failedCount} failed` : ''}</span>
+                <button type="button" onClick={() => reuse(h)} className={adminCls.btnGhost} title="Load this email and its audience into the editor"><Copy className="h-3.5 w-3.5" /> Reuse</button>
               </li>
             ))}
           </ul>

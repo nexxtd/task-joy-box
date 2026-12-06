@@ -62,11 +62,17 @@ export function PillSwitch({
       disabled={disabled}
       onClick={onChange}
       className={cn(
-        'relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 disabled:opacity-60',
-        checked ? 'bg-primary' : 'bg-muted-foreground/25',
+        'relative inline-block h-6 w-11 flex-shrink-0 overflow-hidden rounded-full p-0 align-middle transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60',
+        checked ? 'bg-gradient-to-r from-primary to-primary/80 shadow-inner' : 'bg-muted-foreground/25',
       )}
     >
-      <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200', checked ? 'translate-x-5' : 'translate-x-0.5')} />
+      <span
+        aria-hidden
+        className={cn(
+          'absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow-md transition-transform duration-200 ease-out',
+          checked ? 'translate-x-[22px]' : 'translate-x-0.5',
+        )}
+      />
     </button>
   );
 }

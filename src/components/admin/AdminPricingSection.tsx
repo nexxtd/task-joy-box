@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import { PillSwitch } from '@/components/settings/SettingsUI';
-import { CustomDatePicker, CustomSelect } from '@/components/shared/CustomPickers';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { cn } from '@/lib/utils';
 
@@ -15,10 +14,6 @@ interface Content { headline: string; subheadline: string; plans: Record<Tier, P
 interface CurrencyRow {
   code: string; symbol: string; rate: number; enabled: boolean; overrides: Record<string, number>;
   converted: Record<string, number>; auto: Record<string, number>; source: string; updatedAt: string | null;
-}
-interface Coupon {
-  id: number; code: string; discountType: string; discountValue: number; maxUses: number | null; usedCount: number;
-  expiresAt: string | null; active: boolean; duration: string | null; durationMonths: number | null; allowedPlans: string | null; restrictedToPlan: string | null; oneTimePerUser: boolean;
 }
 
 const COMBOS: Array<[string, string]> = [['premium:monthly', 'Premium / mo'], ['premium:yearly', 'Premium / yr'], ['pro:monthly', 'Pro / mo'], ['pro:yearly', 'Pro / yr']];
@@ -52,10 +47,9 @@ const SaveButton: React.FC<{ onClick: () => void; saving: boolean; label?: strin
   </button>
 );
 
-const emptyCoupon = { code: '', discountType: 'percentage', discountValue: '20', plans: [] as string[], duration: 'once', durationMonths: '3', expiresAt: '', maxUses: '', active: true, oneTimePerUser: true };
 
 // Last server answer, kept for the session so reopening the section paints at once.
-let pricingCache: { d: any; c: Coupon[] } | null = null;
+let pricingCache: { d: any } | null = null;
 const toPriceDraft = (d: any) => ({
   premium: { monthly: String(d.prices.premium.monthly), yearly: String(d.prices.premium.yearly) },
   pro: { monthly: String(d.prices.pro.monthly), yearly: String(d.prices.pro.yearly) },
@@ -67,22 +61,18 @@ export const AdminPricingSection: React.FC = () => {
   const [defaults, setDefaults] = useState<Content | null>(pricingCache?.d.defaults ?? null);
   const [prices, setPrices] = useState<Record<'premium' | 'pro', Record<Period, string>> | null>(pricingCache ? toPriceDraft(pricingCache.d) : null);
   const [currencies, setCurrencies] = useState<CurrencyRow[]>(pricingCache?.d.currencies ?? []);
-  const [coupons, setCoupons] = useState<Coupon[]>(pricingCache?.c ?? []);
   const [saving, setSaving] = useState<string | null>(null);
   const [overrideDraft, setOverrideDraft] = useState<Record<string, string>>({});
-  const [couponForm, setCouponForm] = useState<typeof emptyCoupon | null>(null);
-  const [editingCouponId, setEditingCouponId] = useState<number | null>(null);
 
   const load = async () => {
     if (!pricingCache) setLoading(true);
     try {
-      const [d, c] = await Promise.all([api<any>('/api/pricing/admin'), api<Coupon[]>('/api/pricing/admin/coupons')]);
-      pricingCache = { d, c };
+      const d = await api<any>('/api/pricing/admin');
+      pricingCache = { d };
       setContent(d.content);
       setDefaults(d.defaults || null);
       setPrices(toPriceDraft(d));
       setCurrencies(d.currencies);
-      setCoupons(c);
     } catch (e: any) {
       toast({ title: 'Could not load pricing settings', description: e?.message, variant: 'destructive' });
     } finally { setLoading(false); }
@@ -133,49 +123,6 @@ export const AdminPricingSection: React.FC = () => {
       setCurrencies(d.currencies);
       setOverrideDraft((o) => { const n = { ...o }; delete n[key]; return n; });
     }, raw === '' ? 'Override removed' : 'Override saved');
-  };
-
-  const openCoupon = (c?: Coupon) => {
-    if (!c) { setEditingCouponId(null); setCouponForm({ ...emptyCoupon }); return; }
-    setEditingCouponId(c.id);
-    setCouponForm({
-      code: c.code, discountType: c.discountType === 'percentage' ? 'percentage' : 'fixed', discountValue: String(c.discountValue),
-      plans: (c.allowedPlans || c.restrictedToPlan || '').split(/[\s,]+/).filter((p) => p === 'premium' || p === 'pro'),
-      duration: c.duration || 'once', durationMonths: String(c.durationMonths || 3), expiresAt: c.expiresAt ? c.expiresAt.slice(0, 10) : '',
-      maxUses: c.maxUses ? String(c.maxUses) : '', active: c.active, oneTimePerUser: c.oneTimePerUser,
-    });
-  };
-
-  const saveCoupon = () => couponForm && run('coupon', async () => {
-    const body = {
-      code: couponForm.code, discountType: couponForm.discountType, discountValue: Number(couponForm.discountValue),
-      allowedPlans: couponForm.plans, duration: couponForm.duration, durationMonths: Number(couponForm.durationMonths),
-      expiresAt: couponForm.expiresAt ? new Date(couponForm.expiresAt + 'T23:59:59').toISOString() : null,
-      maxUses: couponForm.maxUses ? Number(couponForm.maxUses) : null, active: couponForm.active, oneTimePerUser: couponForm.oneTimePerUser,
-    };
-    if (editingCouponId) {
-      const row = await api<Coupon>('/api/pricing/admin/coupons/' + editingCouponId, 'PATCH', body);
-      setCoupons((cs) => cs.map((c) => (c.id === row.id ? row : c)));
-    } else {
-      const row = await api<Coupon>('/api/pricing/admin/coupons', 'POST', body);
-      setCoupons((cs) => [row, ...cs]);
-    }
-    setCouponForm(null);
-    setEditingCouponId(null);
-  }, editingCouponId ? 'Coupon updated' : 'Coupon created');
-
-  const deleteCoupon = async (c: Coupon) => {
-    if (!(await confirmDialog({ title: 'Delete ' + c.code + '?', description: c.usedCount > 0 ? 'This code has been used, so it will be switched off instead of deleted.' : 'This cannot be undone.', confirmLabel: 'Delete' }))) return;
-    const prev = coupons;
-    setCoupons(coupons.filter((x) => x.id !== c.id));
-    try {
-      const r = await api<any>('/api/pricing/admin/coupons/' + c.id, 'DELETE');
-      if (r.deactivated) setCoupons(prev.map((x) => (x.id === c.id ? { ...x, active: false } : x)));
-      toast({ title: r.deactivated ? 'Coupon switched off' : 'Coupon deleted' });
-    } catch (e: any) {
-      setCoupons(prev);
-      toast({ title: 'Could not delete', description: e?.message, variant: 'destructive' });
-    }
   };
 
   if (loading && !content) return <div className={card}><p className="text-sm text-muted-foreground">Loading current prices and plan text…</p></div>;
@@ -255,7 +202,7 @@ export const AdminPricingSection: React.FC = () => {
 
       {/* Page content */}
       <section className={card}>
-        <SectionTitle title="Pricing page" hint="Headline, plan cards and FAQ." action={<SaveButton onClick={saveContent} saving={saving === 'content'} />} />
+        <SectionTitle title="Pricing page text" hint="Headline, plan cards and the short FAQ at the bottom of the pricing page. The help centre FAQ is edited in Content > Help centre FAQ." action={<SaveButton onClick={saveContent} saving={saving === 'content'} />} />
         <div className="grid gap-3 md:grid-cols-2">
           <label className="text-xs text-muted-foreground">Headline<input className={cn(input, 'mt-1')} value={content.headline} onChange={(e) => setContent({ ...content, headline: e.target.value })} /></label>
           <label className="text-xs text-muted-foreground">Sub-headline<input className={cn(input, 'mt-1')} value={content.subheadline} onChange={(e) => setContent({ ...content, subheadline: e.target.value })} /></label>
@@ -273,7 +220,7 @@ export const AdminPricingSection: React.FC = () => {
         </div>
         <div className="mt-5">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-xs font-semibold text-muted-foreground">FAQ</p>
+            <p className="text-xs font-semibold text-muted-foreground">Pricing page FAQ ({content.faq.length}/20)</p>
             <button onClick={() => setContent({ ...content, faq: [...content.faq, { q: '', a: '' }] })} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><Plus className="h-3.5 w-3.5" /> Add question</button>
           </div>
           <div className="space-y-2">
@@ -324,82 +271,9 @@ export const AdminPricingSection: React.FC = () => {
         </div>
       </section>
 
-      {/* Coupons */}
-      <section className={card}>
-        <SectionTitle title="Coupons" hint="One code per purchase; the bigger discount wins. Referral and creator codes are managed in Referrals."
-          action={!couponForm && <button onClick={() => openCoupon()} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"><Plus className="h-4 w-4" /> New coupon</button>} />
-        {couponForm && (
-          <div className="mb-4 space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-4 animate-in fade-in duration-150 motion-reduce:animate-none">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="text-xs text-muted-foreground">Code<input className={cn(input, 'mt-1 uppercase')} value={couponForm.code} disabled={!!editingCouponId} onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })} /></label>
-              <div className="text-xs text-muted-foreground">Type
-                <CustomSelect className="mt-1 w-full" value={couponForm.discountType} onChange={(v) => setCouponForm({ ...couponForm, discountType: v })}
-                  options={[{ value: 'percentage', label: 'Percent off' }, { value: 'fixed', label: 'Amount off (USD)' }]} />
-              </div>
-              <label className="text-xs text-muted-foreground">{couponForm.discountType === 'percentage' ? 'Percent' : 'Amount (USD)'}<input inputMode="numeric" className={cn(input, 'mt-1')} value={couponForm.discountValue} onChange={(e) => setCouponForm({ ...couponForm, discountValue: e.target.value.replace(/[^0-9]/g, '') })} /></label>
-              <div className="text-xs text-muted-foreground">Duration
-                <CustomSelect className="mt-1 w-full" value={couponForm.duration} onChange={(v) => setCouponForm({ ...couponForm, duration: v })}
-                  options={[{ value: 'once', label: 'Once' }, { value: 'months', label: 'Several months' }, { value: 'forever', label: 'Forever' }]} />
-              </div>
-              {couponForm.duration === 'months' && (
-                <label className="text-xs text-muted-foreground">Months<input inputMode="numeric" className={cn(input, 'mt-1')} value={couponForm.durationMonths} onChange={(e) => setCouponForm({ ...couponForm, durationMonths: e.target.value.replace(/[^0-9]/g, '') })} /></label>
-              )}
-              <div className="text-xs text-muted-foreground">Expires
-                <CustomDatePicker className="mt-1" value={couponForm.expiresAt} clearable placeholder="Never" onChange={(v) => setCouponForm({ ...couponForm, expiresAt: v })} />
-              </div>
-              <label className="text-xs text-muted-foreground">Max uses<input inputMode="numeric" className={cn(input, 'mt-1')} placeholder="Unlimited" value={couponForm.maxUses} onChange={(e) => setCouponForm({ ...couponForm, maxUses: e.target.value.replace(/[^0-9]/g, '') })} /></label>
-              <div className="text-xs text-muted-foreground">Plans
-                <div className="mt-1 flex gap-1.5">
-                  {(['premium', 'pro'] as const).map((p) => {
-                    const on = couponForm.plans.includes(p);
-                    return (
-                      <button key={p} type="button" aria-pressed={on}
-                        onClick={() => setCouponForm({ ...couponForm, plans: on ? couponForm.plans.filter((x) => x !== p) : [...couponForm.plans, p] })}
-                        className={cn('rounded-lg border px-3 py-2 text-sm capitalize transition-colors', on ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-muted')}>
-                        {p}
-                      </button>
-                    );
-                  })}
-                </div>
-                <span className="mt-1 block text-[11px]">{couponForm.plans.length ? '' : 'All paid plans'}</span>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-5 text-sm">
-              <div className="flex items-center gap-2"><PillSwitch checked={couponForm.active} onChange={() => setCouponForm({ ...couponForm, active: !couponForm.active })} label="Active" /> Active</div>
-              <div className="flex items-center gap-2"><PillSwitch checked={couponForm.oneTimePerUser} onChange={() => setCouponForm({ ...couponForm, oneTimePerUser: !couponForm.oneTimePerUser })} label="Once per person and device" /> Once per person and device</div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => { setCouponForm(null); setEditingCouponId(null); }} className="rounded-lg border border-border px-3.5 py-2 text-sm font-medium hover:bg-muted">Cancel</button>
-              <SaveButton onClick={saveCoupon} saving={saving === 'coupon'} label={editingCouponId ? 'Save coupon' : 'Create coupon'} />
-            </div>
-          </div>
-        )}
-        {coupons.length === 0 ? <p className="text-sm text-muted-foreground">No coupons yet.</p> : (
-          <ul className="divide-y divide-border">
-            {coupons.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">
-                    <span className="font-mono">{c.code}</span>
-                    {!c.active && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">Off</span>}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {c.discountType === 'percentage' ? c.discountValue + '% off' : '$' + c.discountValue + ' off'}
-                    {' · '}{c.duration === 'forever' ? 'forever' : c.duration === 'months' ? c.durationMonths + ' months' : 'once'}
-                    {' · '}{(c.allowedPlans || c.restrictedToPlan) ? (c.allowedPlans || c.restrictedToPlan) : 'all plans'}
-                    {' · '}used {c.usedCount}{c.maxUses ? '/' + c.maxUses : ''}
-                    {c.expiresAt ? ' · expires ' + fmtDate(c.expiresAt) : ''}
-                  </p>
-                </div>
-                <div className="flex gap-1">
-                  <button onClick={() => openCoupon(c)} className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted">Edit</button>
-                  <button aria-label={'Delete ' + c.code} onClick={() => deleteCoupon(c)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <p className="text-xs text-muted-foreground">
+        Coupons live in Revenue &gt; Coupons. What each plan can use (limits) is set in Revenue &gt; Plans and limits; the plan card text above is only what the pricing page shows.
+      </p>
     </div>
   );
 };

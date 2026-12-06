@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { notifyToast as appToast } from '@/components/shared/confirmDialog';
-import { X, Send, Loader2, Paperclip, Download, Image as ImageIcon, FileText, Scaling } from 'lucide-react';
-import { format } from 'date-fns';
+import { X, Send, Loader2, Paperclip, Download, Image as ImageIcon, FileText, Scaling, Upload, Headphones, User as UserIcon, CheckCircle2 } from 'lucide-react';
+import { format, isSameDay, isToday, isYesterday } from 'date-fns';
+import AutoGrowTextarea from '@/components/shared/AutoGrowTextarea';
+import { useFileDrop } from '@/lib/chatFiles';
 
 export interface TicketMessage {
   id: number;
@@ -49,12 +51,6 @@ interface Props {
   embedded?: boolean;
 }
 
-const TYPE_COLORS: Record<string, string> = {
-  suggestion: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
-  bug: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
-  report: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300',
-  support: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
-};
 
 export const TicketConversation: React.FC<Props> = ({
   ticket,
@@ -143,22 +139,29 @@ export const TicketConversation: React.FC<Props> = ({
     await onSendMessage(trimmed, fileToSend);
   };
 
-  const handleKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const handleKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
     }
   };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0] || null;
-    if (f) {
-      if (f.size > 25 * 1024 * 1024) {
-        appToast('File too large. Max 25MB');
-        return;
-      }
-      setSelectedFile(f);
+  const pickFile = useCallback((f: File | null | undefined) => {
+    if (!f) return;
+    if (f.size > 25 * 1024 * 1024) {
+      appToast('File too large. Max 25MB');
+      return;
     }
+    setSelectedFile(f);
+  }, []);
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    pickFile(e.target.files?.[0]);
+    e.target.value = '';
+  };
+  // Paste a screenshot straight into the message box.
+  const handlePaste = (e: React.ClipboardEvent) => {
+    const file = Array.from(e.clipboardData.files || [])[0];
+    if (file) { e.preventDefault(); pickFile(file); }
   };
 
   const isImageAttachment = (msg: TicketMessage) => {
@@ -168,92 +171,145 @@ export const TicketConversation: React.FC<Props> = ({
   };
 
   const isClosed = ticket.status === 'closed';
+  const drop = useFileDrop(files => pickFile(files[0]), { disabled: isClosed || sending });
+  const dayLabel = (d: Date) => (isToday(d) ? 'Today' : isYesterday(d) ? 'Yesterday' : format(d, 'EEE, MMM d'));
   const isCurrentUserMessage = (msg: TicketMessage) =>
     viewAs === 'user' ? msg.senderType === 'user' : msg.senderType === 'staff';
   const headerLabel = viewAs === 'admin' ? ticket.userName || 'User' : 'Support Team';
 
   const conversationPanel = (
     <div
-      className="bg-card border border-border/60 rounded-xl shadow-lg flex flex-col min-h-0 overflow-hidden relative"
+      className="bg-card border border-border/60 rounded-2xl shadow-2xl flex flex-col min-h-0 overflow-hidden relative"
       style={{ width: leftPanel ? undefined : size.w, height: size.h, maxWidth: 'calc(100vw - 32px)', maxHeight: 'calc(100vh - 32px)' }}
+      {...drop.bind}
     >
-      {/* Resize handle — top left, drag to resize */}
-      <button
-        onPointerDown={startResize}
-        title="Drag to resize"
-        aria-label="Resize chat window"
-        className="absolute top-1 left-1 z-10 p-1.5 rounded-lg hover:bg-muted cursor-nwse-resize text-muted-foreground hover:text-foreground transition-colors touch-none"
-      >
-        <Scaling className="w-3.5 h-3.5" />
-      </button>
-      <div className="flex items-center justify-between pl-8 pr-4 py-3 border-b border-border flex-shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs font-mono text-muted-foreground flex-shrink-0">#{ticket.id}</span>
-          <span className={`text-[11px] font-medium capitalize px-2 py-0.5 rounded-md flex-shrink-0 ${TYPE_COLORS[ticket.type] || 'bg-muted text-muted-foreground'}`}>{ticket.type}</span>
-          {viewAs === 'admin' && onUserNameClick ? (
-            <button onClick={onUserNameClick} className="text-sm font-semibold text-primary hover:underline truncate">{headerLabel}</button>
-          ) : (
-            <span className="text-sm font-semibold truncate">{headerLabel}</span>
-          )}
+      {drop.dragging && (
+        <div className="absolute inset-0 z-20 m-2 rounded-xl border-2 border-dashed border-primary bg-primary/10 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 text-primary pointer-events-none">
+          <Upload className="w-6 h-6" />
+          <p className="text-sm font-semibold">Drop to attach</p>
         </div>
-        <div className="flex items-center gap-1.5 flex-shrink-0">
-          {viewAs === 'admin' && onCloseTicket && !isClosed && (
-            <button onClick={onCloseTicket} className="text-xs px-2.5 py-1 bg-destructive/10 text-destructive rounded-lg hover:bg-destructive/20 transition-colors font-medium">Close Ticket</button>
-          )}
-          <button onClick={onClose} aria-label="Close chat" className="p-1 hover:bg-muted rounded-lg transition-colors"><X className="w-4 h-4 text-muted-foreground" /></button>
+      )}
+      {/* Header: gradient band with who you're talking to, the ticket type and status. */}
+      <div className="relative bg-grad-accent text-white flex-shrink-0">
+        <button
+          onPointerDown={startResize}
+          title="Drag to resize"
+          aria-label="Resize chat window"
+          className="absolute top-1.5 left-1.5 z-10 p-1.5 rounded-lg hover:bg-white/15 cursor-nwse-resize text-white/80 hover:text-white transition-colors touch-none"
+        >
+          <Scaling className="w-3.5 h-3.5" />
+        </button>
+        <div className="flex items-center justify-between gap-2 pl-9 pr-3 pt-3 pb-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center flex-shrink-0">
+              {viewAs === 'admin' ? <UserIcon className="w-4 h-4" /> : <Headphones className="w-4 h-4" />}
+            </span>
+            <div className="min-w-0">
+              {viewAs === 'admin' && onUserNameClick ? (
+                <button onClick={onUserNameClick} className="block text-sm font-semibold hover:underline truncate">{headerLabel}</button>
+              ) : (
+                <span className="block text-sm font-semibold truncate">{headerLabel}</span>
+              )}
+              <span className="block text-[11px] text-white/80">
+                {isClosed ? 'Resolved' : viewAs === 'user' ? 'We usually reply within a day' : 'Open ticket'}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {viewAs === 'admin' && onCloseTicket && !isClosed && (
+              <button onClick={onCloseTicket} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 bg-white/15 rounded-lg hover:bg-white/25 transition-colors font-medium">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Close ticket
+              </button>
+            )}
+            <button onClick={onClose} aria-label="Close chat" className="p-1.5 hover:bg-white/15 rounded-lg transition-colors"><X className="w-4 h-4" /></button>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 px-3 pb-2.5 min-w-0">
+          <span className="text-[11px] font-mono text-white/80 flex-shrink-0">#{ticket.id}</span>
+          <span className="text-[11px] font-medium capitalize px-2 py-0.5 rounded-md bg-white/20 flex-shrink-0">{ticket.type}</span>
+          <p className="text-xs text-white/90 truncate" title={ticket.subject}>{ticket.subject}</p>
         </div>
       </div>
-      <div className="px-3 py-1.5 border-b border-border bg-muted/30 flex-shrink-0"><p className="text-xs text-muted-foreground truncate">{ticket.subject}</p></div>
-      <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-3 min-h-0">
-        {messages.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">No messages yet.</p>}
-        {messages.map(msg => {
+      <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 space-y-3 min-h-0 bg-gradient-to-b from-muted/30 to-transparent">
+        {messages.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">No messages yet. Say hello!</p>}
+        {messages.map((msg, i) => {
           const isMe = isCurrentUserMessage(msg);
+          const at = new Date(msg.createdAt);
+          const prev = messages[i - 1];
+          const newDay = !prev || !isSameDay(new Date(prev.createdAt), at);
+          const sameSender = !newDay && prev && prev.senderType === msg.senderType;
+          const name = msg.senderName || (msg.senderType === 'staff' ? 'Support' : 'You');
           return (
-            <div key={msg.id} className={`flex flex-col gap-0.5 ${isMe ? 'items-end' : 'items-start'}`}>
-              <div className="flex items-center gap-1"><span className="text-[10px] text-muted-foreground">{msg.senderName || (msg.senderType === 'staff' ? 'Support' : 'You')}</span></div>
-              <div className={`max-w-[80%] px-3 py-2 rounded-xl text-sm ${isMe ? 'bg-primary text-primary-foreground rounded-tr-sm' : 'bg-muted text-foreground rounded-tl-sm'}`}>
-                {msg.message && <div className="whitespace-pre-wrap break-words">{msg.message}</div>}
-                {msg.attachmentUrl && (
-                  <div className="mt-2">
-                    {isImageAttachment(msg) ? (
-                      <div className="block">
-                        <button onClick={() => setLightbox({ url: msg.attachmentUrl!, name: msg.attachmentName || 'image' })} className="block text-left">
-                          <img src={msg.attachmentUrl} alt={msg.attachmentName || 'image'} loading="lazy" decoding="async" className="max-w-[260px] max-h-[300px] rounded-lg border border-white/20 object-contain bg-black/5 cursor-zoom-in hover:opacity-90 transition-opacity" />
-                        </button>
-                        <span className="text-[11px] opacity-80 flex items-center gap-1 mt-1"><ImageIcon className="w-3 h-3" />{msg.attachmentName} {msg.attachmentSize ? `(${(msg.attachmentSize / 1024).toFixed(1)}KB)` : ''}</span>
+            <React.Fragment key={msg.id}>
+              {newDay && (
+                <div className="flex items-center gap-2 py-1" aria-hidden>
+                  <span className="h-px flex-1 bg-border" />
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{dayLabel(at)}</span>
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              )}
+              <div className={`flex gap-2 ${isMe ? 'flex-row-reverse' : 'flex-row'} ${sameSender ? '-mt-1.5' : ''}`}>
+                <span className={`w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center text-[11px] font-semibold ${sameSender ? 'invisible' : ''} ${isMe ? 'bg-primary/15 text-primary' : 'bg-muted text-foreground/70'}`} aria-hidden>
+                  {msg.senderType === 'staff' && viewAs === 'user' ? <Headphones className="w-3.5 h-3.5" /> : name.slice(0, 1).toUpperCase()}
+                </span>
+                <div className={`flex flex-col gap-0.5 min-w-0 max-w-[78%] ${isMe ? 'items-end' : 'items-start'}`}>
+                  {!sameSender && <span className="text-[10px] text-muted-foreground px-1">{name}</span>}
+                  <div className={`px-3 py-2 rounded-2xl text-sm shadow-sm ${isMe ? 'bg-primary text-primary-foreground rounded-tr-md' : 'bg-card border border-border/60 text-foreground rounded-tl-md'}`}>
+                    {msg.message && <div className="whitespace-pre-wrap break-words">{msg.message}</div>}
+                    {msg.attachmentUrl && (
+                      <div className={msg.message ? 'mt-2' : ''}>
+                        {isImageAttachment(msg) ? (
+                          <div className="block">
+                            <button onClick={() => setLightbox({ url: msg.attachmentUrl!, name: msg.attachmentName || 'image' })} className="block text-left">
+                              <img src={msg.attachmentUrl} alt={msg.attachmentName || 'image'} loading="lazy" decoding="async" className="max-w-[260px] max-h-[300px] rounded-lg border border-white/20 object-contain bg-black/5 cursor-zoom-in hover:opacity-90 transition-opacity" />
+                            </button>
+                            <span className="text-[11px] opacity-80 flex items-center gap-1 mt-1"><ImageIcon className="w-3 h-3" />{msg.attachmentName} {msg.attachmentSize ? `(${(msg.attachmentSize / 1024).toFixed(1)}KB)` : ''}</span>
+                          </div>
+                        ) : (
+                          <a href={msg.attachmentUrl} target="_blank" rel="noopener noreferrer" download={msg.attachmentName || undefined} className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium ${isMe ? 'bg-white/15 text-white hover:bg-white/20' : 'bg-background border border-border hover:bg-muted'} transition-colors`}>
+                            <FileText className="w-4 h-4 flex-shrink-0" /><span className="truncate">{msg.attachmentName || 'File'}</span>{msg.attachmentSize && <span className="opacity-70">({(msg.attachmentSize / 1024).toFixed(1)}KB)</span>}<Download className="w-3.5 h-3.5 ml-auto flex-shrink-0" />
+                          </a>
+                        )}
                       </div>
-                    ) : (
-                      <a href={msg.attachmentUrl} target="_blank" rel="noopener noreferrer" download={msg.attachmentName || undefined} className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium ${isMe ? 'bg-white/15 text-white hover:bg-white/20' : 'bg-background border border-border hover:bg-muted'} transition-colors`}>
-                        <FileText className="w-4 h-4 flex-shrink-0" /><span className="truncate">{msg.attachmentName || 'File'}</span>{msg.attachmentSize && <span className="opacity-70">({(msg.attachmentSize / 1024).toFixed(1)}KB)</span>}<Download className="w-3.5 h-3.5 ml-auto flex-shrink-0" />
-                      </a>
                     )}
                   </div>
-                )}
+                  <span className="text-[10px] text-muted-foreground px-1">{format(at, 'HH:mm')}</span>
+                </div>
               </div>
-              <span className="text-[10px] text-muted-foreground">{format(new Date(msg.createdAt), 'MMM d, HH:mm')}</span>
-            </div>
+            </React.Fragment>
           );
         })}
         <div ref={bottomRef} />
       </div>
-      <div className="p-3 border-t border-border flex-shrink-0">
+      <div className="p-3 border-t border-border flex-shrink-0 bg-card">
         {isClosed ? (
-          <p className="text-xs text-center text-muted-foreground py-1 italic">This ticket has been closed.</p>
+          <p className="text-xs text-center text-muted-foreground py-1">This ticket is resolved. Open a new request if you need more help.</p>
         ) : (
           <div className="space-y-2">
             {selectedFile && (
               <div className="flex items-center gap-2 bg-muted/50 border border-border rounded-xl px-3 py-2">
                 {previewUrl ? <img src={previewUrl} alt="preview" loading="lazy" decoding="async" className="w-10 h-10 rounded-lg object-cover border border-border" /> : <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center"><FileText className="w-5 h-5 text-muted-foreground" /></div>}
                 <div className="min-w-0 flex-1"><p className="text-xs font-medium truncate">{selectedFile.name}</p><p className="text-[11px] text-muted-foreground">{(selectedFile.size / 1024).toFixed(1)}KB</p></div>
-                <button onClick={() => { setSelectedFile(null); setPreviewUrl(null); if (fileInputRef.current) fileInputRef.current.value=''; }} className="p-1 hover:bg-muted rounded-lg"><X className="w-4 h-4 text-muted-foreground" /></button>
+                <button onClick={() => { setSelectedFile(null); setPreviewUrl(null); if (fileInputRef.current) fileInputRef.current.value=''; }} aria-label="Remove attachment" className="p-1 hover:bg-muted rounded-lg"><X className="w-4 h-4 text-muted-foreground" /></button>
               </div>
             )}
             <div className="flex items-end gap-2">
               <input ref={fileInputRef} type="file" accept="image/*,.pdf,.txt,.csv,.md,.zip,.doc,.docx" className="hidden" onChange={handleFileSelect} />
-              <button onClick={() => fileInputRef.current?.click()} disabled={sending} className="p-2 bg-muted border border-border rounded-xl hover:bg-muted/80 transition-colors flex-shrink-0" title="Attach image or file"><Paperclip className="w-4 h-4 text-muted-foreground" /></button>
-              <textarea value={input} onChange={e => setInput(e.target.value)} onKeyDown={handleKey} placeholder="Type a message…" rows={1} className="flex-1 bg-muted/50 border border-border rounded-xl px-3 py-2 text-sm resize-none outline-none focus:border-primary transition-colors" style={{ minHeight: 36, maxHeight: 100 }} />
-              <button onClick={handleSend} disabled={(!input.trim() && !selectedFile) || sending} className="p-2 bg-primary text-primary-foreground rounded-xl hover:opacity-90 transition-all disabled:opacity-50 flex-shrink-0">{sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}</button>
+              <button onClick={() => fileInputRef.current?.click()} disabled={sending} className="p-2.5 bg-muted border border-border rounded-xl hover:bg-muted/80 transition-colors flex-shrink-0" title="Attach image or file (or drag one in)" aria-label="Attach a file"><Paperclip className="w-4 h-4 text-muted-foreground" /></button>
+              <AutoGrowTextarea
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={handleKey}
+                onPaste={handlePaste}
+                placeholder="Type a message…"
+                aria-label="Message"
+                rows={1}
+                maxHeight={180}
+                className="flex-1 bg-muted/50 border border-border rounded-xl px-3 py-2 text-sm leading-5 outline-none focus:border-primary transition-colors"
+              />
+              <button onClick={handleSend} disabled={(!input.trim() && !selectedFile) || sending} aria-label="Send" className="btn-gradient p-2.5 rounded-xl flex-shrink-0">{sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}</button>
             </div>
+            <p className="text-[10px] text-muted-foreground">Enter to send · Shift+Enter for a new line · Drop or paste a file to attach</p>
           </div>
         )}
       </div>

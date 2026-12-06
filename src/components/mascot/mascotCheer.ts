@@ -1,5 +1,6 @@
 import type { XpSummary } from './useXp';
 import type { MascotMood } from '../../../shared/mascots';
+import { nextPetGoal } from './petGoals';
 
 /*
  * Mascot cheers: short, context-aware encouragement shown in a small bubble
@@ -72,28 +73,34 @@ export function cheerLine(d: CheerDetail, s: XpSummary | null, ctx: CheerCtx = {
   const hour = ctx.hour ?? new Date().getHours();
   const due = ctx.dueTodayOpen ?? 0;
   const left = due > 0 ? (due === 1 ? ' One left for today.' : ' ' + due + ' left for today.') : '';
+  // The pet always points at the next thing to do: today's next unfinished goal.
+  const goal = nextPetGoal(s);
+  const push = goal
+    ? ' Next goal: ' + goal.label.toLowerCase() + (goal.id === 'streak' ? '.' : ' (' + goal.done + '/' + goal.target + goal.unit + ').')
+    : " All of today's goals are done!";
   switch (d.kind) {
     case 'task': {
       const q = quote(d.title);
       return { mood: 'cheer', text: pick([
         (q ? q + ' done.' : 'Task done.') + ' Nice work!' + left,
         (q ? 'Crossed off ' + q + '.' : 'One more crossed off.') + left,
-        'Look at you go!' + (left || ' Keep the momentum.'),
+        'Look at you go!' + (left || push),
         (q ? q + ' is finished.' : 'Done and dusted.') + ' I knew you had it.' + left,
+        (q ? q + ' done!' : 'Task done!') + ' Ready for the next one?' + push,
       ]) };
     }
     case 'note':
       return { mood: 'cheer', text: pick([
         (d.title ? quote(d.title) + ' finished.' : 'Note finished.') + ' Your future self says thanks.',
         'Wrapped up that note. Clear head, clear page.',
-        'Note done! That idea is safe now.',
+        'Note done! That idea is safe now.' + push,
       ]) };
     case 'checklist':
       return { mood: 'cheer', text: pick(['Checklist cleared. Satisfying, right?', 'Every box ticked. Great job!', 'Checklist complete. On to the next one.']) };
     case 'focus-start':
       return { mood: 'focus', text: pick(["Let's focus. I'll keep you company.", 'Phones down, focus up. You got this.', 'Deep Focus on. One thing at a time.']) };
     case 'focus-done':
-      return { mood: 'cheer', text: (d.amount ? '+' + d.amount + ' XP. ' : '') + pick(['Focus session done. Take a breather.', 'That was solid focus. Proud of you.', 'Session complete. Stretch, sip some water.']) };
+      return { mood: 'cheer', text: (d.amount ? '+' + d.amount + ' XP. ' : '') + pick(['Focus session done. Take a breather.', 'That was solid focus. Proud of you.', 'Session complete. Stretch, sip some water.', 'Great session! Want to go for one more round?']) };
     case 'streak': {
       const n = s?.streak || 1;
       const milestone = [3, 7, 14, 30, 50, 100, 365].includes(n);
@@ -110,7 +117,12 @@ export function cheerLine(d: CheerDetail, s: XpSummary | null, ctx: CheerCtx = {
       return { mood: 'happy', text: (hour < 18 ? 'Welcome back!' : 'Good evening!') + (due ? ' ' + due + ' task' + (due === 1 ? '' : 's') + ' due today.' : '') + (s?.streakAtRisk ? ' One small win keeps your ' + s.streak + '-day streak.' : '') };
     case 'idle':
       if (s?.streakAtRisk) return { mood: 'focus', text: 'Your ' + s.streak + '-day streak needs one finished thing today. Got a quick one?' };
-      return { mood: 'calm', text: pick([due ? 'Pick the smallest of your ' + due + ' tasks? Starting is the hard part.' : 'How about a short Deep Focus session?', 'Quick check-in: what is one small thing you can finish now?', 'Still here cheering for you. One task at a time.']) };
+      return { mood: 'calm', text: pick([
+        due ? 'Pick the smallest of your ' + due + ' tasks? Starting is the hard part.' : 'How about a short Deep Focus session?',
+        'Quick check-in: what is one small thing you can finish now?',
+        goal ? "Let's hit today's goal: " + goal.label.toLowerCase() + (goal.id === 'streak' ? '.' : ' (' + goal.done + '/' + goal.target + goal.unit + ').') : 'You smashed every goal today. Rest or go for bonus XP?',
+        'Five focused minutes is all it takes to get rolling. Want to try?',
+      ]) };
     case 'visit': {
       const hit = VISIT_LINES.find(([p]) => (d.page || '').startsWith(p));
       return { mood: 'happy', text: hit ? pick(hit[1]) : pick(['Hi again!', 'I am right here if you need a boost.']) };

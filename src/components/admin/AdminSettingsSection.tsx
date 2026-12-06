@@ -65,7 +65,8 @@ const GroupCard: React.FC<{ group: SystemSettingGroup; settings: Record<string, 
   );
 };
 
-const AdminSettingsSection: React.FC<{ title: string; description: string; groupIds: string[] }> = ({ title, description, groupIds }) => {
+/** Without a title it renders only the group cards, for embedding under another section. */
+const AdminSettingsSection: React.FC<{ title?: string; description?: string; groupIds: string[] }> = ({ title, description, groupIds }) => {
   const { settings, setSettings, loading } = useAdminData();
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const groups = useMemo(() => groupIds.map(id => ALL_SETTINGS_GROUPS.find(g => g.id === id)).filter(Boolean) as SystemSettingGroup[], [groupIds]);
@@ -95,7 +96,7 @@ const AdminSettingsSection: React.FC<{ title: string; description: string; group
 
   return (
     <div className="space-y-6">
-      <AdminPageHeader title={title} description={description} />
+      {title && <AdminPageHeader title={title} description={description || ''} />}
       {loading && Object.keys(settings).length === 0 ? (
         <AdminCard><p className="text-sm text-muted-foreground">Loading current values…</p></AdminCard>
       ) : groups.map(g => <GroupCard key={g.id} group={g} settings={settings} savingKey={savingKey} onSave={save} />)}

@@ -48,6 +48,9 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
   const quad = s.form === 'quad';
   const rest = quad ? 0 : ARM_REST[s.arms.kind];
   const headYaw = s.headYaw ?? 0;
+  const fly = s.fly;
+  // In flight the front legs fold back under the chest and the hind legs trail.
+  const FRONT_TUCK = fly ? 0.75 : 0, HIND_TUCK = fly ? 1.05 : 0;
 
   const root = useRef<THREE.Group>(null);
   const bodyG = useRef<THREE.Group>(null);
@@ -59,6 +62,7 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
   const legR = useRef<THREE.Group>(null);
   const eyeL = useRef<THREE.Group>(null);
   const eyeR = useRef<THREE.Group>(null);
+  const shadowG = useRef<THREE.Group>(null);
   const nextBlink = useRef(2);
   const lastCheer = useRef(0);
 
@@ -80,7 +84,18 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
         if (act.kind !== 'jump') wave = Math.sin(Math.min(1, p) * Math.PI);
       }
     }
-    if (root.current) {
+    if (root.current && fly) {
+      // Hover, bob with the wing beats and loop gently across the stage.
+      const loop = t * 0.55;
+      const x = fly.drift * Math.sin(loop);
+      root.current.position.set(x, fly.height + 0.07 * Math.sin(t * 5.2 - 0.9) + jump * 0.22, 0.12 * Math.sin(loop * 2));
+      root.current.rotation.set(0.1, (s.yaw ?? 0) + 0.5 * Math.cos(loop), -0.16 * Math.cos(loop));
+      root.current.scale.setScalar(scale);
+      if (shadowG.current) {
+        shadowG.current.position.x = x;
+        shadowG.current.scale.setScalar(scale * (0.55 - 0.05 * Math.sin(t * 5.2 - 0.9)));
+      }
+    } else if (root.current) {
       root.current.position.y = 0.012 + 0.012 * Math.sin(t * 2.2) + jump * 0.32;
       const sq = jump > 0 ? 1 + 0.05 * Math.sin(jump * Math.PI) : 1;
       root.current.scale.set(scale / Math.sqrt(sq), scale * sq, scale / Math.sqrt(sq));
@@ -96,10 +111,11 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
     }
     if (quad) {
       // Front legs: tuck on a hop; the right paw lifts forward to wave.
-      if (armL.current) armL.current.rotation.x = -jump * 0.55;
-      if (armR.current) armR.current.rotation.x = -jump * 0.55 - wave * (1.25 + 0.15 * Math.sin(t * 16));
-      if (legL.current) legL.current.rotation.x = jump * 0.45;
-      if (legR.current) legR.current.rotation.x = jump * 0.45;
+      const paddle = fly ? 0.08 * Math.sin(t * 5.2) : 0;
+      if (armL.current) armL.current.rotation.x = FRONT_TUCK + paddle - jump * 0.55;
+      if (armR.current) armR.current.rotation.x = FRONT_TUCK + paddle - jump * 0.55 - wave * (1.25 + 0.15 * Math.sin(t * 16));
+      if (legL.current) legL.current.rotation.x = HIND_TUCK - paddle + jump * 0.45;
+      if (legR.current) legR.current.rotation.x = HIND_TUCK - paddle + jump * 0.45;
     } else {
       if (armL.current) armL.current.rotation.z = -rest - 0.05 * Math.sin(t * 2.2) - jump * 0.6;
       if (armR.current) {
@@ -123,7 +139,7 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
   const armTube = (side: number) => taperTubeGeo('arm-' + side, [[0, 0.04, 0], [0, -0.12, 0.02], [side * 0.04, -0.26, 0.06], [side * 0.11, -0.33, 0.11]], A.r * 1.1, A.r * 0.4);
 
   const arm = (side: 1 | -1) => (
-    <group ref={side > 0 ? armR : armL} position={[side * A.x, A.y, A.z ?? 0.03]} rotation={[0, 0, side * rest]}>
+    <group ref={side > 0 ? armR : armL} position={[side * A.x, A.y, A.z ?? 0.03]} rotation={[FRONT_TUCK, 0, side * rest]}>
       {showBody && A.kind === 'paw' && (
         <>
           <mesh geometry={capsuleGeo(A.r, A.len)} material={mat(A.color)} position={[0, -A.len / 2, 0]} />
@@ -153,7 +169,13 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
 
   return (
     <AnimCtx.Provider value={anim}>
-      <group ref={root} scale={scale} rotation={[0, s.yaw ?? 0, 0]}>
+      {/* Flyers cast a small shadow that follows them across the floor. */}
+      {showBody && fly && (
+        <group ref={shadowG} scale={scale * 0.55}>
+          <mesh geometry={circleGeo()} material={mat('#000000', { opacity: 0.16 })} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, 0]} />
+        </group>
+      )}
+      <group ref={root} scale={scale} position={[0, fly ? fly.height : 0, 0]} rotation={[fly ? 0.1 : 0, s.yaw ?? 0, 0]}>
         <group ref={bodyG}>
           {/* Body */}
           {showBody && <mesh geometry={sphereGeo()} material={fur} position={[0, B.y, bz]} scale={[B.rx, B.ry, B.rz]} />}
@@ -166,7 +188,7 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
           {/* Legs */}
           {L && (
             <Pair>{side => (
-              <group ref={quad ? (side > 0 ? legR : legL) : undefined} position={[side * L.x, quad ? L.len + 2 * L.r : 0, L.z ?? 0]}>
+              <group ref={quad ? (side > 0 ? legR : legL) : undefined} position={[side * L.x, quad ? L.len + 2 * L.r : 0, L.z ?? 0]} rotation={[HIND_TUCK, 0, 0]}>
                <group position={[0, quad ? -(L.len + 2 * L.r) : 0, 0]}>
                 {showBody && <mesh geometry={capsuleGeo(L.r, L.len)} material={mat(L.color)} position={[0, L.r + L.len / 2, 0]} />}
                 {showBody && quad && <Ell c={s.fur} s={[L.r * 1.5, L.r * 2.3, L.r * 2.4]} p={[0, L.len + L.r * 1.4, -0.01]} />}

@@ -42,11 +42,15 @@ const mergeEnergyLists = (localList: EnergyEntry[], remoteList: EnergyEntry[]): 
   mergeEnergyWithRemote(localList, remoteList);
 
 interface EnergyLogProps {
-  /** 'checkin' shows today's check-in plus the last 7 days only (Energy page). */
-  variant?: 'full' | 'checkin';
+  /**
+   * 'checkin': only today's check-in (Settings > Energy levels).
+   * 'history': only the logged days (Settings > Focus history).
+   * Each lives in one place so the two pages don't repeat each other.
+   */
+  variant?: 'history' | 'checkin';
 }
 
-const EnergyLog: React.FC<EnergyLogProps> = ({ variant = 'full' }) => {
+const EnergyLog: React.FC<EnergyLogProps> = ({ variant = 'history' }) => {
   const { language, t } = useLanguage();
   const [entries, setEntries] = useState<EnergyEntry[]>([]);
   const [syncing, setSyncing] = useState(true);
@@ -140,11 +144,12 @@ const EnergyLog: React.FC<EnergyLogProps> = ({ variant = 'full' }) => {
 
   return (
     <div className="space-y-4">
+      {variant === 'checkin' && (
       <div className="bg-muted/30 border border-border rounded-xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <p className="text-xs font-semibold text-foreground">{t("Log today's energy")}</p>
-            <p className="text-[11px] text-muted-foreground">{t('Quick check-in updates both your History and Energy Levels AI analysis.')}</p>
+            <p className="text-[11px] text-muted-foreground">{t('Your Focus history and energy insights update straight away.')}</p>
           </div>
           {syncing && <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />}
         </div>
@@ -186,20 +191,21 @@ const EnergyLog: React.FC<EnergyLogProps> = ({ variant = 'full' }) => {
           })}
         </div>
       </div>
+      )}
 
-      {entries.length === 0 ? (
+      {variant === 'history' && (entries.length === 0 ? (
         <div className="text-center py-8">
           <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center mx-auto mb-3">
             <Zap className="w-6 h-6 text-primary" />
           </div>
           <p className="text-sm font-medium text-foreground">{t('No energy logs yet')}</p>
           <p className="text-xs text-muted-foreground mt-1">
-            {t('Use the check-in bar above or complete daily energy popups to see your log here.')}
+            {t('Log a check-in in Settings > Energy levels, or answer the daily energy pop-ups, to see your days here.')}
           </p>
         </div>
       ) : (
         <div className="space-y-2.5">
-          {(variant === 'checkin' ? entries.slice(0, 7) : entries).map(entry => {
+          {entries.map(entry => {
             const dateObj = new Date(entry.date.includes('T') ? entry.date : `${entry.date}T00:00:00`);
             const dateStr = !isNaN(dateObj.getTime())
               ? dateObj.toLocaleDateString(language && language !== 'en' ? language : undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
@@ -230,7 +236,7 @@ const EnergyLog: React.FC<EnergyLogProps> = ({ variant = 'full' }) => {
             );
           })}
         </div>
-      )}
+      ))}
     </div>
   );
 };
