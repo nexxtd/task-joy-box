@@ -5,6 +5,7 @@ import { Ell, Cone, Cyl, Torus, RBox, Surf, Pair } from './parts';
 import { useFrame } from '@react-three/fiber';
 import { taperTubeGeo, capsuleGeo, sphereGeo, cylGeo, octaGeo, geo, mat, DEG, type V3 } from './geom';
 import { AnimCtx } from './wearables';
+import { Cond, Live } from './layers';
 
 /*
  * The eleven characters. Two rigs (see MascotModel):
@@ -60,17 +61,20 @@ const PINK = '#f4a3b0';
 
 // ---------- shared features ----------
 
+/** Mouth for the current mood (always drawn by code, never exported to Blender). */
 export const Smile: React.FC<{ p?: V3; w: number; mood: MascotMood; c?: string }> = ({ p, w, mood, c = '#3a2224' }) => {
   if (mood === 'cheer') {
     return (
-      <group position={p}>
-        <Ell c="#5a1f25" s={[w * 1.05, w * 0.85, w * 0.45]} />
-        <Ell c="#f47b8f" s={[w * 0.66, w * 0.42, w * 0.4]} p={[0, -w * 0.35, w * 0.18]} />
-      </group>
+      <Live>
+        <group position={p}>
+          <Ell c="#5a1f25" s={[w * 1.05, w * 0.85, w * 0.45]} />
+          <Ell c="#f47b8f" s={[w * 0.66, w * 0.42, w * 0.4]} p={[0, -w * 0.35, w * 0.18]} />
+        </group>
+      </Live>
     );
   }
   const k = mood === 'sleepy' ? 0.7 : 1;
-  return <Torus c={c} R={w * k} t={w * 0.24} arc={Math.PI} p={p} r={[0, 0, Math.PI]} />;
+  return <Live><Torus c={c} R={w * k} t={w * 0.24} arc={Math.PI} p={p} r={[0, 0, Math.PI]} /></Live>;
 };
 
 const ConeEar: React.FC<{ side: number; x: number; y: number; z?: number; tilt: number; rad: number; h: number; c: string; inner?: string; tip?: string }> = ({ side, x, y, z = 0, tilt, rad, h, c, inner, tip }) => (
@@ -95,17 +99,15 @@ const Whiskers: React.FC<{ c: string; x: number; y?: number; z?: number; len?: n
 );
 
 /** Lighter belly patch on the front of the body (hidden under clothes). */
-const Belly: React.FC<Ctx & { c: string; w?: number; h?: number; dy?: number }> = ({ s, c, w = 0.68, h = 0.72, dy = -0.08, top, bottom }) => {
-  if (top || bottom) return null;
+const Belly: React.FC<Ctx & { c: string; w?: number; h?: number; dy?: number }> = ({ s, c, w = 0.68, h = 0.72, dy = -0.08, ...f }) => {
   const b = s.body;
-  return <Ell c={c} s={[b.rx * w, b.ry * h, b.rz * 0.34]} p={[0, b.y + dy * b.ry, b.rz * 0.72]} />;
+  return <Cond k="bare" c={f}><Ell c={c} s={[b.rx * w, b.ry * h, b.rz * 0.34]} p={[0, b.y + dy * b.ry, b.rz * 0.72]} /></Cond>;
 };
 
 /** Chest patch high on the body (hidden under tops). */
-const Chest: React.FC<Ctx & { c: string }> = ({ s, c, top }) => {
-  if (top) return null;
+const Chest: React.FC<Ctx & { c: string }> = ({ s, c, ...f }) => {
   const b = s.body;
-  return <Ell c={c} s={[b.rx * 0.6, b.ry * 0.62, b.rz * 0.3]} p={[0, b.y + b.ry * 0.22, b.rz * 0.7]} />;
+  return <Cond k="notop" c={f}><Ell c={c} s={[b.rx * 0.6, b.ry * 0.62, b.rz * 0.3]} p={[0, b.y + b.ry * 0.22, b.rz * 0.7]} /></Cond>;
 };
 
 const Tube: React.FC<{ id: string; pts: V3[]; r0: number; r1: number; c: string; tip?: string }> = ({ id, pts, r0, r1, c, tip }) => {
@@ -154,17 +156,15 @@ function quadRig(o: QuadOpts): Pick<Spec, 'form' | 'body' | 'head' | 'arms' | 'l
 }
 
 /** Lighter underside of a horizontal body (hidden under clothes). */
-const Under: React.FC<Ctx & { c: string; w?: number }> = ({ s, c, w = 0.7, top, bottom }) => {
-  if (top || bottom) return null;
+const Under: React.FC<Ctx & { c: string; w?: number }> = ({ s, c, w = 0.7, ...f }) => {
   const b = s.body;
-  return <Ell c={c} s={[b.rx * w, b.ry * 0.5, b.rz * 0.82]} p={[0, b.y - b.ry * 0.52, b.z || 0]} />;
+  return <Cond k="bare" c={f}><Ell c={c} s={[b.rx * w, b.ry * 0.5, b.rz * 0.82]} p={[0, b.y - b.ry * 0.52, b.z || 0]} /></Cond>;
 };
 
 /** Chest bib on the front of a horizontal body (hidden under tops). */
-const Bib: React.FC<Ctx & { c: string }> = ({ s, c, top }) => {
-  if (top) return null;
+const Bib: React.FC<Ctx & { c: string }> = ({ s, c, ...f }) => {
   const b = s.body;
-  return <Ell c={c} s={[b.rx * 0.62, b.ry * 0.62, b.rz * 0.3]} p={[0, b.y - b.ry * 0.05, (b.z || 0) + b.rz * 0.76]} />;
+  return <Cond k="notop" c={f}><Ell c={c} s={[b.rx * 0.62, b.ry * 0.62, b.rz * 0.3]} p={[0, b.y - b.ry * 0.05, (b.z || 0) + b.rz * 0.76]} /></Cond>;
 };
 
 /** Point on the top of a horizontal body at fraction t of its half length (+1 = chest). */
@@ -278,7 +278,7 @@ const owl: Spec = {
   Body: ctx => {
     const b = ctx.s.body;
     const spots: V3[] = [];
-    if (!ctx.top && !ctx.bottom) {
+    {
       [[0.42, [-0.11, 0.11]], [0.54, [-0.16, 0, 0.16]], [0.66, [-0.1, 0.1]], [0.3, [-0.06, 0.06]]].forEach(([y, xs]) => (xs as number[]).forEach(x => {
         const yy = y as number;
         const d = 1 - ((yy - b.y) / b.ry) ** 2 - (x / b.rx) ** 2;
@@ -288,10 +288,10 @@ const owl: Spec = {
     return (
       <>
         <Belly {...ctx} c={OW.light} w={0.72} h={0.78} />
-        {spots.map((p, i) => <Torus key={i} c={OW.dark} R={0.026} t={0.007} arc={Math.PI} p={p} r={[0, 0, Math.PI]} />)}
-        {!ctx.feet && ctx.s.legs && <Pair>{side => [-25, 0, 25].map(a => (
+        <Cond k="bare" c={ctx}>{spots.map((p, i) => <Torus key={i} c={OW.dark} R={0.026} t={0.007} arc={Math.PI} p={p} r={[0, 0, Math.PI]} />)}</Cond>
+        {ctx.s.legs && <Cond k="nofeet" c={ctx}><Pair>{side => [-25, 0, 25].map(a => (
           <Ell key={a} c={OW.beak} s={[0.024, 0.02, 0.06]} p={[side * 0.14 + Math.sin(a * DEG) * 0.05, 0.02, 0.1 + Math.cos(a * DEG) * 0.03]} r={[0, a * DEG, 0]} />
-        ))}</Pair>}
+        ))}</Pair></Cond>}
       </>
     );
   },
@@ -331,11 +331,11 @@ const axolotl: Spec = {
       <>
         <Under {...ctx} c={AX.light} w={0.8} />
         {/* Dorsal fin along the back */}
-        {!ctx.top && <Ell c={AX.light} s={[0.02, 0.07, b.rz * 0.75]} p={[0, b.y + b.ry * 0.95, (b.z || 0) - 0.06]} />}
+        <Cond k="notop" c={ctx}><Ell c={AX.light} s={[0.02, 0.07, b.rz * 0.75]} p={[0, b.y + b.ry * 0.95, (b.z || 0) - 0.06]} /></Cond>
         {/* Little toes */}
-        {!ctx.feet && ([[1, 1], [-1, 1], [1, -1], [-1, -1]] as const).map(([sx, sz]) => [-0.035, 0, 0.035].map(dx => (
+        <Cond k="nofeet" c={ctx}>{([[1, 1], [-1, 1], [1, -1], [-1, -1]] as const).map(([sx, sz]) => [-0.035, 0, 0.035].map(dx => (
           <Ell key={sx + ':' + sz + ':' + dx} c={AX.skin} s={[0.018, 0.016, 0.04]} p={[sx * 0.25 + dx, 0.015, (b.z || 0) + sz * b.rz * 0.55 + 0.07]} r={[0, dx * 6, 0]} />
-        )))}
+        )))}</Cond>
       </>
     );
   },
@@ -362,7 +362,7 @@ const corgi: Spec = {
         <Ell c={CO.white} s={[0.19, 0.13, 0.21]} />
         <Ell c={CO.nose} s={[0.06, 0.045, 0.04]} p={[0, 0.06, 0.19]} m={{ rough: 0.3 }} />
         <Smile p={[0, -0.04, 0.19]} w={0.03} mood={mood} />
-        {mood === 'cheer' && <Ell c="#f47b8f" s={[0.04, 0.02, 0.05]} p={[0, -0.09, 0.17]} r={[0.4, 0, 0]} />}
+        {mood === 'cheer' && <Live><Ell c="#f47b8f" s={[0.04, 0.02, 0.05]} p={[0, -0.09, 0.17]} r={[0.4, 0, 0]} /></Live>}
       </Surf>
       <Surf r={0.44} pitch={22} out={-0.03}><Ell c={CO.white} s={[0.06, 0.2, 0.05]} /></Surf>
     </>
@@ -391,7 +391,7 @@ const cat: Spec = {
       <Surf r={0.44} pitch={-17} out={0.03}>
         {mood === 'cheer'
           ? <Smile w={0.026} mood={mood} p={[0, -0.01, 0]} />
-          : <Pair>{side => <Torus c="#4b4f5c" R={0.021} t={0.0055} arc={Math.PI} p={[side * 0.021, 0, 0]} r={[0, 0, Math.PI]} />}</Pair>}
+          : <Live><Pair>{side => <Torus c="#4b4f5c" R={0.021} t={0.0055} arc={Math.PI} p={[side * 0.021, 0, 0]} r={[0, 0, Math.PI]} />}</Pair></Live>}
       </Surf>
       <Surf r={0.44} pitch={-15} out={0.02}><Whiskers c={CA.white} x={0.08} len={0.22} /></Surf>
       {[-11, 0, 11].map(a => <Surf key={a} r={0.44} yaw={a} pitch={33} out={-0.008}><Ell c={CA.stripe} s={[0.016, 0.07, 0.02]} /></Surf>)}
@@ -400,10 +400,10 @@ const cat: Spec = {
   Body: ctx => (
     <>
       <Bib {...ctx} c={CA.white} />
-      {!ctx.top && !ctx.bottom && [0.45, 0.12, -0.2, -0.5].map(t => {
+      <Cond k="bare" c={ctx}>{[0.45, 0.12, -0.2, -0.5].map(t => {
         const p = backPoint(ctx.s, t);
         return <Ell key={t} c={CA.stripe} s={[ctx.s.body.rx * 0.8, 0.035, 0.045]} p={[0, p[1] - 0.025, p[2]]} r={[t * 0.9, 0, 0]} />;
-      })}
+      })}</Cond>
     </>
   ),
   Tail: () => <Tube id="cat-q" pts={[[0, 0, 0], [0.04, 0.08, -0.16], [0.08, 0.32, -0.26], [0.06, 0.6, -0.26], [-0.04, 0.76, -0.14]]} r0={0.07} r1={0.055} c={CA.fur} tip={CA.stripe} />,
@@ -423,12 +423,12 @@ const capybara: Spec = {
       <RBox c={CP.nose} size={[0.22, 0.09, 0.05]} rad={0.025} p={[0, -0.01, 0.5]} />
       <Pair>{side => <Ell c="#1d120a" s={[0.022, 0.014, 0.01]} p={[side * 0.05, -0.012, 0.528]} />}</Pair>
       <Smile p={[0, -0.15, 0.512]} w={0.035} mood={mood} />
-      {!hat && (
+      <Cond k="nohat" c={{ hat }}>
         <group position={[0.04, 0.45, 0]}>
           <Ell c="#f9b233" s={0.095} />
           <Ell c="#4caf50" s={[0.05, 0.015, 0.03]} p={[0.03, 0.095, 0]} r={[0, 0, 0.5]} />
         </group>
-      )}
+      </Cond>
     </>
   ),
   Body: ctx => <Under {...ctx} c={CP.snout} w={0.8} />,
@@ -477,7 +477,7 @@ const beaver: Spec = {
       <Surf r={0.43} pitch={-15} out={-0.06}>
         <Ell c={BV.light} s={[0.19, 0.13, 0.15]} />
         <Ell c={BV.nose} s={[0.07, 0.045, 0.04]} p={[0, 0.065, 0.135]} m={{ rough: 0.3 }} />
-        {mood === 'cheer' ? <Smile p={[0, -0.04, 0.135]} w={0.03} mood={mood} /> : <Torus c="#3a2224" R={0.03} t={0.007} arc={Math.PI} p={[0, -0.045, 0.14]} r={[0, 0, Math.PI]} />}
+        {mood === 'cheer' ? <Smile p={[0, -0.04, 0.135]} w={0.03} mood={mood} /> : <Live><Torus c="#3a2224" R={0.03} t={0.007} arc={Math.PI} p={[0, -0.045, 0.14]} r={[0, 0, Math.PI]} /></Live>}
         <Pair>{side => <RBox c="#fffdf5" size={[0.042, 0.075, 0.025]} rad={0.012} p={[side * 0.023, -0.1, 0.115]} />}</Pair>
         <Whiskers c="#3e2a1c" x={0.14} y={0.02} z={0.09} len={0.15} />
       </Surf>
@@ -643,17 +643,20 @@ const dragon: Spec = {
     return (
       <>
         <Under {...ctx} c={DR.belly} w={0.66} />
-        {!ctx.top && [0.15, 0.4, 0.65, 0.88].map(t => <Ell key={t} c={DR.belly} s={[0.12, 0.045, 0.05]} p={along(t, 1, 0.125)} r={[-0.45, 0, 0]} />)}
+        <Cond k="notop" c={ctx}>{[0.15, 0.4, 0.65, 0.88].map(t => <Ell key={t} c={DR.belly} s={[0.12, 0.045, 0.05]} p={along(t, 1, 0.125)} r={[-0.45, 0, 0]} />)}</Cond>
         {[0.2, 0.5, 0.8].map(t => <Cone key={t} c={DR.spike} rad={0.04} h={0.11} p={along(t, -1, 0.15)} r={[-0.9, 0, 0]} />)}
-        {!ctx.top && [0.62, 0.32, 0.02, -0.28, -0.58].map((t, i) => (
+        <Cond k="notop" c={ctx}>{[0.62, 0.32, 0.02, -0.28, -0.58].map((t, i) => (
           <Cone key={t} c={DR.spike} rad={0.055 - i * 0.004} h={0.15 - i * 0.012} p={add(backPoint(s, t), [0, 0.05, 0])} r={[-0.35, 0, 0]} />
-        ))}
+        ))}</Cond>
         {/* Claws (tucked away in flight) */}
-        {!ctx.feet && !s.fly && ([[1, 1], [-1, 1], [1, -1], [-1, -1]] as const).map(([sx, sz]) => [-0.04, 0, 0.04].map(dx => (
+        {!s.fly && <Cond k="nofeet" c={ctx}>{([[1, 1], [-1, 1], [1, -1], [-1, -1]] as const).map(([sx, sz]) => [-0.04, 0, 0.04].map(dx => (
           <Cone key={sx + ':' + sz + ':' + dx} c={DR.horn} rad={0.016} h={0.05} p={[sx * (s.arms.x) + dx, 0.025, (b.z || 0) + sz * b.rz * 0.55 + 0.1]} r={[Math.PI / 2, 0, 0]} />
-        )))}
-        <DragonWing side={1} flying={!!s.fly} />
-        <DragonWing side={-1} flying={!!s.fly} />
+        )))}</Cond>}
+        {/* Wings flap and fold, so they stay live in code. */}
+        <Live>
+          <DragonWing side={1} flying={!!s.fly} />
+          <DragonWing side={-1} flying={!!s.fly} />
+        </Live>
       </>
     );
   },

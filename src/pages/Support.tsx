@@ -61,7 +61,7 @@ const PageHeader: React.FC<{ view: View; onChange: (v: View) => void }> = ({ vie
       <header className={'page-header-bar h-16 border-b border-border flex items-center gap-3 ' + PAD}>
         <span className="icon-chip w-9 h-9"><LifeBuoy className="w-[18px] h-[18px]" /></span>
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold leading-7 tracking-tight text-gradient w-fit">Support</h1>
+          <h1 className="text-xl font-semibold leading-7 tracking-tight text-foreground w-fit">Support</h1>
           <p className="text-xs text-muted-foreground truncate">{purpose}</p>
         </div>
       </header>
@@ -79,7 +79,7 @@ const PageHeader: React.FC<{ view: View; onChange: (v: View) => void }> = ({ vie
             >
               <t.icon className={'w-4 h-4 ' + (on ? 'text-primary' : '')} />
               {t.label}
-              {on && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-grad-accent" aria-hidden />}
+              {on && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-primary" aria-hidden />}
             </button>
           );
         })}
@@ -123,7 +123,7 @@ const StillStuck: React.FC<{ onSubmit: () => void }> = ({ onSubmit }) => (
       <p className="text-base font-semibold text-foreground">Still stuck?</p>
       <p className="text-sm text-muted-foreground mt-1">Send us a request and a real person will get back to you. Screenshots help.</p>
     </div>
-    <button onClick={onSubmit} className="btn-gradient h-10 px-4 rounded-lg text-sm font-medium inline-flex items-center justify-center gap-2">
+    <button onClick={onSubmit} className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-55 transition-colors h-10 px-4 rounded-lg text-sm font-medium inline-flex items-center justify-center gap-2">
       <Send className="w-4 h-4" /> Submit a request
     </button>
   </div>

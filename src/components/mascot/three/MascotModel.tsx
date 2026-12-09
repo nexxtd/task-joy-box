@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type * as THREE from 'three';
 import type { MascotConfig, MascotMood } from '../../../../shared/mascots';
@@ -6,6 +6,8 @@ import { MASCOT_STAGES, wearableById } from '../../../../shared/mascots';
 import { specFor, Eye, Smile, type Ctx } from './species';
 import { Ell, Surf, Pair } from './parts';
 import { capsuleGeo, sphereGeo, taperTubeGeo, circleGeo, mat } from './geom';
+import { ExportCtx, LiveOnly, condShown, type CondFlags } from './layers';
+import { useMascotGlb, clonePart, type MascotGlb } from './glb';
 import { AnimCtx, Pop, HatItem, FaceItem, TopItem, SleeveItem, BottomItem, PantsLeg, ShoeItem, BodyAccessory, isFaceAccessory } from './wearables';
 
 export type MascotAction = { kind: 'wave' | 'jump' | 'both'; t0: number } | null;
@@ -29,6 +31,15 @@ export interface MascotModelProps {
 const HEAD_K = [1.1, 1.05, 1, 1];
 const ARM_REST: Record<string, number> = { paw: 0.38, wing: 0.14, tentacle: 0.2 };
 
+/** One Blender-made part, with its clothing-dependent details switched on or off. */
+const GlbPart: React.FC<{ glb: MascotGlb; name: string; flags: CondFlags }> = ({ glb, name, flags }) => {
+  const obj = useMemo(() => clonePart(glb, 'part_' + name), [glb, name]);
+  useLayoutEffect(() => {
+    obj?.traverse(o => { if (o.name.startsWith('cond_')) o.visible = condShown(o.name.slice(5).replace(/\d+$/, ''), flags); });
+  });
+  return obj ? <primitive object={obj} /> : null;
+};
+
 /** Scale for an evolution stage (1-4). */
 export function stageScale(stage: number): number {
   return MASCOT_STAGES.find(s => s.stage === stage)?.scale ?? 1;
@@ -42,6 +53,17 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
   const feet = wearableById(config.feet);
   const acc = wearableById(config.accessory);
   const ctx: Ctx = { s, stage, mood, top: !!top, bottom: !!bottom, feet: !!feet, hat: !!hat };
+  const exporting = useContext(ExportCtx);
+  const glb = useMascotGlb(config.species || 'red-panda', !exporting);
+  /*
+   * Anatomy goes through part(): with a Blender model loaded it draws that
+   * part from the .glb and keeps only the live bits (mouths, wings) from code;
+   * otherwise (loading, missing file, export page) the procedural shapes,
+   * wrapped in a part_<name> group the export page looks for.
+   */
+  const part = (name: string, children: React.ReactNode) => glb
+    ? <><GlbPart glb={glb} name={name} flags={ctx} /><LiveOnly>{children}</LiveOnly></>
+    : <group name={'part_' + name}>{children}</group>;
   const scale = stageScale(stage);
   const hk = HEAD_K[Math.max(0, Math.min(3, stage - 1))];
   const sx = (s.head.sx ?? 1) * hk, sy = (s.head.sy ?? 1) * hk;
@@ -140,24 +162,26 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
 
   const arm = (side: 1 | -1) => (
     <group ref={side > 0 ? armR : armL} position={[side * A.x, A.y, A.z ?? 0.03]} rotation={[FRONT_TUCK, 0, side * rest]}>
-      {showBody && A.kind === 'paw' && (
-        <>
-          <mesh geometry={capsuleGeo(A.r, A.len)} material={mat(A.color)} position={[0, -A.len / 2, 0]} />
-          {A.paw && <Ell c={A.paw} s={A.r * 1.04} p={[0, -A.len, 0]} />}
-        </>
-      )}
-      {showBody && A.kind === 'wing' && (
-        <>
-          <Ell c={A.color} s={[A.r, A.len * 0.75, A.r * 2.3]} p={[0, -A.len * 0.55, -0.02]} r={[0.1, 0, 0]} />
-          <Ell c={s.dark} s={[A.r * 0.8, A.len * 0.4, A.r * 1.6]} p={[0, -A.len * 0.95, -0.06]} r={[0.25, 0, 0]} />
-        </>
-      )}
-      {showBody && A.kind === 'tentacle' && (
-        <>
-          <mesh geometry={armTube(side)} material={mat(A.color)} />
-          <Ell c={A.color} s={A.r * 0.4} p={[side * 0.11, -0.33, 0.11]} />
-        </>
-      )}
+      {showBody && part(side > 0 ? 'armR' : 'armL', <>
+        {A.kind === 'paw' && (
+          <>
+            <mesh geometry={capsuleGeo(A.r, A.len)} material={mat(A.color)} position={[0, -A.len / 2, 0]} />
+            {A.paw && <Ell c={A.paw} s={A.r * 1.04} p={[0, -A.len, 0]} />}
+          </>
+        )}
+        {A.kind === 'wing' && (
+          <>
+            <Ell c={A.color} s={[A.r, A.len * 0.75, A.r * 2.3]} p={[0, -A.len * 0.55, -0.02]} r={[0.1, 0, 0]} />
+            <Ell c={s.dark} s={[A.r * 0.8, A.len * 0.4, A.r * 1.6]} p={[0, -A.len * 0.95, -0.06]} r={[0.25, 0, 0]} />
+          </>
+        )}
+        {A.kind === 'tentacle' && (
+          <>
+            <mesh geometry={armTube(side)} material={mat(A.color)} />
+            <Ell c={A.color} s={A.r * 0.4} p={[side * 0.11, -0.33, 0.11]} />
+          </>
+        )}
+      </>)}
       {top && <Pop key={top.id}><SleeveItem item={top} s={s} /></Pop>}
       {quad && shoe(side, 0, 0, -(A.len + A.r))}
     </group>
@@ -178,9 +202,11 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
       <group ref={root} scale={scale} position={[0, fly ? fly.height : 0, 0]} rotation={[fly ? 0.1 : 0, s.yaw ?? 0, 0]}>
         <group ref={bodyG}>
           {/* Body */}
-          {showBody && <mesh geometry={sphereGeo()} material={fur} position={[0, B.y, bz]} scale={[B.rx, B.ry, B.rz]} />}
-          {showBody && s.neck && <mesh geometry={taperTubeGeo('neck:' + s.neck.pts.join('|'), s.neck.pts, s.neck.r0, s.neck.r1, 12)} material={mat(s.neck.color ?? s.fur)} />}
-          {showBody && s.Body && <s.Body {...ctx} />}
+          {showBody && part('body', <>
+            <mesh geometry={sphereGeo()} material={fur} position={[0, B.y, bz]} scale={[B.rx, B.ry, B.rz]} />
+            {s.neck && <mesh geometry={taperTubeGeo('neck:' + s.neck.pts.join('|'), s.neck.pts, s.neck.r0, s.neck.r1, 12)} material={mat(s.neck.color ?? s.fur)} />}
+            {s.Body && <s.Body {...ctx} />}
+          </>)}
           {top && <Pop key={top.id} at={[0, B.y, bz]}><TopItem item={top} s={s} accessory={acc?.id} /></Pop>}
           {bottom && <Pop key={bottom.id} at={quad ? [0, B.y, bz - B.rz * 0.5] : [0, B.y - B.ry * 0.5, 0]}><BottomItem item={bottom} s={s} /></Pop>}
           {acc && !isFaceAccessory(acc.id) && <Pop key={acc.id} at={[0, B.y + B.ry * 0.5, bz]}><BodyAccessory item={acc} s={s} /></Pop>}
@@ -190,8 +216,10 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
             <Pair>{side => (
               <group ref={quad ? (side > 0 ? legR : legL) : undefined} position={[side * L.x, quad ? L.len + 2 * L.r : 0, L.z ?? 0]} rotation={[HIND_TUCK, 0, 0]}>
                <group position={[0, quad ? -(L.len + 2 * L.r) : 0, 0]}>
-                {showBody && <mesh geometry={capsuleGeo(L.r, L.len)} material={mat(L.color)} position={[0, L.r + L.len / 2, 0]} />}
-                {showBody && quad && <Ell c={s.fur} s={[L.r * 1.5, L.r * 2.3, L.r * 2.4]} p={[0, L.len + L.r * 1.4, -0.01]} />}
+                {showBody && part('leg', <>
+                  <mesh geometry={capsuleGeo(L.r, L.len)} material={mat(L.color)} position={[0, L.r + L.len / 2, 0]} />
+                  {quad && <Ell c={s.fur} s={[L.r * 1.5, L.r * 2.3, L.r * 2.4]} p={[0, L.len + L.r * 1.4, -0.01]} />}
+                </>)}
                 {bottom && <Pop key={bottom.id} at={[0, L.len + L.r, 0]}><PantsLeg item={bottom} s={s} side={side} /></Pop>}
                 {shoe(side, 0, 0)}
                </group>
@@ -205,15 +233,17 @@ export const MascotModel: React.FC<MascotModelProps> = ({ config, stage, mood = 
           {arm(1)}
 
           {/* Tail */}
-          {showBody && s.Tail && s.tailAt && <group ref={tailG} position={s.tailAt}><s.Tail {...ctx} /></group>}
+          {showBody && s.Tail && s.tailAt && <group ref={tailG} position={s.tailAt}>{part('tail', <s.Tail {...ctx} />)}</group>}
 
           {/* Head */}
           <group ref={headG} position={[0, H.y, H.z || 0]} rotation={[0, headYaw, 0]}>
             <group scale={[sx, sy, hk]}>
               {showBody && (
                 <>
-                  <mesh geometry={sphereGeo()} material={fur} scale={H.r} />
-                  {s.Head && <s.Head {...ctx} />}
+                  {part('head', <>
+                    <mesh geometry={sphereGeo()} material={fur} scale={H.r} />
+                    {s.Head && <s.Head {...ctx} />}
+                  </>)}
                   <Pair>{side => (
                     <Surf r={H.r} yaw={side * s.eyes.yaw} pitch={s.eyes.pitch} out={-0.012}>
                       <group ref={side > 0 ? eyeR : eyeL}><Eye s={s} mood={mood} sparkle={stage >= 3} /></group>

@@ -5,12 +5,14 @@ import MascotNudgeSetting from '@/components/mascot/MascotNudgeSetting';
 import PetDailyGoals from '@/components/mascot/PetDailyGoals';
 import PetFeatureToggle from '@/components/mascot/PetFeatureToggle';
 import { usePetEnabled } from '@/components/mascot/useXp';
+import { FeatureGate } from '@/components/settings/SettingsUI';
 
 /**
  * /mascot: the Pet page. Progress first (streak, level, XP trends and the
  * pet's goals for today), then the character and its wardrobe, reminders,
- * and the switch that turns pet features off. One scroll container and a
- * single live 3D canvas; everything else is a cached snapshot image.
+ * and the switch that turns pet features off. With pet features off, the pet
+ * sections stay visible but greyed out. One scroll container and a single
+ * live 3D canvas; everything else is a cached snapshot image.
  */
 const MascotPage: React.FC = () => {
   const enabled = usePetEnabled();
@@ -22,9 +24,13 @@ const MascotPage: React.FC = () => {
           <p className="text-sm text-muted-foreground">Your companion grows with every task, note, checklist and focus session you finish. It sets you goals, cheers you on and keeps your streak going.</p>
         </header>
         <MascotInsights />
-        {enabled && <PetDailyGoals />}
-        <MascotWardrobe />
-        {enabled && <MascotNudgeSetting />}
+        <FeatureGate off={!enabled} hint="Pet features are off. Turn them on at the bottom of this page to get goals, dress up your pet and get reminders.">
+          <div className="space-y-6">
+            <PetDailyGoals />
+            <MascotWardrobe />
+            <MascotNudgeSetting />
+          </div>
+        </FeatureGate>
         <PetFeatureToggle />
       </div>
     </div>

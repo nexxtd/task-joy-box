@@ -189,8 +189,8 @@ export const TicketConversation: React.FC<Props> = ({
           <p className="text-sm font-semibold">Drop to attach</p>
         </div>
       )}
-      {/* Header: gradient band with who you're talking to, the ticket type and status. */}
-      <div className="relative bg-grad-accent text-white flex-shrink-0">
+      {/* Header: solid band with who you're talking to, the ticket type and status. */}
+      <div className="relative bg-primary text-white flex-shrink-0">
         <button
           onPointerDown={startResize}
           title="Drag to resize"
@@ -307,7 +307,7 @@ export const TicketConversation: React.FC<Props> = ({
                 maxHeight={180}
                 className="flex-1 bg-muted/50 border border-border rounded-xl px-3 py-2 text-sm leading-5 outline-none focus:border-primary transition-colors"
               />
-              <button onClick={handleSend} disabled={(!input.trim() && !selectedFile) || sending} aria-label="Send" className="btn-gradient p-2.5 rounded-xl flex-shrink-0">{sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}</button>
+              <button onClick={handleSend} disabled={(!input.trim() && !selectedFile) || sending} aria-label="Send" className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-55 transition-colors p-2.5 rounded-xl flex-shrink-0">{sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}</button>
             </div>
             <p className="text-[10px] text-muted-foreground">Enter to send · Shift+Enter for a new line · Drop or paste a file to attach</p>
           </div>

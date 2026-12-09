@@ -4,6 +4,7 @@ import { createRoot, extend, useThree, type ReconcilerRoot } from '@react-three/
 import { MascotModel, stageScale } from './MascotModel';
 import { Lights, BlobShadow, FIGURE_TARGET, FIGURE_FOV, figureCamera } from './Scene';
 import type { SnapRequest } from '../mascotRender';
+import { loadMascotGlb } from './glb';
 
 /*
  * One shared offscreen WebGL renderer turns mascots into PNG snapshots for
@@ -114,7 +115,7 @@ async function pump() {
   const job = queue.shift();
   if (!job) return;
   busy = true;
-  try { job.res(await renderOne(job.o)); } catch (e) { job.rej(e); } finally { busy = false; idle(() => { void pump(); }); }
+  try { await loadMascotGlb(job.o.config.species || 'red-panda'); job.res(await renderOne(job.o)); } catch (e) { job.rej(e); } finally { busy = false; idle(() => { void pump(); }); }
 }
 
 export function renderMascotSnapshot(o: SnapRequest): Promise<string> {

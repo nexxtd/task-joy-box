@@ -140,7 +140,7 @@ export const UserTicketsPanel: React.FC<{
         title="Tickets"
         description="Your conversations with support. Open one to read replies or answer."
         action={onNewRequest && (
-          <button onClick={onNewRequest} className="btn-gradient inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium">
+          <button onClick={onNewRequest} className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-55 transition-colors inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium">
             <Send className="w-4 h-4" /> New request
           </button>
         )}
@@ -210,7 +210,7 @@ export const UserTicketsPanel: React.FC<{
           title="Need more help?"
           description="Browse guides and FAQs or open a new ticket in the Help center."
           action={
-            <button onClick={onOpenHelp} className="btn-gradient px-3.5 py-2 rounded-lg text-sm font-medium">
+            <button onClick={onOpenHelp} className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-55 transition-colors px-3.5 py-2 rounded-lg text-sm font-medium">
               Open Help center
             </button>
           }

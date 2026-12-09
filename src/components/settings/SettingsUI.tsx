@@ -48,6 +48,26 @@ export function SettingsCard({
   );
 }
 
+/**
+ * Wraps the parts of a page that belong to a feature the user can switch off.
+ * When `off` the children stay visible but greyed out and non-interactive
+ * (inert), with an optional hint above them. The wrapper keeps the same DOM
+ * either way so toggling never remounts the children.
+ */
+export function FeatureGate({ off, hint, className, children }: { off: boolean; hint?: React.ReactNode; className?: string; children: React.ReactNode }) {
+  return (
+    <div className={className} aria-disabled={off || undefined}>
+      {off && hint && <p className="mb-3 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">{hint}</p>}
+      <div
+        className={cn('transition-[opacity,filter] duration-200', off && 'pointer-events-none select-none opacity-50 grayscale')}
+        {...(off ? { inert: '' as any, 'aria-hidden': true } : {})}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** Pill on/off switch with a circle knob, same look everywhere in Settings. */
 export function PillSwitch({
   checked, onChange, disabled, label, testId,

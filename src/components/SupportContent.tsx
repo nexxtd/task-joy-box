@@ -212,15 +212,15 @@ interface CardDef {
   title: string;
   description: string;
   buttonLabel: string;
-  /** Tailwind gradient stops for the icon, glow and button. */
-  gradient: string;
+  /** Solid Tailwind background colour for the icon and button. */
+  color: string;
 }
 
 const CARDS: CardDef[] = [
-  { id: 'ai', icon: Bot, title: 'Ask the AI assistant', description: 'Instant answers about your tasks, plans and how every feature works. Available any time.', buttonLabel: 'Open AI Chat', gradient: 'bg-violet-500' },
-  { id: 'faqs', icon: BookOpen, title: 'Browse the FAQs', description: 'Short answers across ' + SUPPORT_CATEGORIES.length + ' topics, from streaks to billing.', buttonLabel: 'Browse FAQs', gradient: 'bg-sky-500' },
-  { id: 'resources', icon: FileText, title: 'Read the guides', description: ALL_GUIDES.length + ' step-by-step walkthroughs with screenshots for each part of the app.', buttonLabel: 'Read guides', gradient: 'bg-emerald-500' },
-  { id: 'submit', icon: Send, title: 'Contact our team', description: 'Send a suggestion, bug report or support request. A real person reads every one.', buttonLabel: 'Submit a request', gradient: 'bg-orange-500' },
+  { id: 'ai', icon: Bot, title: 'Ask the AI assistant', description: 'Instant answers about your tasks, plans and how every feature works. Available any time.', buttonLabel: 'Open AI Chat', color: 'bg-violet-500' },
+  { id: 'faqs', icon: BookOpen, title: 'Browse the FAQs', description: 'Short answers across ' + SUPPORT_CATEGORIES.length + ' topics, from streaks to billing.', buttonLabel: 'Browse FAQs', color: 'bg-sky-500' },
+  { id: 'resources', icon: FileText, title: 'Read the guides', description: ALL_GUIDES.length + ' step-by-step walkthroughs with screenshots for each part of the app.', buttonLabel: 'Read guides', color: 'bg-emerald-500' },
+  { id: 'submit', icon: Send, title: 'Contact our team', description: 'Send a suggestion, bug report or support request. A real person reads every one.', buttonLabel: 'Submit a request', color: 'bg-orange-500' },
 ];
 
 const GUIDE_COUNT: Record<string, number> = {};
@@ -300,12 +300,12 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
               key={card.id}
               onClick={() => runCard(card.id)}
               className="hover-glow group relative overflow-hidden text-left flex flex-col rounded-2xl border border-border/60 bg-card p-6 min-h-[13rem]"
-            >              <span className={'relative w-12 h-12 rounded-2xl text-white shadow-lg shadow-black/10 flex items-center justify-center mb-4 transition-transform group-hover:scale-105 ' + card.gradient}>
+            >              <span className={'relative w-12 h-12 rounded-2xl text-white shadow-lg shadow-black/10 flex items-center justify-center mb-4 transition-transform group-hover:scale-105 ' + card.color}>
                 <card.icon className="w-6 h-6" />
               </span>
               <span className="relative text-lg font-semibold text-foreground">{card.title}</span>
               <span className="relative text-sm text-muted-foreground mt-1.5 mb-5 flex-1 leading-relaxed">{card.description}</span>
-              <span className={'relative self-start inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white shadow-md shadow-black/10 ' + card.gradient}>
+              <span className={'relative self-start inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white shadow-md shadow-black/10 ' + card.color}>
                 {card.buttonLabel}
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
               </span>
