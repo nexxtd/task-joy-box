@@ -399,11 +399,11 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
               title="Mark complete"
             />
           </div>
-          <div className="flex-1 min-w-0 overflow-hidden">
-            <div className="flex items-start gap-1.5 min-w-0">
+          <div className="flex-1 min-w-0 overflow-hidden flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+            <div className="flex items-start gap-1.5 min-w-0 sm:min-w-[10rem] flex-1">
               <span className="text-sm font-medium text-left text-foreground break-words whitespace-normal leading-snug min-w-0 flex-1">{task.title}</span>
             </div>
-            <div className="flex items-center gap-1.5 flex-wrap mt-1 min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap min-w-0 sm:flex-shrink-0">
               {(task.priority !== 'none' || priorityEditTaskId === task.id) && (
                 <PriorityBadge
                   task={task}
@@ -631,11 +631,11 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
               title="Mark complete"
             />
           </div>
-          <div className="flex-1 min-w-0 overflow-hidden">
-            <div className="flex items-start gap-1.5 min-w-0">
+          <div className="flex-1 min-w-0 overflow-hidden flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+            <div className="flex items-start gap-1.5 min-w-0 sm:min-w-[10rem] flex-1">
               <span className="text-sm font-medium text-left text-foreground break-words whitespace-normal leading-snug min-w-0 flex-1">{note.title || 'Untitled note'}</span>
             </div>
-            <div className="flex items-center gap-1.5 flex-wrap mt-1 min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap min-w-0 sm:flex-shrink-0">
               {(note.priority !== 'none' || priorityEditTaskId === note.id) && (
                 <PriorityBadge
                   task={note}
@@ -839,7 +839,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({ column, tasks, notes = [], in
     <>
     <Draggable draggableId={column.id} index={index} isDragDisabled={!canEdit}>
       {(provided) => (
-        <div ref={provided.innerRef} {...provided.draggableProps} className="flex-shrink-0 w-[85vw] sm:w-[960px] max-w-[calc(100vw-2rem)] select-none">
+        <div ref={provided.innerRef} {...provided.draggableProps} className="flex-shrink-0 w-[85vw] sm:w-[1280px] max-w-[calc(100vw-2rem)] sm:max-w-none select-none">
           <div {...provided.dragHandleProps} data-no-pan="true" className={`column-header-row flex items-center gap-1.5 px-2 py-1.5 ${tasksCollapsed && !isTaskDragging ? 'mb-0' : 'mb-1.5'} group`}>
             <button
               onClick={() => setTasksCollapsed(!tasksCollapsed)}

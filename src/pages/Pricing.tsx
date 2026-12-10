@@ -137,7 +137,7 @@ const Pricing: React.FC = () => {
           <OrgPlans billingPeriod={period} />
         ) : loading && !data ? (
           <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
-            {[0, 1, 2].map((i) => <div key={i} className="h-[560px] rounded-xl border border-border/60 bg-card" />)}
+            {[0, 1, 2].map((i) => <div key={i} className="h-[560px] rounded-[2.5rem] border-2 border-border bg-card" />)}
           </div>
         ) : loadError && !data ? (
           <div className="rounded-xl border border-border/60 bg-card p-5 text-center">
@@ -148,7 +148,7 @@ const Pricing: React.FC = () => {
           </div>
         ) : data && (
           <>
-            <div className={cn('grid grid-cols-1 items-stretch gap-8 md:grid-cols-3 transition-opacity duration-150', loading && 'opacity-60')}>
+            <div className={cn('mx-auto grid max-w-7xl grid-cols-1 items-stretch gap-8 md:grid-cols-3 transition-opacity duration-150', loading && 'opacity-60')}>
               {data.plans.map((plan) => {
                 const Icon = ICONS[plan.id] || Zap;
                 const isCurrent = plan.id === currentTier;
@@ -164,28 +164,28 @@ const Pricing: React.FC = () => {
                   <div
                     key={plan.id}
                     className={cn(
-                      'relative flex flex-col rounded-xl border bg-card p-6 transition-colors sm:p-8',
-                      plan.popular ? 'border-emerald-500' : 'border-border/60 hover:border-primary/30',
+                      'relative flex flex-col rounded-[2.5rem] border-2 bg-card p-8 transition-all sm:p-10',
+                      plan.popular ? 'border-emerald-500/80 shadow-2xl shadow-emerald-500/10 hover:shadow-2xl' : 'border-border hover:border-primary/40 hover:shadow-2xl',
                       isCurrent && 'ring-2 ring-primary/30',
                     )}
                   >
                     {badge && (
-                      <div className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-500 px-4 py-1 text-xs font-semibold text-white">
+                      <div className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-500 px-6 py-2 text-[10px] font-black uppercase tracking-widest text-white shadow-xl">
                         {badge}
                       </div>
                     )}
                     {isCurrent && (
-                      <span className="absolute right-6 top-6 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">Your plan</span>
+                      <span className="absolute right-8 top-8 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary sm:right-10 sm:top-10">Your plan</span>
                     )}
-                    <div className="mb-8">
-                      <div className={cn('mb-4 flex h-10 w-10 items-center justify-center rounded-lg', plan.popular ? 'bg-emerald-500/10' : 'bg-primary/10')}>
-                        <Icon className={cn('h-5 w-5', plan.popular ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary')} />
+                    <div className="mb-6">
+                      <div className={cn('mb-6 flex h-14 w-14 items-center justify-center rounded-2xl', plan.popular ? 'bg-emerald-500/10' : 'bg-primary/10')}>
+                        <Icon className={cn('h-7 w-7', plan.popular ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary')} />
                       </div>
-                      <h3 className="mb-2 text-xl font-semibold text-foreground">{plan.name}</h3>
+                      <h3 className="mb-2 text-3xl font-black text-foreground">{plan.name}</h3>
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                         {discounted != null && <span className="text-xl font-bold text-muted-foreground line-through">{money(price)}</span>}
-                        <span className="text-4xl font-semibold tracking-tight text-foreground">{money(discounted ?? price)}</span>
-                        {plan.id !== 'free' && <span className="text-sm font-bold text-muted-foreground">/{period === 'yearly' ? 'year' : 'month'}</span>}
+                        <span className="text-5xl font-black text-foreground">{money(discounted ?? price)}</span>
+                        {plan.id !== 'free' && <span className="text-sm font-black uppercase tracking-tighter text-muted-foreground">/{period === 'yearly' ? 'yr' : 'mo'}</span>}
                       </div>
                       <p className="mt-2 min-h-[1.25rem] text-xs font-medium text-muted-foreground">
                         {plan.id === 'free' && 'Free forever'}
@@ -199,13 +199,13 @@ const Pricing: React.FC = () => {
                       )}
                       <p className="mt-4 text-sm font-medium leading-relaxed text-muted-foreground">{plan.description}</p>
                     </div>
-                    <ul className="mb-8 flex-1 space-y-3">
+                    <ul className="mb-8 flex-1 space-y-4">
                       {plan.id !== 'free' && (
                         <li className="text-sm font-bold text-foreground">Everything in {plan.id === 'pro' ? (data.plans.find((p) => p.id === 'premium')?.name || 'Premium') : (data.plans.find((p) => p.id === 'free')?.name || 'Free')}, plus:</li>
                       )}
                       {plan.features.map((f, fi) => (
-                        <li key={fi} className="flex items-start gap-3 text-sm text-muted-foreground">
-                          <div className={cn('mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full', plan.popular ? 'bg-emerald-500/10' : 'bg-primary/10')}>
+                        <li key={fi} className="flex items-start gap-4 text-sm font-bold text-muted-foreground">
+                          <div className={cn('mt-1 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full', plan.popular ? 'bg-emerald-500/10' : 'bg-primary/10')}>
                             <Check className={cn('h-3 w-3', plan.popular ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary')} />
                           </div>
                           <span className="leading-snug">{f}</span>
@@ -216,16 +216,16 @@ const Pricing: React.FC = () => {
                       type="button"
                       disabled={isCurrent}
                       onClick={() => {
-                        if (lower) { navigate('/settings?tab=billing'); return; }
+                        if (lower && plan.id === 'free') { navigate('/settings?tab=billing'); return; }
                         if (plan.id === 'free') { navigate('/'); return; }
                         goCheckout(plan.id);
                       }}
                       className={cn(
-                        'w-full rounded-lg py-3 text-sm font-semibold transition-colors',
+                        'w-full rounded-2xl py-4 text-sm font-black uppercase tracking-wider transition-all',
                         isCurrent ? 'cursor-default bg-muted text-muted-foreground'
-                          : plan.popular ? 'bg-emerald-500 text-white hover:bg-emerald-600'
-                            : plan.id === 'free' ? 'border border-border bg-background text-foreground hover:bg-muted'
-                              : 'bg-primary text-primary-foreground hover:bg-primary/90',
+                          : plan.popular ? 'bg-emerald-500 text-white shadow-xl shadow-emerald-500/20 hover:bg-emerald-600 active:scale-95'
+                            : plan.id === 'free' ? 'border-2 border-border bg-background text-foreground hover:bg-muted active:scale-95'
+                              : 'bg-primary text-primary-foreground shadow-xl shadow-primary/10 hover:bg-primary/90 active:scale-95',
                       )}
                     >
                       {cta}

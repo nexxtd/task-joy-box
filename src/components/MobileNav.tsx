@@ -64,7 +64,7 @@ const MobileNav: React.FC = () => {
     { icon: LifeBuoy, label: t('Support'), path: '/support' },
     ...(user?.isAdmin ? [{ icon: ShieldCheck, label: t('Admin Panel'), path: '/admin' }] : []),
     { icon: CreditCard, label: T.nav_pricing, path: '/pricing' },
-    ...(petEnabled ? [{ icon: Smile, label: t('Pet'), path: '/mascot' }] : []),
+    ...(user?.isAdmin && petEnabled ? [{ icon: Smile, label: t('Pet'), path: '/mascot' }] : []),
     { icon: Settings, label: T.nav_settings, path: '/settings' },
   ];
 

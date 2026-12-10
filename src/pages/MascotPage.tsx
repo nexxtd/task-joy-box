@@ -1,4 +1,6 @@
 import React from 'react';
+import { Navigate } from 'react-router-dom';
+import { useAuth } from '@/context/AuthContext';
 import MascotInsights from '@/components/mascot/MascotInsights';
 import MascotWardrobe from '@/components/mascot/MascotWardrobe';
 import MascotNudgeSetting from '@/components/mascot/MascotNudgeSetting';
@@ -15,7 +17,10 @@ import { FeatureGate } from '@/components/settings/SettingsUI';
  * live 3D canvas; everything else is a cached snapshot image.
  */
 const MascotPage: React.FC = () => {
+  const { user } = useAuth();
   const enabled = usePetEnabled();
+  // The Pet page is admin-only for now; everyone else is sent to the dashboard.
+  if (!user?.isAdmin) return <Navigate to="/" replace />;
   return (
     <div className="h-full min-h-0 w-full flex-1 overflow-y-auto">
       <div className="w-full px-4 md:px-8 py-6 space-y-6">

@@ -692,10 +692,10 @@ const Insights: React.FC = () => {
 
   return (
     <div ref={scrollElRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto" style={{ background: 'hsl(var(--background))' }}>
-      <header className="page-toolbar w-full px-4 md:px-8 py-4 min-h-16 border-b border-border shrink-0 flex items-center justify-between gap-2">
-        <div className="page-toolbar-title min-w-0 flex-1">
+      <header className="page-toolbar w-full px-4 md:px-8 min-h-16 py-3 border-b border-border bg-card shrink-0 flex items-center justify-between gap-2">
+        <div className="page-toolbar-title flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2 min-w-0 flex-1">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">{t('Insights & Analytics')}</h1>
-          <p className="mt-1 text-sm text-muted-foreground truncate">{t('See how your work is going — recalculated on every change')}</p>
+          <p className="text-sm text-muted-foreground truncate">{t('See how your work is going — recalculated on every change')}</p>
         </div>
         <div className="page-toolbar-actions flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           <div className="relative" ref={exportMenuRef}>
@@ -708,7 +708,7 @@ const Insights: React.FC = () => {
                 }
               }}
               title={planTier === 'free' ? t('Export Report (Premium feature)') : t('Export Report')}
-              className="flex items-center gap-2 px-2.5 sm:px-4 py-2.5 min-h-[44px] text-sm rounded-xl font-bold border border-border bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+              className="flex items-center gap-2 px-2.5 sm:px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm rounded-xl font-bold border border-border bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
             >
               <Download className="w-4 h-4" />
               <span className="hidden sm:inline">{t('Export Report')}</span>
@@ -743,14 +743,14 @@ const Insights: React.FC = () => {
           <button
             onClick={() => { trackUsage('insights', 'run-ai-analysis'); runAi(); }}
             disabled={aiLoading}
-            className="flex items-center gap-2 px-2.5 sm:px-4 py-2.5 min-h-[44px] text-sm rounded-xl font-bold border border-border bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-2 px-2.5 sm:px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm rounded-xl font-bold border border-border bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RefreshCw className={`w-4 h-4 ${aiLoading ? 'animate-spin' : ''}`} /> <span className="hidden sm:inline">{t('Run AI Analysis')}</span><span className="sm:hidden">{t('AI')}</span>
           </button>
           <button
             onClick={() => { trackUsage('insights', 'customize'); setShowCustomize(true); }}
             aria-label={t('Customize insights')}
-            className="flex items-center gap-2 px-2.5 sm:px-4 py-2.5 min-h-[44px] text-sm rounded-xl font-bold border border-border bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+            className="flex items-center gap-2 px-2.5 sm:px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm rounded-xl font-bold border border-border bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
           >
             <LayoutDashboard className="w-4 h-4" /> <span className="hidden sm:inline">{t('Customize Insights')}</span>
           </button>

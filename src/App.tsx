@@ -41,6 +41,7 @@ const CheckoutSuccess = lazyPage(() => import("@/pages/CheckoutSuccess"));
 const OrgCheckout = lazyPage(() => import("@/pages/OrgCheckout"));
 [ComparePlans, Checkout, AdminDashboard, OrgCheckout, CheckoutSuccess, WhatsNew].forEach(page => registerExtraPreload(page.preload));
 const ReferralTerms = lazy(() => import("@/pages/ReferralTerms"));
+const TermsOfServicePage = lazy(() => import("@/components/legal/TermsOfService"));
 const ReferralLanding = lazy(() => import("@/pages/ReferralLanding"));
 import { applyFontFamily } from "@/lib/fonts";
 import { applyReduceMotion, applyStoredReduceMotion } from "@/lib/reduceMotion";
@@ -474,6 +475,7 @@ const App = () => (
               <Routes>
                 <Route path="/verify-email" element={<ErrorBoundary variant="app"><Suspense fallback={<AuthLoader />}><VerifyEmail /></Suspense></ErrorBoundary>} />
                 <Route path="/referral-terms" element={<ErrorBoundary variant="app"><Suspense fallback={<AuthLoader />}><ReferralTerms /></Suspense></ErrorBoundary>} />
+                <Route path="/terms" element={<ErrorBoundary variant="app"><Suspense fallback={<AuthLoader />}><TermsOfServicePage /></Suspense></ErrorBoundary>} />
                 <Route path="/r/:code" element={<ErrorBoundary variant="app"><Suspense fallback={<AuthLoader />}><ReferralLanding /></Suspense></ErrorBoundary>} />
                 <Route path="/login" element={<PublicLogin />} />
                 <Route path="/reset-password" element={<PublicLogin />} />

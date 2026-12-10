@@ -5,6 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Checkbox } from '@/components/ui/checkbox';
 import { PeriodSwitch } from '@/components/pricing/PricingControls';
 import { cn } from '@/lib/utils';
+import { TermsLink } from '@/components/legal/TermsOfService';
 import { type BillingPeriod, formatDate } from '@/lib/pricingClient';
 
 /** Mirrors server/lib/pricing.ts (calculateCheckoutPricing); the server re-prices on payment. */
@@ -225,7 +226,7 @@ const OrgCheckout: React.FC = () => {
               </p>
               <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
                 <Checkbox checked={terms} onCheckedChange={(v) => { setTerms(v === true); if (v) setPayError(null); }} className="mt-0.5" />
-                <span>I agree to the terms of service. My plan renews at the price shown unless I cancel.</span>
+                <span>I agree to the <TermsLink />. My plan renews at the price shown unless I cancel.</span>
               </label>
               <button type="button" onClick={pay} disabled={paying}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50">

@@ -1,16 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Building2, CreditCard, Loader2, Receipt, Tag } from 'lucide-react';
+import { Building2, CreditCard, Receipt, Tag } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from '@/hooks/use-toast';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { confirmDialog } from '@/components/shared/confirmDialog';
-import { CurrencySelect, PeriodSwitch } from '@/components/pricing/PricingControls';
-import { cn } from '@/lib/utils';
+import { CurrencySelect } from '@/components/pricing/PricingControls';
 import { fetchSectionJson, SectionError, SectionHeader, SectionSkeleton } from '@/components/settings/SectionState';
 import {
-  type BillingPeriod, type PlanTier, type PlansResponse, type Quote,
-  fetchPlans, fetchQuote, formatDate, formatMoney, getDeviceId, getPreferredCurrency, postJson, quoteSentence, rememberCode,
+  type BillingPeriod, type PlanTier, type PlansResponse,
+  fetchPlans, formatDate, getPreferredCurrency, postJson,
 } from '@/lib/pricingClient';
 
 interface BillingReceipt {
@@ -44,134 +42,6 @@ const fmt = (n: number, currency: string) => {
   try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n); } catch { return currency + ' ' + n.toFixed(2); }
 };
 
-/** Popup that previews a plan change (prorated charge or scheduled downgrade) before confirming. */
-const PlanChangeDialog: React.FC<{
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
-  summary: BillingSummary;
-  plans: PlansResponse | null;
-  currency: string;
-  onDone: () => void;
-}> = ({ open, onOpenChange, summary, plans, currency, onDone }) => {
-  const navigate = useNavigate();
-  const [tier, setTier] = useState<PlanTier>(summary.tier === 'pro' ? 'premium' : summary.tier === 'premium' ? 'pro' : 'premium');
-  const [period, setPeriod] = useState<BillingPeriod>(summary.period);
-  const [quote, setQuote] = useState<Quote | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => { if (open) setError(null); }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    fetchQuote({ plan: tier, period, currency })
-      .then((q) => { if (!cancelled) setQuote(q); })
-      .catch((e) => { if (!cancelled) setError(e?.message || 'Could not price this change'); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [open, tier, period, currency]);
-
-  const m = (n: number) => formatMoney(n, quote?.symbol || '$', quote?.decimals ?? 2);
-
-  const confirm = async () => {
-    if (!quote) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const r = await postJson<any>('/api/billing/change-plan', { plan: tier, period, currency, deviceId: getDeviceId(), acceptTerms: true });
-      if (r.approvalUrl) { window.location.href = r.approvalUrl; return; }
-      if (r.completed) {
-        rememberCode(null);
-        try { window.dispatchEvent(new Event('auth:refresh')); } catch {}
-        toast({ title: 'Plan updated', description: 'Your new plan is active.' });
-        onOpenChange(false);
-        navigate('/checkout/success?receipt=' + r.receiptId);
-        return;
-      }
-      toast({
-        title: r.kind === 'cancel' ? 'Plan will cancel' : r.kind === 'same' ? 'Saved' : 'Plan change scheduled',
-        description: r.effectiveAt ? 'Takes effect on ' + formatDate(r.effectiveAt) + '. Nothing to pay today.' : 'Your plan is unchanged.',
-      });
-      onOpenChange(false);
-      onDone();
-    } catch (e: any) {
-      setError(e?.message || 'Could not change your plan. Please try again.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const savePct = plans?.plans.find((p) => p.id === tier)?.savePct || 0;
-  const charging = quote && (quote.kind === 'upgrade' || quote.kind === 'new');
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Change plan</DialogTitle>
-          <DialogDescription>Upgrades start now. Downgrades start at the end of your current period.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          {!plans && <p className="text-sm text-muted-foreground">Plans couldn't be loaded. Close this and try again in a moment.</p>}
-          <div role="radiogroup" aria-label="Plan" className="grid grid-cols-3 gap-2">
-            {(plans?.plans || []).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="radio"
-                aria-checked={tier === p.id}
-                onClick={() => setTier(p.id)}
-                className={cn('rounded-xl border px-2 py-2.5 text-center transition-colors duration-150',
-                  tier === p.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted')}
-              >
-                <span className="block text-sm font-medium text-foreground">{p.name}</span>
-                <span className="block text-[11px] text-muted-foreground">
-                  {p.id === 'free' ? formatMoney(0, plans!.symbol, plans!.decimals) : formatMoney(p.prices[period], plans!.symbol, plans!.decimals)}
-                  {p.id === summary.tier ? ' · current' : ''}
-                </span>
-              </button>
-            ))}
-          </div>
-          {tier !== 'free' && <PeriodSwitch value={period} onChange={setPeriod} savePct={savePct} />}
-          <div className={cn('rounded-xl border border-border bg-muted/30 p-3 text-sm transition-opacity duration-150', loading && 'opacity-60')}>
-            {loading && !quote ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : quote && (
-              <div className="space-y-1.5">
-                {charging && (
-                  <>
-                    <div className="flex justify-between gap-3"><span className="text-muted-foreground">{quote.restartsPeriod ? quote.planName + ' (' + period + ')' : 'Prorated difference'}</span><span>{m(quote.restartsPeriod ? quote.price : quote.chargeToday)}</span></div>
-                    {quote.restartsPeriod && quote.credit > 0 && <div className="flex justify-between gap-3 text-muted-foreground"><span>Unused time credited</span><span>-{m(Math.min(quote.credit, quote.price))}</span></div>}
-                    {quote.discount && quote.discount.amount > 0 && <div className="flex justify-between gap-3 text-emerald-700 dark:text-emerald-400"><span>{quote.discount.label}</span><span>-{m(quote.discount.amount)}</span></div>}
-                    <div className="flex justify-between gap-3 border-t border-border pt-1.5 font-semibold"><span>Total today</span><span>{m(quote.total)}</span></div>
-                  </>
-                )}
-                <p className="text-xs text-foreground">{quoteSentence(quote)}</p>
-              </div>
-            )}
-          </div>
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          {charging && <p className="text-[11px] text-muted-foreground">By confirming you agree to the terms of service. Referral credits are spent in Settings &gt; Referrals.</p>}
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => onOpenChange(false)} className="rounded-xl border border-border px-4 py-2 text-sm font-medium hover:bg-muted">Back</button>
-            <button
-              type="button"
-              disabled={saving || loading || !quote || !!quote?.codeError}
-              onClick={confirm}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              {!quote ? 'Confirm' : charging ? (quote.total > 0 ? 'Pay ' + m(quote.total) : 'Confirm') : quote.kind === 'same' ? 'Keep this plan' : quote.kind === 'cancel' ? 'Cancel at period end' : 'Schedule change'}
-            </button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-};
-
 /**
  * Last billing data per currency, kept for the session so reopening the
  * Billing tab renders instantly instead of showing a loading skeleton; a
@@ -188,7 +58,6 @@ export const BillingSection: React.FC = () => {
   const [plans, setPlans] = useState<PlansResponse | null>(() => plansCache.get(getPreferredCurrency()) ?? null);
   const [loading, setLoading] = useState(() => !summaryCache.has(getPreferredCurrency()));
   const [error, setError] = useState<string | null>(null);
-  const [changeOpen, setChangeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (opts?: { quiet?: boolean }) => {
@@ -354,7 +223,7 @@ export const BillingSection: React.FC = () => {
             )}
             {(paid || summary.tier !== 'pro') && (
               <button
-                onClick={() => (paid ? setChangeOpen(true) : navigate('/pricing'))}
+                onClick={() => navigate('/pricing?' + new URLSearchParams({ period: summary.period, currency }).toString())}
                 className="rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
               >
                 {paid ? 'Change plan' : summary.tier === 'free' ? 'Upgrade' : 'See plans'}
@@ -401,16 +270,6 @@ export const BillingSection: React.FC = () => {
         )}
       </section>
 
-      {paid && (
-        <PlanChangeDialog
-          open={changeOpen}
-          onOpenChange={setChangeOpen}
-          summary={summary}
-          plans={plans}
-          currency={currency}
-          onDone={afterChange}
-        />
-      )}
     </div>
   );
 };

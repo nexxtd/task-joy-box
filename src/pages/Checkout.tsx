@@ -6,6 +6,7 @@ import { toast } from '@/hooks/use-toast';
 import { Checkbox } from '@/components/ui/checkbox';
 import { CodeBox, CurrencySelect, PeriodSwitch, type CodeCheckResult } from '@/components/pricing/PricingControls';
 import { cn } from '@/lib/utils';
+import { TermsLink } from '@/components/legal/TermsOfService';
 import {
   type AppliedCode, type BillingPeriod, type PlanTier, type PlansResponse, type Quote,
   fetchPlans, fetchQuote, formatDate, formatMoney, getDeviceId, getPreferredCurrency, postJson, quoteSentence, rememberCode,
@@ -215,7 +216,7 @@ const Checkout: React.FC = () => {
               {kind !== 'same' && (
                 <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
                   <Checkbox checked={terms} onCheckedChange={(v) => { setTerms(v === true); if (v) setPayError(null); }} className="mt-0.5" />
-                  <span>I agree to the terms of service. My plan renews at the price shown unless I cancel in Settings &gt; Billing.</span>
+                  <span>I agree to the <TermsLink />. My plan renews at the price shown unless I cancel in Settings &gt; Billing.</span>
                 </label>
               )}
               {kind !== 'same' && (

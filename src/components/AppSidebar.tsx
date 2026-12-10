@@ -76,7 +76,7 @@ const AppSidebar: React.FC = () => {
 
   const bottomItems = [
     { icon: CreditCard, label: T.nav_pricing, path: '/pricing' },
-    ...(petEnabled ? [{ icon: Smile, label: t('Pet'), path: '/mascot' }] : []),
+    ...(user?.isAdmin && petEnabled ? [{ icon: Smile, label: t('Pet'), path: '/mascot' }] : []),
     { icon: Settings, label: T.nav_settings, path: '/settings' },
   ];
 
