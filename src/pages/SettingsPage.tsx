@@ -299,7 +299,7 @@ const SettingsPage: React.FC = () => {
       { id: 'templates', label: 'Templates', icon: LayoutTemplate },
     ] },
     { label: 'Progress', items: [
-      { id: 'mascot', label: 'Pet', icon: Smile },
+      ...(user?.isAdmin ? [{ id: 'mascot', label: 'Pet', icon: Smile }] : []),
       { id: 'energy', label: 'Energy levels', icon: Battery },
       { id: 'history', label: 'Focus history', icon: History },
     ] },
@@ -1616,7 +1616,7 @@ const SettingsPage: React.FC = () => {
             </div>
           )}
 
-          {activeSection === 'mascot' && (
+          {activeSection === 'mascot' && user?.isAdmin && (
             <div className="space-y-4">
               <SectionHeader title="Pet" description="Your character, its wardrobe and reminders. Every item unlocks as you level up." />
               <MascotSection />

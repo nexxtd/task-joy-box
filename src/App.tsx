@@ -414,6 +414,9 @@ function ProtectedRoutes() {
               <Route element={<AppLayout />}>
                 {APP_PAGES.map(page => {
                   const Page = page.component;
+                  if (page.adminOnly && !(user as any)?.isAdmin) {
+                    return <Route key={page.path} path={page.path} element={<Navigate to="/" replace />} />;
+                  }
                   return (
                     <Route
                       key={page.path}

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useBoardContext } from '@/context/BoardContext';
 import { useNotesContext } from '@/context/NotesContext';
+import { useAuth } from '@/context/AuthContext';
 import { APP_PAGES } from '@/lib/appPages';
 import type { DefaultGalleryTemplate } from '../../shared/defaultTemplates';
 import { fetchTemplates as fetchTaskTemplates, fetchPublicTemplates as fetchPublicTaskTemplates } from '@/services/taskTemplateService';
@@ -47,6 +48,7 @@ export const GlobalSearchModal: React.FC = () => {
   const navigate = useNavigate();
   const { board } = useBoardContext();
   const notesCtx = useNotesContext();
+  const isAdmin = Boolean(useAuth().user?.isAdmin);
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -253,7 +255,7 @@ export const GlobalSearchModal: React.FC = () => {
       });
     });
 
-    APP_PAGES.filter(p => p.path !== '/templates').forEach(p => {
+    APP_PAGES.filter(p => p.path !== '/templates' && (!p.adminOnly || isAdmin)).forEach(p => {
       results.push({
         id: `page-${p.path}`,
         category: 'pages',
@@ -276,7 +278,7 @@ export const GlobalSearchModal: React.FC = () => {
     });
 
     return results;
-  }, [board.tasks, board.columns, notesCtx.board.tasks, notesCtx.board.columns, projects, milestones, remoteTemplates, defaultTemplates]);
+  }, [board.tasks, board.columns, notesCtx.board.tasks, notesCtx.board.columns, projects, milestones, remoteTemplates, defaultTemplates, isAdmin]);
 
   const filtered = useMemo(() => {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);

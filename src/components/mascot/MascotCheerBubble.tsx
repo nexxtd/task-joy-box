@@ -5,6 +5,7 @@ import Mascot from './MascotFigure';
 import { requestXpRefresh, useXpSummary } from './useXp';
 import { MASCOT_CHEER_EVENT, PROACTIVE_KINDS, cheer, cheerLine, type CheerDetail, type CheerLine } from './mascotCheer';
 import { useBoardContext } from '@/context/BoardContext';
+import { useAuth } from '@/context/AuthContext';
 import { mascotName } from '../../../shared/mascots';
 import './mascot.css';
 
@@ -31,6 +32,7 @@ function lsSet(k: string, v: string) { try { localStorage.setItem(k, v); } catch
  */
 export const MascotCheerBubble: React.FC<{ userId: number | string }> = ({ userId }) => {
   const { summary } = useXpSummary();
+  const isAdmin = Boolean(useAuth().user?.isAdmin);
   const { board } = useBoardContext();
   const [line, setLine] = useState<(CheerLine & { id: number; kind: string; xp?: number }) | null>(null);
   const hideTimer = useRef<number>();
@@ -176,9 +178,15 @@ export const MascotCheerBubble: React.FC<{ userId: number | string }> = ({ userI
   return (
     <div className="mascot-cheer-pop fixed right-4 bottom-[76px] md:bottom-5 z-[70] w-[min(320px,calc(100vw-2rem))] rounded-xl border border-border/60 bg-card p-3 shadow-lg" role="status" aria-live="polite" key={line.id}>
       <div className="flex items-center gap-3">
-        <Link to="/mascot" className="flex-shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={'Open ' + mascotName(summary.mascot) + "'s page"} onClick={() => setLine(null)}>
-          <Mascot config={summary.mascot} level={summary.level} size={52} mood={line.mood} />
-        </Link>
+        {isAdmin ? (
+          <Link to="/mascot" className="flex-shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={'Open ' + mascotName(summary.mascot) + "'s page"} onClick={() => setLine(null)}>
+            <Mascot config={summary.mascot} level={summary.level} size={52} mood={line.mood} />
+          </Link>
+        ) : (
+          <div className="flex-shrink-0">
+            <Mascot config={summary.mascot} level={summary.level} size={52} mood={line.mood} />
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-foreground">{mascotName(summary.mascot)}</p>
           <p className="text-sm text-foreground/90 leading-snug">{line.text}</p>

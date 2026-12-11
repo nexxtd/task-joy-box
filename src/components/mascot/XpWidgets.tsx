@@ -4,6 +4,7 @@ import Mascot from './MascotFigure';
 import { useXpSummary, type XpSummary } from './useXp';
 import { pickMascotMessage, fetchReferralMessage } from './mascotMessages';
 import { useBoardContext } from '@/context/BoardContext';
+import { useAuth } from '@/context/AuthContext';
 import { mascotName } from '../../../shared/mascots';
 import type { DashboardWidgetRenderContext } from '@/lib/dashboardWidgetRegistry';
 import './mascot.css';
@@ -41,6 +42,7 @@ const Loading: React.FC<{ error?: string | null }> = ({ error }) => (
 export const MascotStreakBody: React.FC<DashboardWidgetRenderContext> = ({ density, navigate }) => {
   const { summary: s, error } = useXpSummary();
   const { board } = useBoardContext();
+  const isAdmin = Boolean(useAuth().user?.isAdmin);
   const [referral, setReferral] = useState<string | null>(null);
   useEffect(() => { let alive = true; fetchReferralMessage().then(m => { if (alive) setReferral(m); }); return () => { alive = false; }; }, []);
   const dueTodayOpen = useMemo(() => {
@@ -54,9 +56,15 @@ export const MascotStreakBody: React.FC<DashboardWidgetRenderContext> = ({ densi
   return (
     <div className="xp-widget">
       <div className="flex items-center gap-3 h-full min-w-0 xp-stack-sm">
-        <button type="button" onClick={() => navigate('/mascot')} className="flex-shrink-0 self-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={'Open ' + mascotName(s.mascot) + "'s page"}>
-          <Mascot config={s.mascot} level={s.level} size={size} mood={msg.mood} />
-        </button>
+        {isAdmin ? (
+          <button type="button" onClick={() => navigate('/mascot')} className="flex-shrink-0 self-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={'Open ' + mascotName(s.mascot) + "'s page"}>
+            <Mascot config={s.mascot} level={s.level} size={size} mood={msg.mood} />
+          </button>
+        ) : (
+          <div className="flex-shrink-0 self-center">
+            <Mascot config={s.mascot} level={s.level} size={size} mood={msg.mood} />
+          </div>
+        )}
         <div className="flex-1 min-w-0 flex flex-col gap-2">
           {!tiny && <div className="mascot-bubble xp-hide-xs" key={msg.text}>{msg.text}</div>}
           <LevelBar s={s} compact={tiny || density === 'small'} />

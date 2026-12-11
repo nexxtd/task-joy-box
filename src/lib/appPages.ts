@@ -74,6 +74,8 @@ export interface AppPageDef {
   paidOnly?: boolean;
   /** Minimum usable width in split view, including this page's own panels. */
   minSplitWidth?: number;
+  /** Only site admins can open this page; everyone else is redirected home. */
+  adminOnly?: boolean;
 }
 
 export const APP_PAGES: AppPageDef[] = [
@@ -182,6 +184,7 @@ export const APP_PAGES: AppPageDef[] = [
     icon: Smile,
     component: lazyPage(() => import('@/pages/MascotPage')),
     minSplitWidth: 560,
+    adminOnly: true,
   },
   {
     path: '/settings',
