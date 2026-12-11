@@ -692,12 +692,12 @@ const Insights: React.FC = () => {
 
   return (
     <div ref={scrollElRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto" style={{ background: 'hsl(var(--background))' }}>
-      <header className="page-toolbar w-full px-4 md:px-8 min-h-16 py-3 border-b border-border bg-card shrink-0 flex items-center justify-between gap-2">
-        <div className="page-toolbar-title flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2 min-w-0 flex-1">
+      <header className="w-full px-4 md:px-8 min-h-16 py-3 sm:h-16 sm:py-0 border-b border-border bg-card shrink-0 flex items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2 min-w-0 flex-1">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">{t('Insights & Analytics')}</h1>
           <p className="text-sm text-muted-foreground truncate">{t('See how your work is going — recalculated on every change')}</p>
         </div>
-        <div className="page-toolbar-actions flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           <div className="relative" ref={exportMenuRef}>
             <button
               onClick={() => {

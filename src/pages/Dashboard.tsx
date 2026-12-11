@@ -2550,7 +2550,7 @@ const Dashboard: React.FC = () => {
         className="flex-1 overflow-y-auto"
         style={{ background: 'hsl(var(--background))' }}
       >
-        <header className="sticky top-0 z-30 px-4 md:px-8 min-h-16 py-3 border-b border-border bg-card flex items-center justify-between gap-2 flex-shrink-0"
+        <header className="sticky top-0 z-30 px-4 md:px-8 min-h-16 py-3 sm:h-16 sm:py-0 border-b border-border bg-card flex items-center justify-between gap-2 flex-shrink-0"
           style={{ borderColor: 'hsl(var(--border))' }}
         >
           <div className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2 min-w-0 flex-1">
