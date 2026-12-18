@@ -46,6 +46,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from '@/hooks/use-toast';
 import BoardColumn from '@/components/BoardColumn';
 import ProjectUsersTab from '@/components/projects/ProjectUsersTab';
+import { ScopedAssistant } from '@/components/shared/ScopedAssistant';
 import ProjectMilestonesTab from '@/components/projects/ProjectMilestonesTab';
 import AddExistingItemsPicker from '@/components/projects/AddExistingItemsPicker';
 import CenteredDragClone from '@/components/CenteredDragClone';
@@ -75,31 +76,11 @@ import { useResizablePanelWidth } from '@/hooks/useResizablePanelWidth';
 import { beginPointerPlannerDrag, finishPointerPlannerDrag, runKeepingDraggableAnchored } from '@/lib/plannerDrag';
 import { ROLE_OPTIONS, RolePermissionSelect } from '@/components/projects/RolePermissionSelect';
 import { CustomDatePicker } from '@/components/shared/CustomPickers';
-import { writeCachedProjects } from '@/lib/projectsCache';
+import { useWorkspaceProjects, type ProjectMember, type ProjectMeta } from '@/hooks/useWorkspaceProjects';
 import { PLAN_LIMITS as CENTRAL_PLAN_LIMITS, normalizePlanTier, getLimitButtonProps } from '@/lib/planLimits';
 import { PlannerTableView, PlannerQuickFilterBar, matchesPlannerQuickFilter, type TableQuickFilter, type TableProjectGroup } from '@/components/shared/PlannerTableView';
 
 type ProjectTab = 'home' | 'board' | 'list' | 'table' | 'users' | 'milestones' | 'chat';
-
-interface ProjectMember {
-  id: number;
-  name: string;
-  email: string;
-  role: 'owner' | 'member' | 'view' | 'edit' | 'full edit' | 'admin';
-}
-
-interface ProjectMeta {
-  id: number;
-  name: string;
-  color: string;
-  description: string;
-  archived: boolean;
-  completed: boolean;
-  inviteCode: string;
-  ownerId: number;
-  members: ProjectMember[];
-  memberCount: number;
-}
 
 const STORAGE_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#14b8a6', '#ec4899'];
 const PROJECT_COLOR_OPTIONS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#8b5cf6', '#ec4899', '#6b7280', '#14b8a6', '#f43f5e'];
@@ -110,7 +91,7 @@ const MEMBER_LIMITS: Record<'free' | 'premium' | 'pro', number> = { free: 10, pr
 const Projects: React.FC = () => {
   // Subscribe to language changes so dates/numbers and auto-translated JSX update straight away with no refresh.
   useLanguage();
-  const { board, moveTask, reorderColumns, addColumn, updateColumn, deleteColumn, ensureProjectColumns, updateTask, toggleChecklistItem, addChecklistItem, deleteChecklistItem, deleteTask } = useBoardContext();
+  const { board, loading: boardLoading, moveTask, reorderColumns, addColumn, updateColumn, deleteColumn, ensureProjectColumns, addTask, updateTask, toggleChecklistItem, addChecklistItem, deleteChecklistItem, deleteTask } = useBoardContext();
   const notesCtx = useNotesContext();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -118,8 +99,7 @@ const Projects: React.FC = () => {
 
   useEffect(() => { trackPageVisit('projects'); }, []);
 
-  const [projects, setProjects] = useState<ProjectMeta[]>([]);
-  const [projectsLoading, setProjectsLoading] = useState(true);
+  const { projects, setProjects, projectsLoading, projectsError } = useWorkspaceProjects();
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [selectedNote, setSelectedNote] = useState<Task | null>(null);
@@ -142,7 +122,7 @@ const Projects: React.FC = () => {
   const [addingColumn, setAddingColumn] = useState(false);
   const [newColTitle, setNewColTitle] = useState('');
 
-  const [milestones, setMilestones] = useState<{ id: number; name: string; date: string; description?: string; completed?: boolean }[]>([]);
+  const [milestones, setMilestones] = useState<{ id: number; projectId: number; name: string; date: string; description?: string; completed?: boolean }[]>([]);
   const [showMilestonePopup, setShowMilestonePopup] = useState(false);
   const [editingMilestoneId, setEditingMilestoneId] = useState<number | null>(null);
   const [newMilestoneName, setNewMilestoneName] = useState('');
@@ -854,7 +834,7 @@ const Projects: React.FC = () => {
   }, [selectedProject?.id, canManage]);
 
   const currentTask = selectedTask ? board.tasks.find(t => t.id === selectedTask.id) : null;
-  const currentNote = selectedNote ? notesCtx.board.tasks.find(t => t.id === selectedNote.id) ?? selectedNote : null;
+  const currentNote = selectedNote ? notesCtx.board.tasks.find(t => t.id === selectedNote.id) : null;
   useEffect(() => {
     if (selectedNote?.id) {
       void notesCtx.loadNoteBody?.(selectedNote.id);
@@ -928,77 +908,8 @@ const Projects: React.FC = () => {
   });
 
   useEffect(() => {
-    if (!user?.id) { setProjectsLoading(false); return; }
-    const cacheKey = `projects_cache_${user.id}`;
-    let cancelled = false;
-    let hadCache = false;
-
-    const applyLoaded = (loaded: ProjectMeta[]) => {
-      setProjects(loaded);
-      // Keep the current selection when still valid, else pick the first.
-      setSelectedProjectId(prev => {
-        if (prev !== null && loaded.some(p => p.id === prev)) return prev;
-        return loaded[0]?.id ?? null;
-      });
-    };
-
-    // Instant paint from cache (stale-while-revalidate, same pattern as boards).
-    try {
-      const raw = localStorage.getItem(cacheKey);
-      if (raw) {
-        const cached = JSON.parse(raw);
-        if (Array.isArray(cached) && cached.length > 0) {
-          hadCache = true;
-          applyLoaded(cached);
-          setProjectsLoading(false);
-        }
-      }
-    } catch {}
-
-    const fetchWithTimeout = async (): Promise<ProjectMeta[]> => {
-      const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), 8000);
-      try {
-        const response = await fetch('/api/projects', { credentials: 'include', signal: ctrl.signal });
-        if (!response.ok) throw new Error(String(response.status));
-        const data = await response.json();
-        return data.projects || [];
-      } finally {
-        clearTimeout(tid);
-      }
-    };
-
-    const load = async () => {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          const loaded = await fetchWithTimeout();
-          if (cancelled) return;
-          applyLoaded(loaded);
-          try { localStorage.setItem(cacheKey, JSON.stringify(loaded)); } catch {}
-          setProjectsLoading(false);
-          return;
-        } catch (error) {
-          if (cancelled) return;
-          if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 800));
-        }
-      }
-      if (cancelled) return;
-      console.error('Failed to load projects');
-      setProjectsLoading(false);
-      // Only complain when there is nothing to show (no cache).
-      if (!hadCache) toast({ title: 'Projects unavailable', description: 'Could not load your projects.' });
-    };
-    load();
-    return () => { cancelled = true; };
-  }, [user?.id]);
-
-  // Keep the cache fresh after local mutations (create/rename/delete/...).
-  useEffect(() => {
-    if (!user?.id || projectsLoading) return;
-    writeCachedProjects(user.id, projects);
-    if (projects.length === 0) return;
-    try { localStorage.setItem(`projects_cache_${user.id}`, JSON.stringify(projects)); } catch {}
-  }, [projects, projectsLoading, user?.id]);
+    if (projectsError) toast({ title: 'Projects unavailable', description: 'Could not load your projects.' });
+  }, [projectsError]);
 
   useEffect(() => {
     const projParam = searchParams.get('project');
@@ -1054,14 +965,14 @@ const Projects: React.FC = () => {
   }, [joinState, searchParams, setSearchParams]);
 
   useEffect(() => {
-    if (!selectedProjectId && projects[0]) setSelectedProjectId(projects[0].id);
-  }, [projects, selectedProjectId]);
+    setSelectedProjectId(prev => projects.some(p => p.id === prev) ? prev : projects[0]?.id ?? null);
+  }, [projects]);
 
   useEffect(() => {
-    if (selectedProjectId && !board.columns.some(c => c.projectId === selectedProjectId)) {
-      ensureProjectColumns(selectedProjectId);
+    if (!boardLoading && selectedProject && !board.columns.some(c => c.projectId === selectedProject.id)) {
+      ensureProjectColumns(selectedProject.id);
     }
-  }, [selectedProjectId, board.columns, ensureProjectColumns]);
+  }, [selectedProject, boardLoading, board.columns, ensureProjectColumns]);
 
   const sortProjects = (items: ProjectMeta[]) => {
     return [...items].sort((a, b) => {
@@ -1084,24 +995,26 @@ const Projects: React.FC = () => {
     if (previous) {
       setProjects(prev => prev.map(project => (project.id === projectId ? { ...project, ...updates } : project)));
     }
-    const response = await fetch(`/api/projects/${projectId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(updates),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
+    try {
+      const response = await fetch(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(updates),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Failed to update project');
+      if (data.project) {
+        setProjects(prev => prev.map(project => (project.id === data.project.id ? data.project : project)));
+        return data.project as ProjectMeta;
+      }
+      return null;
+    } catch (error) {
       if (previous) {
         setProjects(prev => prev.map(project => (project.id === projectId ? previous : project)));
       }
-      throw new Error(data.error || 'Failed to update project');
+      throw error;
     }
-    if (data.project) {
-      setProjects(prev => prev.map(project => (project.id === data.project.id ? data.project : project)));
-      return data.project as ProjectMeta;
-    }
-    return null;
   };
 
   const handleAddProject = async () => {
@@ -1220,10 +1133,6 @@ const Projects: React.FC = () => {
       if (response.ok) {
         const remaining = projects.filter(project => project.id !== deletingId);
         setProjects(remaining);
-        if (user?.id) {
-          invalidateProjectsCache(user.id);
-          writeCachedProjects(user.id, remaining);
-        }
         // Tasks and notes live in the user's board/notes snapshots: move them to
         // the personal board or delete them, then drop the project's columns.
         const { colIds, tasks: doomedTasks, notes: doomedNotes } = projectItemsFor(deletingId);
@@ -2510,6 +2419,18 @@ const conversationProps = {
                   </button>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
+                  <ScopedAssistant scope={{
+                    kind: 'project', project: selectedProject, canEdit,
+                    tasks: projectTasks, notes: projectNotes, columns: currentProjectColumns,
+                    milestones: milestones.filter(m => m.projectId === selectedProject.id),
+                    activeCounts: {
+                      task: board.tasks.filter(t => !t.completed && !t.archived && t.status !== 'completed').length,
+                      note: notesCtx.board.tasks.filter(t => !t.completed && !t.archived && t.status !== 'completed').length,
+                    },
+                    changeProject: updateSelectedProject,
+                    update: (kind, id, patch) => (kind === 'task' ? updateTask : notesCtx.updateTask)(id, patch),
+                    create: (kind, column, title, patch) => (kind === 'task' ? addTask : notesCtx.addTask)(column, title, patch),
+                  }} />
                   {currentTab === 'home' && (
                     <button
                       onClick={() => projectHomeGrid.setShowCustomize(true)}

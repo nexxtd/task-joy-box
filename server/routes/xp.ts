@@ -1,9 +1,10 @@
 import { Router, Response } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/admin.js';
 import { getXpSummary, getXpHistory, getMascotState, saveMascot, checkNudge, normalizeTz } from '../lib/xp.js';
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, requireAdmin);
 
 // GET /api/xp/summary?tz=<Date#getTimezoneOffset()>
 router.get('/summary', async (req: AuthRequest, res: Response) => {

@@ -5,7 +5,9 @@ import { eq, desc, and, ne } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
 import { SERVER_PLAN_LIMITS } from '../lib/tier.js';
 import { resolveEffectiveUserPlan } from '../lib/orgLifecycle.js';
-import { applySnapshotXp, loadLatestSnapshotItems } from '../lib/xp.js';
+import { parseSnapshot, prepareSnapshotSave, readVisibleSnapshot } from '../lib/projectBoardAccess.js';
+import { applySnapshotXp } from '../lib/xp.js';
+import { isAdmin } from '../lib/adminUtils.js';
 
 const router = Router();
 
@@ -43,15 +45,10 @@ router.get('/snapshot', requireAuth, async (req: AuthRequest, res: Response) => 
       return res.json({ board: null });
     }
 
-    try {
-      res.json({ board: JSON.parse(snapshot.snapshot) });
-    } catch {
-      console.error('Failed to parse board snapshot');
-      res.json({ board: null });
-    }
+    res.json({ board: await readVisibleSnapshot(userId, snapshot.snapshot) });
   } catch (error) {
     console.error('Failed to fetch board snapshot:', error);
-    res.json({ board: null });
+    res.status(500).json({ error: 'Failed to fetch board snapshot' });
   }
 });
 
@@ -59,12 +56,18 @@ router.get('/snapshot', requireAuth, async (req: AuthRequest, res: Response) => 
 router.post('/snapshot', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.userId!;
-    const { boardData } = req.body;
-    if (!boardData) {
+    const { boardData: incoming } = req.body;
+    if (!Array.isArray(incoming?.tasks) || !Array.isArray(incoming?.columns)) {
       return res.status(400).json({ error: 'Invalid board data' });
     }
 
-    const effectivePlan = await resolveEffectiveUserPlan(userId);
+    const [effectivePlan, [prev]] = await Promise.all([
+      resolveEffectiveUserPlan(userId),
+      db.select({ snapshot: boardSnapshots.snapshot }).from(boardSnapshots)
+        .where(eq(boardSnapshots.userId, userId)).orderBy(desc(boardSnapshots.updatedAt)).limit(1),
+    ]);
+    const previous = parseSnapshot(prev?.snapshot);
+    const { board: boardData, serialize } = await prepareSnapshotSave(userId, previous, incoming);
     const tier = effectivePlan.tier;
 
     // Auto-delete completed tasks based on tier: Free 5 days, Premium 30 days, Pro never
@@ -84,34 +87,21 @@ router.post('/snapshot', requireAuth, async (req: AuthRequest, res: Response) =>
     let droppedForLimit = 0;
     const maxActiveTasks = SERVER_PLAN_LIMITS.activeTasks[tier];
     if (Number.isFinite(maxActiveTasks) && Array.isArray(boardData.tasks)) {
-      const [prev] = await db.select()
-        .from(boardSnapshots)
-        .where(eq(boardSnapshots.userId, userId))
-        .orderBy(desc(boardSnapshots.updatedAt))
-        .limit(1);
-      let prevTasks: any[] = [];
-      try {
-        const parsed = prev ? JSON.parse(prev.snapshot) : null;
-        prevTasks = Array.isArray(parsed?.tasks) ? parsed.tasks : [];
-      } catch { prevTasks = []; }
-      const capped = capNewActiveItems(prevTasks, boardData.tasks, maxActiveTasks);
+      const capped = capNewActiveItems(previous.tasks, boardData.tasks, maxActiveTasks);
       boardData.tasks = capped.items;
       droppedForLimit = capped.dropped;
     }
-
-    // XP: diff against the stored snapshot (must be read before the insert).
-    const xpPrevTasks = await loadLatestSnapshotItems('task', userId);
 
     // Insert first, then prune older rows, so a failed insert can never leave
     // the user with no snapshot at all (the old delete-then-insert could).
     const [inserted] = await db.insert(boardSnapshots).values({
       userId,
-      snapshot: JSON.stringify(boardData),
+      snapshot: serialize(),
     }).returning({ id: boardSnapshots.id });
     if (inserted?.id != null) {
       await db.delete(boardSnapshots).where(and(eq(boardSnapshots.userId, userId), ne(boardSnapshots.id, inserted.id)));
     }
-    await applySnapshotXp(userId, 'task', xpPrevTasks, Array.isArray(boardData.tasks) ? boardData.tasks : null);
+    if (isAdmin(req.userEmail ?? '')) await applySnapshotXp(userId, 'task', previous.tasks, boardData.tasks);
 
     if (droppedForLimit > 0) {
       return res.json({

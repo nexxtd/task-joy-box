@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Play, Pause, Brain, Plus, Volume2, VolumeX, CheckCircle2, Trash2, GripVertical, Paperclip, Image, Loader2, ChevronDown, ChevronUp, PanelRightOpen, ChevronsLeft, Sliders, Flame, Timer, Target, ListChecks, CalendarCheck, Sparkles } from 'lucide-react';
 import { useBoardContext } from '@/context/BoardContext';
+import { refreshXp, useXpSummary, XP_AWARDED_EVENT } from '@/components/mascot/useXp';
 import { Subtask, Task } from '@/types/board';
 import { CircleToggle, SquareToggle } from '@/components/ToggleComponents';
 import { uploadTaskMediaBatch } from '@/lib/attachmentUpload';
@@ -26,15 +27,6 @@ interface TodayStats {
   sessionsCompleted?: number;
   streakDays?: number;
   last7?: Array<{ date: string; minutes: number }>;
-}
-
-/** Shape of GET /api/xp/summary (owned by the XP feature); every field optional. */
-interface XpSummary {
-  petEnabled?: boolean;
-  todayXp?: number;
-  streak?: number;
-  level?: number;
-  [key: string]: unknown;
 }
 
 // Optional mascot slot: if the XP feature adds a Mascot component at one of
@@ -300,16 +292,8 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
 
   const [showCompletionDialog, setShowCompletionDialog] = useState(false);
   const [todayStats, setTodayStats] = useState<TodayStats>({ sessions: 0, minutes: 0 });
-  const [xpSummary, setXpSummary] = useState<XpSummary | null>(null);
-  // XP lives in another feature's endpoint; a missing route (404) or error just hides the XP tile.
-  const fetchXpSummary = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/xp/summary?tz=${new Date().getTimezoneOffset()}`, { credentials: 'include' });
-      if (!res.ok) return;
-      const data = await res.json().catch(() => null);
-      if (data && typeof data === 'object') setXpSummary(data as XpSummary);
-    } catch { /* optional */ }
-  }, []);
+  const { summary } = useXpSummary();
+  const xpSummary = summary?.petEnabled === false ? null : summary;
 
   const [newChecklistText, setNewChecklistText] = useState('');
   const [newChecklistTitle, setNewChecklistTitle] = useState('');
@@ -389,8 +373,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
       }
     };
     fetchTodayStats();
-    void fetchXpSummary();
-  }, [fetchXpSummary]);
+  }, []);
 
   const getAudioCtx = () => {
     if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
@@ -489,19 +472,20 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
         credentials: 'include',
         body: JSON.stringify({ taskId, taskName, durationMinutes: minutes, completed, fullSession }),
       });
-      // XP: let the mascot say "Nice. +N XP." (sessions under the minimum earn nothing).
-      const saved = await saveRes.json().catch(() => null);
-      window.dispatchEvent(new CustomEvent('xp:awarded', { detail: { amount: Number(saved?.xpAwarded) || 0, source: 'focus' } }));
+      if (xpSummary && saveRes.ok) {
+        const saved = await saveRes.json().catch(() => null);
+        window.dispatchEvent(new CustomEvent(XP_AWARDED_EVENT, { detail: { amount: Number(saved?.xpAwarded) || 0, source: 'focus' } }));
+        void refreshXp();
+      }
       const res = await fetch(`/api/deep-focus/sessions/today?tz=${new Date().getTimezoneOffset()}`, { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         setTodayStats(data);
       }
-      void fetchXpSummary();
     } catch {
       // ignore
     }
-  }, [selectedTask, totalSecs, timeLeft, fetchXpSummary]);
+  }, [selectedTask, totalSecs, timeLeft, xpSummary]);
 
   const handleTimerComplete = useCallback(() => {
     setIsRunning(false);
@@ -1529,7 +1513,7 @@ const DeepFocusMode: React.FC<DeepFocusModeProps> = ({ task: propTask }) => {
                 <p className="text-xs text-muted-foreground">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</p>
               </div>
               {/* Mascot slot (renders only if the XP feature ships a Mascot component) */}
-              {Mascot && xpSummary?.petEnabled !== false && (
+              {xpSummary && Mascot && (
                 <React.Suspense fallback={null}>
                   <div className="flex justify-center" data-testid="deep-focus-mascot-slot">
                     <Mascot context="deep-focus" running={isRunning} level={xpSummary?.level} timeLeft={timeLeft} totalSecs={totalSecs} />

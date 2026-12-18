@@ -7,7 +7,7 @@ import {
 } from './xpRules.js';
 import {
   DEFAULT_MASCOT, MascotConfig, MascotTier, NudgeFrequency, NUDGE_DAILY_LIMIT, NUDGE_FREQUENCIES,
-  normalizeMascotTier, sanitizeMascotConfig, effectiveMascot, mascotName, isMascotSpecies, wearableById,
+  normalizeMascotTier, sanitizeMascotConfig, effectiveMascot, isMascotSpecies, wearableById,
 } from '../../shared/mascots.js';
 
 // ---------- Tables (created lazily so no migration step is needed) ----------
@@ -419,7 +419,7 @@ export async function saveMascot(userId: number, body: unknown): Promise<{ ok: t
   return { ok: true, state: await getMascotState(userId) };
 }
 
-// ---------- Nudges (mascot reminders delivered as notifications) ----------
+// ---------- Nudges (shown only inside the admin preview) ----------
 
 export async function checkNudge(userId: number, tzOverride?: number | null): Promise<{ nudge: { kind: string; message: string } | null }> {
   const summary = await getXpSummary(userId, tzOverride);
@@ -464,9 +464,5 @@ export async function checkNudge(userId: number, tzOverride?: number | null): Pr
     'UPDATE xp_profiles SET nudge_day = $2, nudge_count = $3, nudge_keys = $4 WHERE user_id = $1',
     [userId, summary.today, count + 1, JSON.stringify([...sentSet])],
   );
-  await pool.query(
-    'INSERT INTO user_notifications (user_id, type, title, message, data) VALUES ($1, $2, $3, $4, $5)',
-    [userId, 'mascot', mascotName(summary.mascot), pick.message, JSON.stringify({ kind: pick.kind })],
-  ).catch(err => console.error('mascot nudge notification failed', err));
   return { nudge: { kind: pick.kind, message: pick.message } };
 }

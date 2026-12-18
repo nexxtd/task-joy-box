@@ -16,7 +16,7 @@ import { fetchTemplates, fetchTemplateByCode, createTemplate, updateTemplate, de
 import CopyShareCode from '@/components/CopyShareCode';
 import { createTag, deleteTag, updateTag, fetchTags, type SharedTag } from '@/services/tagService';
 import { Skeleton } from '@/components/ui/skeleton';
-import { fetchProjectsCached, readCachedProjects } from '@/lib/projectsCache';
+import { useWorkspaceProjects } from '@/hooks/useWorkspaceProjects';
 import { fileToDataUrl as dataUrlForFile } from '@/lib/fileDataUrl';
 import { uploadTaskMediaBatch, convertDraftImagesBatch } from '@/lib/attachmentUpload';
 import { readTaskSections, writeTaskSections, readExpandedLists, readDraftSections, writeDraftSections } from '@/lib/taskSectionState';
@@ -621,10 +621,15 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
   const isPro = tier === 'pro';
   const mediaLimit = getMediaLimit(tier);
 
-  const [projects, setProjects] = useState<ProjectMeta[]>([]);
+  const { projects } = useWorkspaceProjects();
   const [sharedTags, setSharedTags] = useState<SharedTag[]>([]);
   const [projectFilterIdState, setProjectFilterId] = useState<number | 'all'>('all');
   const projectFilterId: number | 'all' = isEmbedded ? embeddedProjectId : projectFilterIdState;
+  useEffect(() => {
+    if (projectFilterIdState !== 'all' && !projects.some(project => project.id === projectFilterIdState)) {
+      setProjectFilterId('all');
+    }
+  }, [projectFilterIdState, projects]);
   const [projectDropdownOpen, setProjectDropdownOpen] = useState(false);
   const [tagFilterIds, setTagFilterIds] = useState<string[]>([]);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
@@ -861,41 +866,19 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
   const [templateEditName, setTemplateEditName] = useState('');
 
   useEffect(() => {
+    if (boardLoading) return;
+    for (const project of projects) ensureProjectColumns(project.id);
+  }, [projects, boardLoading, ensureProjectColumns]);
+
+  useEffect(() => {
     let cancelled = false;
-    const sessionCached = readCachedProjects(user?.id);
-    if (sessionCached.length > 0) {
-      setProjects(sessionCached as ProjectMeta[]);
-    } else {
-      try {
-        const raw = localStorage.getItem('projects_cache');
-        if (raw) {
-          const cached = JSON.parse(raw);
-          if (Array.isArray(cached) && !cancelled) setProjects(cached);
-        }
-      } catch { /* ignore corrupt cache */ }
-    }
-    const load = async () => {
-      try {
-        const [list, tags] = await Promise.all([
-          fetchProjectsCached(user?.id, sessionCached.length === 0),
-          fetchTags().catch(() => [] as any[]),
-        ]);
-        if (cancelled) return;
-        setProjects(list as ProjectMeta[]);
-        list.forEach((p: any) => {
-          if (p?.id && !board.columns.some(c => c.projectId === p.id)) {
-            ensureProjectColumns(p.id);
-          }
-        });
-        try { localStorage.setItem('projects_cache', JSON.stringify(list)); } catch { /* quota */ }
-        setSharedTags(tags as any[]);
-      } catch {
-        if (!cancelled) { setProjects([]); setSharedTags([]); }
-      }
-    };
-    load();
+    fetchTags().then(tags => {
+      if (!cancelled) setSharedTags(tags);
+    }).catch(() => {
+      if (!cancelled) setSharedTags([]);
+    });
     return () => { cancelled = true; };
-  }, []);
+  }, [user?.id]);
 
   const allTags = useMemo<Label[]>(() => {
     const byName = new Map<string, Label>();
@@ -6096,10 +6079,10 @@ export const TaskFullView: React.FC<TaskFullViewProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4" onClick={onClose}>
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
       <div
-        className="relative z-10 flex flex-col md:flex-row items-stretch justify-center gap-4 w-full max-w-6xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] md:h-[min(92dvh,calc(100dvh-2rem))] overflow-hidden animate-modal-in"
+        className="relative z-10 flex flex-col md:flex-row items-stretch justify-center gap-4 w-full max-w-6xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] md:h-[min(92dvh,calc(100dvh-2rem))] animate-modal-in"
         onClick={e => e.stopPropagation()}
       >
-        <div className="relative flex-1 min-w-0 min-h-0 w-full bg-card border border-border rounded-2xl shadow-2xl md:h-full overflow-y-auto overscroll-contain p-5 space-y-6">
+        <div className="relative flex-1 min-w-0 min-h-0 w-full bg-card border border-border rounded-2xl shadow-sm md:h-full overflow-y-auto overscroll-contain p-5 space-y-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0 pt-1">
             {editingTemplateMeta && (
@@ -6818,6 +6801,7 @@ export const TaskFullView: React.FC<TaskFullViewProps> = ({
         </div>
         <TaskSideViewPanel
           kind="task"
+          columns={boardColumns}
           task={task}
           open={sideViewOpen}
           onHide={() => setSideViewOpen(false)}

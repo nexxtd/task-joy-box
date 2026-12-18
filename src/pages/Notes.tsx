@@ -3,7 +3,6 @@ import { AutoDeleteBadge } from '@/components/shared/CompletedTasks';
 import { normalizePlanTier } from '@/lib/planLimits';
 import { confirmDialog } from '@/components/shared/confirmDialog';
 import { toast as appToast } from '@/hooks/use-toast';
-import NoteFinishButton from '@/components/mascot/NoteFinishButton';
 import { useLanguage } from '@/context/LanguageContext';
 import { dateLocale } from '@/i18n/format';
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
@@ -17,7 +16,7 @@ import { fetchNoteTemplates as fetchTemplates, fetchNoteTemplateByCode, createNo
 import CopyShareCode from '@/components/CopyShareCode';
 import { createTag, deleteTag, updateTag, fetchTags, type SharedTag } from '@/services/tagService';
 import { Skeleton } from '@/components/ui/skeleton';
-import { fetchProjectsCached, readCachedProjects } from '@/lib/projectsCache';
+import { useWorkspaceProjects } from '@/hooks/useWorkspaceProjects';
 import { fileToDataUrl as dataUrlForFile } from '@/lib/fileDataUrl';
 import { convertDraftImagesBatch } from '@/lib/attachmentUpload';
 import { readTaskSections, writeTaskSections, readExpandedLists, readDraftSections, writeDraftSections } from '@/lib/taskSectionState';
@@ -609,9 +608,14 @@ const Tasks: React.FC = () => {
   const isPremium = tier === 'premium' || tier === 'pro';
   const isPro = tier === 'pro';
 
-  const [projects, setProjects] = useState<ProjectMeta[]>(() => readCachedProjects(user?.id) as ProjectMeta[]);
+  const { projects } = useWorkspaceProjects();
   const [sharedTags, setSharedTags] = useState<SharedTag[]>([]);
   const [projectFilterId, setProjectFilterId] = useState<number | 'all'>('all');
+  useEffect(() => {
+    if (projectFilterId !== 'all' && !projects.some(project => project.id === projectFilterId)) {
+      setProjectFilterId('all');
+    }
+  }, [projectFilterId, projects]);
   const [projectDropdownOpen, setProjectDropdownOpen] = useState(false);
   const [tagFilterIds, setTagFilterIds] = useState<string[]>([]);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
@@ -855,45 +859,9 @@ const Tasks: React.FC = () => {
   const [templateEditName, setTemplateEditName] = useState('');
 
   useEffect(() => {
-    let cancelled = false;
-    const cached = readCachedProjects(user?.id) as ProjectMeta[];
-    if (cached.length > 0) {
-      setProjects(cached);
-    }
-    const loadProjects = async () => {
-      try {
-        const list = (await fetchProjectsCached(user?.id, cached.length === 0)) as ProjectMeta[];
-        if (cancelled) return;
-        setProjects(list);
-        list.forEach((p: any) => {
-          if (p?.id && !tasksBoard.board.columns.some(c => c.projectId === p.id)) {
-            tasksBoard.ensureProjectColumns(p.id);
-          }
-        });
-      } catch {
-        if (!cancelled && cached.length === 0) setProjects([]);
-      }
-    };
-    loadProjects();
-    return () => { cancelled = true; };
-  }, [user?.id]);
-
-  // If notes carry project references before /api/projects resolves on a cold start,
-  // expose lightweight fallback project shells so project notes appear immediately.
-  const effectiveProjects = useMemo<ProjectMeta[]>(() => {
-    if (projects.length > 0) return projects;
-    const byId = new Map<number, ProjectMeta>();
-    board.tasks.forEach((t, idx) => {
-      if (t.projectId != null && !byId.has(t.projectId)) {
-        byId.set(t.projectId, {
-          id: t.projectId,
-          name: t.projectName || `Project ${idx + 1}`,
-          color: '#3b82f6',
-        } as ProjectMeta);
-      }
-    });
-    return Array.from(byId.values());
-  }, [projects, board.tasks]);
+    if (tasksBoard.loading) return;
+    for (const project of projects) tasksBoard.ensureProjectColumns(project.id);
+  }, [projects, tasksBoard.loading, tasksBoard.ensureProjectColumns]);
 
   useEffect(() => {
     const loadSharedTags = async () => {
@@ -995,7 +963,7 @@ const Tasks: React.FC = () => {
   );
 
   const projectTaskGroups = useMemo(() => {
-    return effectiveProjects.filter(project => !hiddenSet.has(Number(project.id)) || projectFilterId === project.id).map(project => {
+    return projects.filter(project => !hiddenSet.has(Number(project.id)) || projectFilterId === project.id).map(project => {
       const tasks = filtered.active.filter(t => t.projectId === project.id);
       // Project columns live in the tasks board — include them so notes
       // assigned to any project column group under that column the same
@@ -1015,16 +983,14 @@ const Tasks: React.FC = () => {
       if (tasks.length === 0 && columnGroups.length === 0 && uncategorizedCompleted.length === 0 && projectFilterId !== project.id) return null;
       return { project, tasks, columnGroups, uncategorized, uncategorizedCompleted };
     }).filter(Boolean) as Array<{ project: ProjectMeta; tasks: Task[]; columnGroups: Array<{ column: any; tasks: Task[]; completed: Task[] }>; uncategorized: Task[]; uncategorizedCompleted: Task[] }>;
-  }, [filtered.active, filtered.completed, effectiveProjects, modalColumns, projectFilterId, hiddenProjects]);
-
-  React.useEffect(() => {
-    if (openTaskId) {
-      void loadNoteBody?.(openTaskId);
-    }
-  }, [openTaskId, loadNoteBody]);
+  }, [filtered.active, filtered.completed, projects, modalColumns, projectFilterId, hiddenSet]);
 
   const matchingCount = filtered.active.length + filtered.completed.length;
   const openTask = openTaskId ? board.tasks.find(task => task.id === openTaskId) ?? null : null;
+  // Deep links can resolve before the snapshot or membership check has finished.
+  useEffect(() => {
+    if (openTask?.id) void loadNoteBody?.(openTask.id);
+  }, [openTask?.id, openTask?._bodyDeferred, loadNoteBody]);
 
   const templateEditTask = useMemo(() => {
     if (!editingTemplateMeta) return null;
@@ -2925,7 +2891,7 @@ const Tasks: React.FC = () => {
             </>
           )}
           {projectFilterId === 'all' && (() => {
-            const hiddenCount = effectiveProjects.filter(project => hiddenSet.has(Number(project.id))).length;
+            const hiddenCount = projects.filter(project => hiddenSet.has(Number(project.id))).length;
             if (hiddenCount === 0) return null;
             return (
               <div className="mt-4 mb-2 flex items-center justify-center gap-2 text-[11px] text-muted-foreground">
@@ -4985,10 +4951,10 @@ export const TaskFullView: React.FC<TaskFullViewProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4" onClick={onClose}>
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
       <div
-        className="relative z-10 flex flex-col md:flex-row items-stretch justify-center gap-4 w-full max-w-6xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] md:h-[min(92dvh,calc(100dvh-2rem))] overflow-hidden animate-modal-in"
+        className="relative z-10 flex flex-col md:flex-row items-stretch justify-center gap-4 w-full max-w-6xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] md:h-[min(92dvh,calc(100dvh-2rem))] animate-modal-in"
         onClick={e => e.stopPropagation()}
       >
-        <div className="relative flex-1 min-w-0 min-h-0 w-full bg-card border border-border rounded-2xl shadow-2xl md:h-full overflow-y-auto overscroll-contain p-5 space-y-6">
+        <div className="relative flex-1 min-w-0 min-h-0 w-full bg-card border border-border rounded-2xl shadow-sm md:h-full overflow-y-auto overscroll-contain p-5 space-y-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0 pt-1">
             {editingTemplateMeta && (
@@ -5020,7 +4986,6 @@ export const TaskFullView: React.FC<TaskFullViewProps> = ({
                 <span className="hidden sm:inline">Side view</span>
               </button>
             )}
-            <NoteFinishButton note={task as any} onUpdate={patch => onUpdateTask(task.id, patch as Partial<Task>)} />
             <button onClick={onClose} className="p-2 rounded-lg hover:bg-muted text-muted-foreground">
               <X className="w-4 h-4" />
             </button>
@@ -5500,6 +5465,7 @@ export const TaskFullView: React.FC<TaskFullViewProps> = ({
         </div>
         <TaskSideViewPanel
           kind="note"
+          columns={boardColumns}
           task={task}
           open={sideViewOpen}
           onHide={() => setSideViewOpen(false)}

@@ -217,14 +217,14 @@ export const registerExtraPreload = (load: () => Promise<unknown>): void => {
 };
 
 // Order = likelihood. Every page is warmed so any sidebar click is instant.
-const LIKELY_NEXT_PAGES = ['/tasks', '/projects', '/notes', '/calendar', '/insights', '/ai-chat', '/settings', '/support', '/mascot', '/templates', '/organizations', '/collaboration', '/pricing', '/documents'];
+const LIKELY_NEXT_PAGES = ['/tasks', '/projects', '/notes', '/calendar', '/insights', '/ai-chat', '/settings', '/support', '/templates', '/organizations', '/collaboration', '/pricing', '/documents'];
 /** How many chunk requests run at once while warming (keeps the API calls of the open page responsive). */
 const PRELOAD_CONCURRENCY = 4;
 
 /**
  * Warm every page chunk right after the current page has painted, a few in
  * parallel, so any sidebar click renders instantly from memory. Also warms
- * shared projects and insights caches so first renders avoid cold API
+ * shared insights caches so first renders avoid cold API
  * waterfalls. Returns a cancel function.
  */
 export const preloadLikelyAppPages = (): (() => void) => {
@@ -241,7 +241,6 @@ export const preloadLikelyAppPages = (): (() => void) => {
   let handle: number | undefined;
   let cancelled = false;
   const warmSharedData = () => {
-    import('@/lib/projectsCache').then(m => m.fetchProjectsCached()).catch(() => {});
     import('@/lib/insightsCache').then(m => {
       void m.fetchEnergyRemoteCached();
       void m.fetchDeepFocusTodayCached();

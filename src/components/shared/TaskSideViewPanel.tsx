@@ -24,8 +24,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { CustomSelect } from '@/components/shared/CustomPickers';
+import { ScopedAssistant } from '@/components/shared/ScopedAssistant';
 import { dateLocale } from '@/i18n/format';
-import { Priority, Task, TaskActivity, TaskComment, TaskTemplate } from '@/types/board';
+import { Column, Priority, Task, TaskActivity, TaskComment, TaskTemplate } from '@/types/board';
 import { toast } from '@/hooks/use-toast';
 import { DEFAULT_TEMPLATE_TAGS } from '../../../shared/defaultTemplates';
 import {
@@ -52,6 +53,7 @@ export interface ProjectMemberCandidate {
 
 interface TaskSideViewPanelProps {
   kind: 'task' | 'note';
+  columns?: Column[];
   task: Task;
   open: boolean;
   onHide: () => void;
@@ -65,6 +67,7 @@ interface TaskSideViewPanelProps {
 
 export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
   kind,
+  columns,
   task,
   open,
   onHide,
@@ -195,6 +198,7 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
   if (!open) return null;
 
   const isDone = Boolean(task.completed || task.status === 'completed');
+  const memberRole = projectMembersProp?.find(member => member.id === user?.id)?.role;
 
   const isCommentOwner = (comment: TaskComment): boolean => {
     if (user?.id == null) return false;
@@ -408,7 +412,7 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
   return (
     <aside
       data-testid="task-side-view-panel"
-      className="w-full md:w-[340px] lg:w-[400px] min-h-0 flex-shrink-0 rounded-2xl border border-border bg-card shadow-2xl flex flex-col max-h-[55dvh] md:max-h-full md:h-full overflow-hidden animate-side-panel-in"
+      className="w-full md:w-[340px] lg:w-[400px] min-h-0 flex-shrink-0 rounded-2xl border border-border bg-card shadow-sm flex flex-col max-h-[55dvh] md:max-h-full md:h-full overflow-hidden animate-side-panel-in"
       onClick={e => e.stopPropagation()}
     >
       {/* Side Panel Header — Hide side view control only */}
@@ -475,6 +479,12 @@ export const TaskSideViewPanel: React.FC<TaskSideViewPanelProps> = ({
             />
           </div>
         </div>
+
+        <ScopedAssistant scope={{
+          kind, item: task, update: onUpdateTask, columns,
+          members: task.projectId ? projectMembersProp : undefined,
+          canEdit: !task.projectId || (memberRole != null && ['owner', 'edit', 'full edit', 'admin'].includes(memberRole)),
+        }} />
 
         {/* Assign Project Members — ONLY when inside a project */}
         {Boolean(task.projectId) && (

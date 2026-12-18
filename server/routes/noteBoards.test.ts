@@ -57,6 +57,7 @@ vi.mock('../lib/orgLifecycle.js', () => ({
 }));
 
 import noteBoardsRouter from './noteBoards';
+import boardsRouter from './boards';
 
 function invokeRouter(
   router: Router,
@@ -119,7 +120,7 @@ describe('noteBoards summary & lazy note body loading', () => {
       ],
     });
 
-    selectQueue.push([{ id: 1, userId: 7, snapshot }]);
+    selectQueue.push([{ id: 1, userId: 7, snapshot }], [{ id: 12, memberId: 7 }]);
     const summaryRes = await invokeRouter(noteBoardsRouter, {
       method: 'GET',
       url: '/snapshot?summary=1',
@@ -135,7 +136,7 @@ describe('noteBoards summary & lazy note body loading', () => {
     expect(summaryRes.json.board.tasks[0]._bodyDeferred).toBe(true);
     expect(summaryRes.json.board.tasks[0].images).toEqual([]);
 
-    selectQueue.push([{ id: 1, userId: 7, snapshot }]);
+    selectQueue.push([{ id: 1, userId: 7, snapshot }], [{ id: 12, memberId: 7 }]);
     const noteRes = await invokeRouter(noteBoardsRouter, {
       method: 'GET',
       url: '/note/note-heavy',
@@ -145,6 +146,71 @@ describe('noteBoards summary & lazy note body loading', () => {
     expect(noteRes.json.note.description).toBe('A very long project specification body that should load lazily.');
     expect(noteRes.json.note.images).toHaveLength(1);
   });
+
+  it.each([['notes', noteBoardsRouter], ['tasks', boardsRouter]] as const)(
+    'filters %s and columns by current membership, keeping personal items and owned projects',
+    async (_kind, router) => {
+      const snapshot = JSON.stringify({
+        columns: [{ id: 'personal' }, { id: 'legacy', projectId: 9 }, { id: 'team', projectId: 10 }],
+        tasks: [
+          { id: 'mine', projectId: null },
+          { id: 'former', projectId: 9 },
+          { id: 'legacy', columnId: 'legacy' },
+          { id: 'missing', projectId: 15 },
+          { id: 'member', projectId: '10' },
+          { id: 'owned', projectId: 11 },
+        ],
+      });
+      selectQueue.push([{ snapshot }], [
+        { id: 9, ownerId: 1, memberId: null },
+        { id: 10, ownerId: 1, memberId: 7 },
+        { id: 11, ownerId: 7, memberId: null },
+      ]);
+      const result = await invokeRouter(router, { method: 'GET', url: '/snapshot' });
+      expect(result.status).toBe(200);
+      expect(result.json.board.tasks.map((item: any) => item.id)).toEqual(['mine', 'member', 'owned']);
+      expect(result.json.board.tasks[1].projectId).toBe(10);
+      expect(result.json.board.columns.map((col: any) => col.id)).toEqual(['personal', 'team']);
+    },
+  );
+
+  it('returns no project summary or lazy body after the last membership ends', async () => {
+    const snapshot = JSON.stringify({
+      columns: [],
+      tasks: [{ id: 'note', projectId: 12, description: 'Private project content' }],
+    });
+    selectQueue.push([{ snapshot }], [], [{ snapshot }], []);
+    const result = await invokeRouter(noteBoardsRouter, { method: 'GET', url: '/snapshot', query: { summary: '1' } });
+    expect(result.json.board.tasks).toEqual([]);
+    const note = await invokeRouter(noteBoardsRouter, { method: 'GET', url: '/note/note' });
+    expect(note.status).toBe(404);
+    expect(note.json.note).toBeUndefined();
+  });
+
+  it.each([['notes', noteBoardsRouter], ['tasks', boardsRouter]] as const)(
+    'retains inaccessible %s unchanged on unrelated saves, respecting an explicit project deletion',
+    async (_kind, router) => {
+      const original = { id: 'former', projectId: 9, description: 'Retained' };
+      const snapshot = JSON.stringify({
+        columns: [{ id: 'old', projectId: 9 }],
+        tasks: [original, { id: 'deleted', projectId: 12 }],
+      });
+      selectQueue.push([{ snapshot }], [{ id: 9, ownerId: 1, memberId: null }]);
+      insertQueue.push([{ id: 3 }]);
+      const personal = { id: 'personal', title: 'New note' };
+      const saved = await invokeRouter(router, {
+        method: 'POST', url: '/snapshot',
+        body: { boardData: {
+          columns: [],
+          tasks: [personal, { ...original, projectId: null, _bodyDeferred: true }, { id: 'foreign', projectId: 9 }],
+        } },
+      });
+      expect(saved.status).toBe(200);
+      const board = JSON.parse(insertedSnapshots[0].snapshot);
+      expect(board.tasks).toEqual([personal, original]);
+      expect(board.columns).toEqual([{ id: 'old', projectId: 9 }]);
+    },
+  );
 
   it('preserves deferred note descriptions during POST /snapshot saves without overwriting unopened note bodies', async () => {
     const existingSnapshot = JSON.stringify({
@@ -195,5 +261,24 @@ describe('noteBoards summary & lazy note body loading', () => {
     expect(savedBoard.tasks[0].description).toBe('Original untouched note body');
     expect(savedBoard.tasks[0]._bodyDeferred).toBeUndefined();
     expect(savedBoard.tasks[0].hasDescription).toBeUndefined();
+  });
+
+  it('keeps an unopened note and its media when the owner deletes a project and moves items to personal', async () => {
+    const original = { id: 'note', projectId: 12, description: 'Draft', images: ['image-data'] };
+    const snapshot = JSON.stringify({ columns: [], tasks: [original] });
+    selectQueue.push([{ snapshot }], []); // Project 12 was deleted.
+    insertQueue.push([{ id: 3 }]);
+    const result = await invokeRouter(noteBoardsRouter, {
+      method: 'POST', url: '/snapshot',
+      body: {
+        boardData: {
+          columns: [],
+          tasks: [{ id: 'note', projectId: null, _bodyDeferred: true, description: '', images: [] }],
+        },
+      },
+    });
+    expect(result.status).toBe(200);
+    const board = JSON.parse(insertedSnapshots[0].snapshot);
+    expect(board.tasks[0]).toMatchObject({ ...original, projectId: null });
   });
 });

@@ -1,6 +1,7 @@
 import { db } from '../db.js';
 import { users, userSettings, boardSnapshots, noteSnapshots } from '../../shared/schema.js';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
+import { readVisibleSnapshot } from './projectBoardAccess.js';
 import { sendEmail } from './email.js';
 import { resolveEffectiveUserPlan } from './orgLifecycle.js';
 
@@ -85,27 +86,13 @@ export async function generateWeeklySummaryForUser(userId: number): Promise<{ su
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user) return null;
 
-  const [boardRow] = await db.select().from(boardSnapshots).where(eq(boardSnapshots.userId, userId)).limit(1);
-  const [noteRow] = await db.select().from(noteSnapshots).where(eq(noteSnapshots.userId, userId)).limit(1);
+  const [boardRow] = await db.select().from(boardSnapshots).where(eq(boardSnapshots.userId, userId)).orderBy(desc(boardSnapshots.updatedAt)).limit(1);
+  const [noteRow] = await db.select().from(noteSnapshots).where(eq(noteSnapshots.userId, userId)).orderBy(desc(noteSnapshots.updatedAt)).limit(1);
 
-  let tasks: any[] = [];
-  let columns: any[] = [];
-  let notes: any[] = [];
-  try {
-    const snap = JSON.parse(boardRow?.snapshot || '{}');
-    if (Array.isArray(snap)) tasks = snap;
-    else {
-      tasks = Array.isArray(snap.tasks) ? snap.tasks : [];
-      columns = Array.isArray(snap.columns) ? snap.columns : [];
-    }
-  } catch {}
-  try {
-    const snap = JSON.parse(noteRow?.snapshot || '{}');
-    if (Array.isArray(snap)) notes = snap;
-    else if (Array.isArray(snap.tasks)) notes = snap.tasks;
-    else if (Array.isArray(snap.notes)) notes = snap.notes;
-    else if (Array.isArray(snap.board?.tasks)) notes = snap.board.tasks;
-  } catch {}
+  const [{ tasks, columns }, { tasks: notes }] = await Promise.all([
+    readVisibleSnapshot(userId, boardRow?.snapshot || '{}'),
+    readVisibleSnapshot(userId, noteRow?.snapshot || '{}'),
+  ]);
 
   const doneColIds = new Set(
     columns.filter((c: any) => /done|completed|finish/i.test(String(c?.title || ''))).map((c: any) => String(c?.id))

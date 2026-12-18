@@ -56,3 +56,8 @@ export const DASHBOARD_EXTENSION_WIDGETS: DashboardExtensionWidget[] = [
 export function findDashboardExtensionWidget(type: string): DashboardExtensionWidget | undefined {
   return DASHBOARD_EXTENSION_WIDGETS.find(widget => widget.type === type);
 }
+
+/** The Dashboard and Insights both hydrate old widget IDs from local and server layouts. */
+export function isPublicWidget(widget: { type: string }): boolean {
+  return widget.type !== 'mascot-streak' && widget.type !== 'xp-today' && widget.type !== 'xp-weekly';
+}

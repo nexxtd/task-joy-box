@@ -11,6 +11,23 @@ A comprehensive task management application with AI assistance, collaboration fe
 - **Analytics**: Track your productivity with detailed insights
 - **Secure Payments**: Process payments securely via PayPal with encrypted data
 
+## Film with local demo accounts
+
+Run `npm run demo` after installing the app dependencies. Use Node 22 and the PostgreSQL server tools `initdb` and `pg_ctl`. The launcher checks the standard Windows installation folder and your PATH. Set `PG_BIN` to the PostgreSQL bin directory if needed.
+
+Open the printed login URL in a private window. The terminal shows a fresh password shared by four fictional Pro accounts.
+
+| Sign in as | What you can film |
+| --- | --- |
+| `avery@example.test` | Own the City Guide Launch project and review a print proof with a checklist and a comment. |
+| `maya@example.test` | Choose the cover photo and review the photo direction. |
+| `leo@example.test` | Review a finished task, read project chat or leave the project. |
+| `sam@example.test` | See only personal tasks and notes with no projects. |
+
+The demo uses its own temporary PostgreSQL cluster, uploaded files and session keys. It skips the app's `.env` file. To film live AI responses, set `DEMO_OPENROUTER_API_KEY` in your shell before starting. AI prompts and context then go to OpenRouter.
+
+Press Enter or Ctrl+C in the terminal to stop and discard the session. Close the private window to clear cached data. Run the command again for fresh examples with dates relative to today.
+
 ## Authentication Issues Fix
 
 If you're experiencing issues with logging out after leaving the site or problems with Google authentication, please ensure your environment variables are properly configured:

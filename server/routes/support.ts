@@ -47,12 +47,16 @@ const uploadTicket = multer({
 // edited list is stored as JSON in system_settings and null means "use the
 // built-in list".
 const FAQ_KEY = 'support_faqs';
-const FAQ_CATEGORIES = new Set(['getting-started', 'tasks', 'notes', 'projects', 'calendar-ai', 'focus', 'mascot', 'referrals', 'billing', 'integrations', 'account', 'organizations']);
+const FAQ_CATEGORIES = new Set(['getting-started', 'tasks', 'notes', 'projects', 'calendar-ai', 'focus', 'referrals', 'billing', 'integrations', 'account', 'organizations']);
 // eslint-disable-next-line no-control-regex -- strips control characters on purpose
 const cleanText = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
 
 router.get('/faqs', async (_req: AuthRequest, res: Response) => {
-  try { res.json({ faqs: await getSettingJson<unknown[] | null>(FAQ_KEY, null) }); }
+  try {
+    // Admin-edited copies of the built-in FAQ can predate the Pet preview.
+    const faqs = await getSettingJson<Array<{ id?: string; category?: string }> | null>(FAQ_KEY, null);
+    res.json({ faqs: faqs?.filter(f => f?.category !== 'mascot' && f?.id !== 'focus-xp') ?? null });
+  }
   catch { res.json({ faqs: null }); }
 });
 

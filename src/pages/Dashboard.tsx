@@ -45,7 +45,7 @@ import { comparePeriodCounts } from '@/lib/widgetTrends';
 import { widgetDensity, type WidgetDensity } from '@/lib/widgetGeometry';
 import { useServerLayoutSync } from '@/lib/widgetLayoutSync';
 import { preloadAppPage } from '@/lib/appPages';
-import { DASHBOARD_EXTENSION_WIDGETS, findDashboardExtensionWidget } from '@/lib/dashboardWidgetRegistry';
+import { DASHBOARD_EXTENSION_WIDGETS, findDashboardExtensionWidget, isPublicWidget } from '@/lib/dashboardWidgetRegistry';
 import { buildEnergyWidgetHeader, EnergyTodayBody, revalidateEnergyHistory } from '@/components/insights/energySummary';
 
 const SHARED_TAG_PREFIX = 'shared-tag-';
@@ -132,6 +132,7 @@ const WIDGET_DEFS: WidgetDef[] = [
     .filter(ext => !CORE_WIDGET_DEFS.some(core => core.type === ext.type))
     .map(({ header: _header, Body: _Body, ...def }): WidgetDef => def),
 ];
+const PUBLIC_WIDGET_DEFS = WIDGET_DEFS.filter(isPublicWidget);
 
 
 const GRID_COLS = 12;
@@ -302,6 +303,7 @@ const Dashboard: React.FC = () => {
   const { board, updateTask } = useBoardContext();
   const { board: notesBoard } = useNotesContext();
   const { user } = useAuth();
+  const widgetDefs = user?.isAdmin ? WIDGET_DEFS : PUBLIC_WIDGET_DEFS;
   const navigate = useNavigate();
   const { open: openDeepFocus } = useDeepFocus();
   const [showAddTask, setShowAddTask] = useState(false);
@@ -666,7 +668,7 @@ const Dashboard: React.FC = () => {
       if (raw) {
         const parsed = JSON.parse(raw) as DashboardWidget[];
         if (Array.isArray(parsed)) {
-          const known = parsed.filter((w: DashboardWidget) => WIDGET_DEFS.some(d => d.type === w.type));
+          const known = parsed.filter((w: DashboardWidget) => widgetDefs.some(d => d.type === w.type));
           if (parsed.length === 0 || known.length > 0) {
             const legacyLayouts = [legacyDefaultLayout(), legacyDefaultLayoutV2(), legacyDefaultLayoutV3()];
             const legacySigs = legacyLayouts.flatMap(legacyRaw => [
@@ -689,7 +691,7 @@ const Dashboard: React.FC = () => {
     setLayout(packLayout(defaultLayout()));
     setLoadedLayoutKey(layoutKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutKey]);
+  }, [layoutKey, widgetDefs]);
 
   useEffect(() => {
     layoutRef.current = layout;
@@ -707,7 +709,7 @@ const Dashboard: React.FC = () => {
     setLayout,
     loaded: loadedLayoutKey === layoutKey,
     sanitize: raw => {
-      const known = raw.filter(w => WIDGET_DEFS.some(d => d.type === w.type));
+      const known = raw.filter(w => widgetDefs.some(d => d.type === w.type));
       return raw.length === 0 || known.length > 0 ? packLayout(known) : null;
     },
   });
@@ -2677,7 +2679,8 @@ const Dashboard: React.FC = () => {
               style={{ height: gridHeight }}
             >
               {(previewLayout ?? safeLayout).map(widget => {
-                const def = WIDGET_DEFS.find(d => d.type === widget.type);
+                const def = widgetDefs.find(d => d.type === widget.type);
+                if (!def) return null;
                 const accent = def?.accent || 'label-blue';
                 const isDisplaced = displacedIds.has(widget.id);
                 return (
@@ -2765,7 +2768,8 @@ const Dashboard: React.FC = () => {
                 no absolute positioning, full-width cards. */}
             <div className="md:hidden space-y-4">
               {safeLayout.map(widget => {
-                const def = WIDGET_DEFS.find(d => d.type === widget.type);
+                const def = widgetDefs.find(d => d.type === widget.type);
+                if (!def) return null;
                 const accent = def?.accent || 'label-blue';
                 return (
                   <section
@@ -2806,7 +2810,7 @@ const Dashboard: React.FC = () => {
 
       {showCustomize && (
         <WidgetCatalog<WidgetDef>
-          definitions={WIDGET_DEFS}
+          definitions={widgetDefs}
           surface="dashboard"
           closing={panelClosing}
           hasWidget={hasWidget}

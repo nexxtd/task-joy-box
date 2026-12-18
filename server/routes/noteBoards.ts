@@ -5,7 +5,9 @@ import { eq, desc, inArray } from 'drizzle-orm';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
 import { SERVER_PLAN_LIMITS } from '../lib/tier.js';
 import { resolveEffectiveUserPlan } from '../lib/orgLifecycle.js';
-import { applySnapshotXp, loadLatestSnapshotItems } from '../lib/xp.js';
+import { parseSnapshot, prepareSnapshotSave, readVisibleSnapshot } from '../lib/projectBoardAccess.js';
+import { applySnapshotXp } from '../lib/xp.js';
+import { isAdmin } from '../lib/adminUtils.js';
 
 const router = Router();
 
@@ -70,19 +72,14 @@ router.get('/snapshot', requireAuth, async (req: AuthRequest, res: Response) => 
     if (snapshot.length === 0) {
       return res.json({ board: null });
     }
-    try {
-      const boardData = JSON.parse(snapshot[0].snapshot);
-      if (req.query.summary === '1' && Array.isArray(boardData?.tasks)) {
-        return res.json({
-          board: { ...boardData, tasks: boardData.tasks.map(stripNoteBody) },
-          summary: true,
-        });
-      }
-      res.json({ board: boardData });
-    } catch {
-      console.error('Failed to parse note board snapshot');
-      res.json({ board: null });
+    const boardData = await readVisibleSnapshot(req.userId!, snapshot[0].snapshot);
+    if (req.query.summary === '1') {
+      return res.json({
+        board: { ...boardData, tasks: boardData.tasks.map(stripNoteBody) },
+        summary: true,
+      });
     }
+    res.json({ board: boardData });
   } catch (error) {
     console.error('Failed to fetch board snapshot:', error);
     res.status(500).json({ error: 'Failed to fetch board snapshot' });
@@ -101,7 +98,7 @@ router.get('/note/:noteId', requireAuth, async (req: AuthRequest, res: Response)
     if (snapshot.length === 0) {
       return res.status(404).json({ error: 'Note not found' });
     }
-    const boardData = JSON.parse(snapshot[0].snapshot);
+    const boardData = await readVisibleSnapshot(req.userId!, snapshot[0].snapshot);
     const note = Array.isArray(boardData?.tasks)
       ? boardData.tasks.find((item: any) => String(item.id) === noteId)
       : null;
@@ -118,33 +115,24 @@ router.get('/note/:noteId', requireAuth, async (req: AuthRequest, res: Response)
 // Save board snapshot
 router.post('/snapshot', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
-    const { boardData } = req.body;
-    if (!boardData) {
+    const { boardData: incoming } = req.body;
+    if (!Array.isArray(incoming?.tasks) || !Array.isArray(incoming?.columns)) {
       return res.status(400).json({ error: 'Invalid board data' });
     }
 
-    const effectivePlan = await resolveEffectiveUserPlan(req.userId!);
+    const [effectivePlan, latest] = await Promise.all([
+      resolveEffectiveUserPlan(req.userId!),
+      db.select({ snapshot: noteSnapshots.snapshot }).from(noteSnapshots)
+        .where(eq(noteSnapshots.userId, req.userId!)).orderBy(desc(noteSnapshots.updatedAt)).limit(1),
+    ]);
+    const previous = parseSnapshot(latest[0]?.snapshot);
+    const { board: boardData, serialize } = await prepareSnapshotSave(req.userId!, previous, incoming);
     const tier = effectivePlan.tier;
 
     // Previously stored snapshot: used to restore deferred bodies and to tell
     // new notes from existing ones for the plan limit below.
     const maxActiveNotes = SERVER_PLAN_LIMITS.activeNotes[tier];
-    const needsPrev = Array.isArray(boardData.tasks)
-      && (boardData.tasks.some((n: any) => n?._bodyDeferred || n?._mediaDeferred) || Number.isFinite(maxActiveNotes));
-    const latest = needsPrev
-      ? await db.select()
-        .from(noteSnapshots)
-        .where(eq(noteSnapshots.userId, req.userId!))
-        .orderBy(desc(noteSnapshots.updatedAt))
-        .limit(1)
-      : [];
-    let prevNotes: any[] = [];
-    if (latest.length > 0) {
-      try {
-        const parsedPrev = JSON.parse(latest[0].snapshot);
-        prevNotes = Array.isArray(parsedPrev?.tasks) ? parsedPrev.tasks : [];
-      } catch { prevNotes = []; }
-    }
+    const prevNotes = previous.tasks;
 
     // Preserve deferred note bodies so saving metadata/column changes never wipes unopened bodies.
     if (Array.isArray(boardData.tasks) && boardData.tasks.some((n: any) => n?._bodyDeferred)) {
@@ -219,11 +207,8 @@ router.post('/snapshot', requireAuth, async (req: AuthRequest, res: Response) =>
       droppedForLimit = capped.dropped;
     }
     
-    // XP: diff against the stored snapshot (must be read before the insert).
-    const xpPrevNotes = await loadLatestSnapshotItems('note', req.userId!);
-
     // Save as JSON string
-    const snapshotString = JSON.stringify(boardData);
+    const snapshotString = serialize();
     
     const result = await db.insert(noteSnapshots)
       .values({
@@ -238,7 +223,7 @@ router.post('/snapshot', requireAuth, async (req: AuthRequest, res: Response) =>
       .where(eq(noteSnapshots.userId, req.userId!))
       .orderBy(desc(noteSnapshots.updatedAt));
       
-    await applySnapshotXp(req.userId!, 'note', xpPrevNotes, Array.isArray(boardData.tasks) ? boardData.tasks : null);
+    if (isAdmin(req.userEmail ?? '')) await applySnapshotXp(req.userId!, 'note', prevNotes, boardData.tasks);
 
     if (userSnapshots.length > 10) {
       const idsToDelete = userSnapshots.slice(10).map(s => s.id);

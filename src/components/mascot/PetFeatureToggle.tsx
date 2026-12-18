@@ -32,7 +32,7 @@ export const PetFeatureToggle: React.FC<{ className?: string }> = ({ className =
             <h2 className="text-base font-semibold text-foreground">Pet features</h2>
             <p className="text-sm text-muted-foreground">
               {enabled
-                ? 'Your pet cheers you on, sets daily goals, sends reminders and joins your Deep Focus sessions.'
+                ? 'Your pet sets daily goals and joins Deep Focus sessions. Cheers and reminders appear only on the Pet page.'
                 : 'The pet is off: no cheer bubble, reminders or pet in Deep Focus. XP, levels and streaks still count.'}
             </p>
           </div>

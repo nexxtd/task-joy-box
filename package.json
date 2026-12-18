@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "demo": "node --import tsx scripts/demo.ts",
     "lint": "eslint \"{src,server,shared}/**/*.{ts,tsx}\"",
     "preview": "vite preview",
     "test": "vitest",

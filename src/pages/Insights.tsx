@@ -1,5 +1,6 @@
 import { useLanguage } from '@/context/LanguageContext';
 import { MascotStreakBody, WeeklyXpFocusBody, XpTodayBody } from '@/components/mascot/XpWidgets';
+import { isPublicWidget } from '@/lib/dashboardWidgetRegistry';
 import { tt } from '@/i18n/translations';
 import { dateLocale } from '@/i18n/format';
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
@@ -91,6 +92,8 @@ const WIDGET_DEFS: GridWidgetDef<InsightWidgetType>[] = [
   { type: 'ai-score', title: 'AI Productivity Score', desc: 'Live AI score with what is helping and what is dragging you down', icon: Gauge, accent: 'label-blue', w: 6, h: 4, tier: 'pro', minW: 3, minH: 1, maxW: 12, maxH: 8 },
 ];
 
+const PUBLIC_WIDGET_DEFS = WIDGET_DEFS.filter(isPublicWidget);
+
 const w = (id: string, type: InsightWidgetType, title: string, col: number, row: number, ww: number, hh: number): InsightWidget =>
   ({ id, type, title, col, row, w: ww, h: hh });
 
@@ -125,8 +128,7 @@ const legacyDefaultLayoutV3 = (): InsightWidget[] => [
   w('w7', 'notes-overview', 'Notes Overview', 7, 12, 6, 3),
 ];
 
-// Previous default (XP/streak used to be a fixed card above the grid).
-const legacyDefaultLayoutV4 = (): InsightWidget[] => [
+const defaultLayout = (): InsightWidget[] => [
   w('w1', 'completion-overview', 'Completion Overview', 1, 1, 4, 1),
   w('w2', 'active-vs-overdue', 'Active vs Overdue', 5, 1, 4, 1),
   w('w3', 'notes-overview', 'Notes Overview', 9, 1, 4, 1),
@@ -136,9 +138,7 @@ const legacyDefaultLayoutV4 = (): InsightWidget[] => [
   w('w7', 'tags-overview', 'Tags Overview', 8, 6, 5, 4),
 ];
 
-// Default mix: a thin row of KPI tiles, the XP / streak widgets, then thicker
-// chart/list widgets. Every widget can shrink to a 3x1 KPI tile.
-const defaultLayout = (): InsightWidget[] => [
+const adminPreviewLayout = (): InsightWidget[] => [
   w('w1', 'completion-overview', 'Completion Overview', 1, 1, 4, 1),
   w('w2', 'active-vs-overdue', 'Active vs Overdue', 5, 1, 4, 1),
   w('w3', 'notes-overview', 'Notes Overview', 9, 1, 4, 1),
@@ -215,6 +215,7 @@ const Insights: React.FC = () => {
   const { board, updateTask } = useBoardContext();
   const { board: notesBoard } = useNotesContext();
   const { user } = useAuth();
+  const widgetDefs = user?.isAdmin ? WIDGET_DEFS : PUBLIC_WIDGET_DEFS;
   const tier: WidgetTier = user?.subscriptionTier === 'pro'
     ? 'pro'
     : user?.subscriptionTier === 'premium'
@@ -300,10 +301,10 @@ const Insights: React.FC = () => {
     gridRef, scrollElRef, bodyRefs, hasWidget, addWidget, removeWidget, updateWidget, startGesture,
     onPanelItemPointerDown, showCustomize, setShowCustomize, panelClosing, resetToDefault, canAccessTier,
   } = useWidgetGrid<InsightWidgetType>({
-    defs: WIDGET_DEFS,
+    defs: widgetDefs,
     storageKey: 'insights-grid-v1',
-    defaultLayout,
-    legacyDefaults: [legacyDefaultLayout, legacyDefaultLayoutV2, legacyDefaultLayoutV3, legacyDefaultLayoutV4],
+    defaultLayout: user?.isAdmin ? adminPreviewLayout : defaultLayout,
+    legacyDefaults: [legacyDefaultLayout, legacyDefaultLayoutV2, legacyDefaultLayoutV3, ...(user?.isAdmin ? [defaultLayout] : [])],
     tier,
     serverKey: 'insights-grid',
   });
@@ -808,7 +809,8 @@ const Insights: React.FC = () => {
           {/* Desktop 12-column grid */}
           <div ref={gridRef} className="hidden md:block insights-widget-grid relative" style={{ height: gridHeight }}>
             {(previewLayout ?? layout).map(widget => {
-              const def = WIDGET_DEFS.find(d => d.type === widget.type);
+              const def = widgetDefs.find(d => d.type === widget.type);
+              if (!def) return null;
               const accent = def?.accent || 'label-blue';
               const isDisplaced = displacedIds.has(widget.id);
               return (
@@ -893,7 +895,8 @@ const Insights: React.FC = () => {
           {/* Mobile view: purpose-built stacked layout */}
           <div className="md:hidden space-y-4">
             {layout.map(widget => {
-              const def = WIDGET_DEFS.find(d => d.type === widget.type);
+              const def = widgetDefs.find(d => d.type === widget.type);
+              if (!def) return null;
               const accent = def?.accent || 'label-blue';
               return (
                 <section
@@ -928,7 +931,7 @@ const Insights: React.FC = () => {
 
       {showCustomize && (
         <WidgetCatalog<GridWidgetDef<InsightWidgetType>>
-          definitions={WIDGET_DEFS}
+          definitions={widgetDefs}
           surface="insights"
           closing={panelClosing}
           hasWidget={hasWidget}

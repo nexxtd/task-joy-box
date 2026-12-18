@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bot, BookOpen, FileText, Send, ChevronRight, ArrowRight, Search, X,
-  Rocket, CheckSquare, StickyNote, FolderKanban, CalendarDays, Timer, PawPrint, Gift,
+  Rocket, CheckSquare, StickyNote, FolderKanban, CalendarDays, Timer, Gift,
   CreditCard, Plug, ShieldCheck, Building2, HelpCircle,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -21,13 +21,13 @@ import DiscordCommunitySection from '@/components/shared/DiscordCommunitySection
 
 export const SUPPORT_ICONS: Record<SupportIcon, React.ComponentType<{ className?: string }>> = {
   rocket: Rocket, check: CheckSquare, note: StickyNote, folder: FolderKanban, calendar: CalendarDays,
-  timer: Timer, paw: PawPrint, gift: Gift, card: CreditCard, plug: Plug, shield: ShieldCheck, building: Building2,
+  timer: Timer, gift: Gift, card: CreditCard, plug: Plug, shield: ShieldCheck, building: Building2,
 };
 
 /** Planner index-tab colour per topic. The only place topic colour appears: a small mark, never a fill. */
 const ICON_TONES: Record<SupportIcon, string> = {
   rocket: 'bg-indigo-500', check: 'bg-emerald-500', note: 'bg-amber-500', folder: 'bg-sky-500',
-  calendar: 'bg-rose-500', timer: 'bg-violet-500', paw: 'bg-orange-500', gift: 'bg-pink-500',
+  calendar: 'bg-rose-500', timer: 'bg-violet-500', gift: 'bg-pink-500',
   card: 'bg-lime-600', plug: 'bg-cyan-500', shield: 'bg-slate-500', building: 'bg-blue-600',
 };
 export const categoryTone = (id: string): string => {
@@ -218,7 +218,7 @@ interface CardDef {
 
 const CARDS: CardDef[] = [
   { id: 'ai', icon: Bot, title: 'Ask the AI assistant', description: 'Instant answers about your tasks, plans and how every feature works. Available any time.', buttonLabel: 'Open AI Chat', color: 'bg-violet-500' },
-  { id: 'faqs', icon: BookOpen, title: 'Browse the FAQs', description: 'Short answers across ' + SUPPORT_CATEGORIES.length + ' topics, from streaks to billing.', buttonLabel: 'Browse FAQs', color: 'bg-sky-500' },
+  { id: 'faqs', icon: BookOpen, title: 'Browse the FAQs', description: 'Short answers across ' + SUPPORT_CATEGORIES.length + ' topics, from tasks to billing.', buttonLabel: 'Browse FAQs', color: 'bg-sky-500' },
   { id: 'resources', icon: FileText, title: 'Read the guides', description: ALL_GUIDES.length + ' step-by-step walkthroughs with screenshots for each part of the app.', buttonLabel: 'Read guides', color: 'bg-emerald-500' },
   { id: 'submit', icon: Send, title: 'Contact our team', description: 'Send a suggestion, bug report or support request. A real person reads every one.', buttonLabel: 'Submit a request', color: 'bg-orange-500' },
 ];
@@ -317,7 +317,7 @@ const SupportContent: React.FC<SupportContentProps> = ({ onOpenAi, onOpenFaqs, o
       {/* Search: straight to an answer. */}
       <SupportSection className="relative z-10" title="Find an answer" description={'Search ' + FAQS.length + ' answers and ' + ALL_GUIDES.length + ' guides. Results appear as you type.'}>
         <div className="relative max-w-3xl">
-          <SupportSearchField value={query} onChange={setQuery} large onKeyDown={onKeyDown} placeholder="Try “streak freeze”, “refund” or “Trello”" />
+          <SupportSearchField value={query} onChange={setQuery} large onKeyDown={onKeyDown} placeholder="Try “due dates”, “refund” or “Trello”" />
           {query.trim() && (
             <div className="absolute left-0 right-0 top-full mt-2 z-20 rounded-xl border border-border bg-popover shadow-md p-1.5 max-h-[22rem] overflow-y-auto overscroll-contain">
               {results.length === 0 ? (

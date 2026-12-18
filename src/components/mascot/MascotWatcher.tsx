@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Mascot from './MascotFigure';
-import { refreshXp, useXpSummary, XP_AWARDED_EVENT, type XpSummary } from './useXp';
+import { refreshXp, useXpSummary, XP_AWARDED_EVENT, XP_REFRESH_EVENT, type XpSummary } from './useXp';
 import { unlocksAtLevel, mascotName } from '../../../shared/mascots';
-import { NOTIFICATIONS_REFRESH_EVENT } from '@/lib/notifications';
 import MascotCheerBubble from './MascotCheerBubble';
 import { cheer } from './mascotCheer';
 import './mascot.css';
@@ -51,7 +50,7 @@ export const LevelUpPopup: React.FC<{ summary: XpSummary; level: number; onClose
 };
 
 /**
- * Global, render-light XP watcher (mounted once in App):
+ * Admin-only Pet page preview:
  * keeps the XP summary fresh, shows the level-up popup, the mascot's cheer bubble
  * and asks the server whether a mascot reminder is due.
  */
@@ -67,10 +66,17 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
     let timer: number | undefined;
     const tick = () => { if (document.visibilityState === 'visible') void refreshXp(false); };
     const onVis = () => { if (document.visibilityState === 'visible') void refreshXp(false); };
+    const onRefresh = () => { void refreshXp(); };
+    window.addEventListener(XP_REFRESH_EVENT, onRefresh);
     timer = window.setInterval(tick, POLL_MS);
     window.addEventListener('focus', onVis);
     document.addEventListener('visibilitychange', onVis);
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', onVis); document.removeEventListener('visibilitychange', onVis); };
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(XP_REFRESH_EVENT, onRefresh);
+      window.removeEventListener('focus', onVis);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [userId]);
 
   // Level-up + XP delta toasts.
@@ -114,7 +120,6 @@ export const MascotWatcher: React.FC<Props> = ({ userId }) => {
       const data = await res.json();
       if (data?.nudge?.message) {
         cheer('custom', { text: String(data.nudge.message) });
-        window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT));
       }
     } catch { /* offline: try later */ }
   }, [petOn]);

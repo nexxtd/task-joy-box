@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { Board, Task, TaskActivity, Column, Checklist, ChecklistItem } from '@/types/board';
 import { emptyBoard } from '@/data/initialBoard';
 import { useAuth } from '@/context/AuthContext';
+import { useVisibleBoard } from '@/hooks/useWorkspaceProjects';
 import { PLAN_LIMITS, normalizePlanTier } from '@/lib/planLimits';
 import { toast } from '@/hooks/use-toast';
 import {
@@ -197,7 +198,9 @@ const calculateNextDate = (dateStr: string, pattern: string) => {
 
 export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, planConfirmed } = useAuth();
-  const [board, setBoard] = useState<Board>({ ...emptyBoard });
+  // Keep edits and cache writes on the full snapshot while memberships load.
+  const [snapshot, setBoard] = useState<Board>({ ...emptyBoard });
+  const { board, projectsLoading } = useVisibleBoard(snapshot);
   const [loading, setLoading] = useState(true);
   const boardRef = useRef<Board>({ ...emptyBoard });
   const dirtyRef = useRef(false);
@@ -211,15 +214,15 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // edits costs one serialization instead of one per edit.
   const mirrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    boardRef.current = board;
+    boardRef.current = snapshot;
     if (!hydratedRef.current) return;
     if (mirrorTimerRef.current) { clearTimeout(mirrorTimerRef.current); mirrorTimerRef.current = null; }
     mirrorTimerRef.current = setTimeout(() => {
       mirrorTimerRef.current = null;
-      try { if (user) localStorage.setItem(getBoardKey(user.id), JSON.stringify(boardForCache(board))); } catch {}
+      try { if (user) localStorage.setItem(getBoardKey(user.id), JSON.stringify(boardForCache(snapshot))); } catch {}
     }, 0);
     return () => { if (mirrorTimerRef.current) { clearTimeout(mirrorTimerRef.current); mirrorTimerRef.current = null; } };
-  }, [board, user?.id]);
+  }, [snapshot, user?.id]);
   // See BoardContext: revision tracking so an edit made while a save is in
   // flight is never marked clean, and uploads are serialised.
   const revRef = useRef(0);
@@ -830,14 +833,14 @@ export const NotesProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addChecklist, toggleChecklistItem, addChecklistItem, deleteChecklistItem,
     findTasksByTitle, findDuplicates, getColumnByName, bulkDeleteTasks, reorderTasks, reorderTasksInSection,
     moveCrossSection,
-    lastSyncTime, syncStatus, loading, loadNoteBody,
+    lastSyncTime, syncStatus, loading: loading || projectsLoading, loadNoteBody,
   }), [
     board, addTask, updateTask, deleteTask, moveTask,
     addColumn, updateColumn, deleteColumn, reorderColumns,
     addChecklist, toggleChecklistItem, addChecklistItem, deleteChecklistItem,
     findTasksByTitle, findDuplicates, getColumnByName, bulkDeleteTasks, reorderTasks, reorderTasksInSection,
     moveCrossSection,
-    lastSyncTime, syncStatus, loading, loadNoteBody,
+    lastSyncTime, syncStatus, loading, projectsLoading, loadNoteBody,
   ]);
 
   return (

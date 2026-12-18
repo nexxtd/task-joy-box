@@ -174,7 +174,7 @@ export const NotificationBell: React.FC = () => {
   );
 
   const otherNotifications = useMemo(
-    () => notifications.filter(n => n.type !== 'project_invite'),
+    () => notifications.filter(n => n.type !== 'project_invite' && n.type !== 'mascot'),
     [notifications],
   );
 

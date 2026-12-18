@@ -33,6 +33,8 @@ import { AssignedBadge, stripMemberFromTask } from '@/components/shared/Assigned
 import ProjectConversation from '@/components/ProjectConversation';
 import { ProjectHomeWidgetBody } from '@/components/projects/ProjectHomeCardBody';
 import { ProjectUsersTab } from '@/components/projects/ProjectUsersTab';
+import { TaskFullView } from '@/pages/Tasks';
+import { TaskFullView as NoteFullView } from '@/pages/Notes';
 import { invalidateProjectsCache } from '@/lib/projectsCache';
 import { beginPointerPlannerDrag, finishPointerPlannerDrag, PLANNER_CHAT_DROP_EVENT, setActiveDraggedPlannerItem } from '@/lib/plannerDrag';
 
@@ -97,6 +99,32 @@ describe('Planner Table View, Assigned Members, Project Home Widgets, and Chat D
     vi.unstubAllGlobals();
     setActiveDraggedPlannerItem(null);
   });
+
+  it.each([['task', TaskFullView], ['note', NoteFullView]] as const)(
+    'keeps the %s editor and sidebar scrollable with one completion control', async (_kind, Editor) => {
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ templates: [] }) })));
+      const update = vi.fn();
+      await act(async () => {
+        root.render(<MemoryRouter>
+          <Editor task={makeTask({ projectId: null })} boardColumns={[]} projects={[]} allTags={[]}
+            onUpdateTask={update} onClose={vi.fn()} onDeleteTask={vi.fn()}
+            onToggleChecklistItem={vi.fn()} onAddChecklistItem={vi.fn()} onDeleteChecklistItem={vi.fn()}
+            onToggleTag={vi.fn()} onCreateTag={vi.fn()} onDeleteTagEverywhere={vi.fn()}
+            onRenameTagEverywhere={vi.fn()} onColorChangeTagEverywhere={vi.fn()} isPremium isPro />
+        </MemoryRouter>);
+      });
+      const side = container.querySelector('[data-testid="task-side-view-panel"]')!;
+      expect(side.textContent).toContain('Ask AI');
+      expect(side.parentElement!.classList.contains('overflow-hidden')).toBe(false);
+      expect(side.previousElementSibling!.classList.contains('overflow-y-auto')).toBe(true);
+      expect(side.querySelector('.overflow-y-auto')).not.toBeNull();
+      const controls = Array.from(container.querySelectorAll('button')).filter(b => /Mark Complete|Mark as finished/i.test(b.textContent || ''));
+      expect(controls).toHaveLength(1);
+      expect(side.contains(controls[0])).toBe(true);
+      act(() => controls[0].click());
+      expect(update).toHaveBeenCalledWith('task-1', expect.objectContaining({ completed: true, status: 'completed' }));
+    },
+  );
 
   it('switches cleanly between List and Table via PlannerViewToggle', () => {
     const Wrapper = () => {

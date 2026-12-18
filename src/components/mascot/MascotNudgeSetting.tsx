@@ -52,7 +52,7 @@ export const MascotNudgeSetting: React.FC<{ className?: string }> = ({ className
           <BellRing className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-foreground">Reminders and cheers</h2>
-            <p className="text-sm text-muted-foreground">How often {name} checks in: a daily greeting, nudges about tasks due today, your streak in the evening and Deep Focus. Only between 8:00 and 22:00. Celebrations when you finish something always show.</p>
+            <p className="text-sm text-muted-foreground">Choose how often {name} checks in while the Pet preview is open. Reminders appear here between 8:00 and 22:00 and stay out of your inbox.</p>
           </div>
         </div>
         <div className="w-full sm:w-64">

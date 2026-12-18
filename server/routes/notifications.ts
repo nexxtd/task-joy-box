@@ -97,7 +97,11 @@ router.get('/', async (req: AuthRequest, res: Response) => {
       pendings = await db.select().from(pendingUserChanges).where(and(eq(pendingUserChanges.userId, userId), eq(pendingUserChanges.status, 'pending'))).orderBy(desc(pendingUserChanges.createdAt));
     } catch (e) { console.error('pendings fetch failed', e); pendings = []; }
     try {
-      notifs = await db.select().from(userNotifications).where(eq(userNotifications.userId, userId)).orderBy(desc(userNotifications.createdAt)).limit(20);
+      // Exclude old pet reminders before limiting the inbox so they cannot
+      // displace real alerts or contribute to the unread count.
+      notifs = await db.select().from(userNotifications)
+        .where(and(eq(userNotifications.userId, userId), ne(userNotifications.type, 'mascot')))
+        .orderBy(desc(userNotifications.createdAt)).limit(20);
     } catch (e) { console.error('notifs fetch failed', e); notifs = []; }
     res.json({ pendings, notifications: notifs });
   } catch (e) {

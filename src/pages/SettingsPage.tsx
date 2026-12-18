@@ -1656,7 +1656,7 @@ const SettingsPage: React.FC = () => {
                 </div>
               </SettingsCard>
               {/* Level and XP at a glance (already a card of its own). */}
-              <XpProfileBadge />
+              {user?.isAdmin && <XpProfileBadge />}
               {/* Integrations moved here from their own tab; each provider is its own card. */}
               <div className="space-y-3 pt-2">
                 <div>

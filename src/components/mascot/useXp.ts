@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { useAuth } from '@/context/AuthContext';
 import type { MascotConfig, MascotTier, NudgeFrequency } from '../../../shared/mascots';
 
 export interface XpSummary {
@@ -35,7 +36,8 @@ export const XP_REFRESH_EVENT = 'xp:refresh';
 export const XP_AWARDED_EVENT = 'xp:awarded';
 
 interface Store { summary: XpSummary | null; error: string | null; loading: boolean }
-let store: Store = { summary: null, error: null, loading: false };
+const emptyStore: Store = { summary: null, error: null, loading: false };
+let store: Store = emptyStore;
 const listeners = new Set<() => void>();
 let inflight: Promise<XpSummary | null> | null = null;
 let lastFetch = 0;
@@ -80,15 +82,15 @@ function subscribe(cb: () => void) {
   return () => { listeners.delete(cb); };
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener(XP_REFRESH_EVENT, () => { void refreshXp(); });
-}
-
 /** Shared XP summary for every mascot surface (one request, many readers). */
 export function useXpSummary(): Store {
+  const { user, planConfirmed } = useAuth();
+  const canPreview = user?.isAdmin === true && planConfirmed;
   const s = useSyncExternalStore(subscribe, getXpSnapshot, getXpSnapshot);
-  useEffect(() => { void refreshXp(false); }, []);
-  return s;
+  useEffect(() => {
+    if (canPreview) void refreshXp(false);
+  }, [canPreview, user?.id]);
+  return canPreview ? s : emptyStore;
 }
 
 // ---------- Mascot (single source of truth for the character + outfit) ----------
@@ -148,10 +150,10 @@ export function requestXpRefresh(delayMs = 1500) {
   window.setTimeout(() => window.dispatchEvent(new Event(XP_REFRESH_EVENT)), delayMs);
 }
 
-/** Whether pet features are on (defaults to on until the summary says otherwise). */
+/** Only the admin preview may load a pet. Wait for its setting before showing it. */
 export function usePetEnabled(): boolean {
-  const { summary } = useSyncExternalStore(subscribe, getXpSnapshot, getXpSnapshot);
-  return summary?.petEnabled !== false;
+  const { summary } = useXpSummary();
+  return !!summary && summary.petEnabled !== false;
 }
 
 /** Turn every pet feature on or off for this account. */

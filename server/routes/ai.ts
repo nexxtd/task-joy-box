@@ -2,8 +2,9 @@ import { Router, Response, Request } from 'express';
 import OpenAI from 'openai';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
 import { db } from '../db.js';
-import { users, userSettings, tasks, boards, columns, aiRequests, notes, goals, habits, projects } from '../../shared/schema.js';
-import { eq, desc } from 'drizzle-orm';
+import { users, userSettings, tasks, boards, columns, aiRequests, notes, goals, habits, projects, projectMembers } from '../../shared/schema.js';
+import { and, eq, desc } from 'drizzle-orm';
+import { assistantInstructions, parseAssistantReply } from '../lib/scopedAssistant.js';
 import { getCalendarEventsForAI } from './calendar.js';
 import { getSetting } from '../lib/settings.js';
 import { tierRank } from '../lib/tier.js';
@@ -1242,6 +1243,55 @@ function localChatFallback(
   };
 }
 
+router.post('/assist', requireAuth, async (req: AuthRequest, res: Response) => {
+  const { message, context, previous } = req.body ?? {};
+  const { kind, projectId } = context ?? {};
+  if (!['task', 'note', 'project'].includes(kind) || typeof message !== 'string' ||
+      !message.trim() || message.length > 2000 || JSON.stringify(req.body).length > 80000 ||
+      ((kind === 'project' || projectId != null) && (!Number.isSafeInteger(projectId) || projectId < 1))) {
+    return res.status(400).json({ error: 'Check the request and try again with less content.' });
+  }
+  try {
+    const user = await requirePremiumTier(req, res);
+    if (!user) return;
+    let editable = true;
+    if (projectId != null) {
+      const [access] = await db.select({ owner: projects.ownerId, role: projectMembers.role })
+        .from(projects)
+        .leftJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, user.id)))
+        .where(eq(projects.id, projectId)).limit(1);
+      if (!access || (access.owner !== user.id && !access.role)) {
+        return res.status(403).json({ error: 'You no longer have access to this project.' });
+      }
+      editable = access.owner === user.id || ['edit', 'full edit', 'admin'].includes(access.role ?? '');
+    }
+    const client = getOpenRouter();
+    if (!client) return res.status(503).json({ error: 'AI is not configured on this server.' });
+    // No shared response cache, global chat history, or tool calls for private editor content.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await client.chat.completions.create({
+          model: modelForAttempt(attempt),
+          temperature: 0.2,
+          max_tokens: 3000,
+          messages: [
+            { role: 'system', content: assistantInstructions(kind, editable) },
+            { role: 'user', content: JSON.stringify({ context, previous, request: message.trim() }) },
+          ],
+        }, { timeout: 25000, maxRetries: 0 });
+        const choice = response.choices[0];
+        if (choice?.finish_reason === 'length') continue;
+        return res.json(parseAssistantReply(choice?.message.content ?? '', editable));
+      } catch {
+        // A different model may be available or produce a complete JSON reply.
+      }
+    }
+    return res.status(502).json({ error: 'AI could not provide a complete response. Please try again.' });
+  } catch {
+    return res.status(500).json({ error: 'Could not check access to the assistant.' });
+  }
+});
+
 router.post('/chat', requireAuth, async (req: AuthRequest, res: Response) => {
   const { message, context, history, attachments } = req.body;
   if (!message || typeof message !== 'string') {
@@ -1444,7 +1494,7 @@ HOW TO REPLY
 Reply with ONE JSON object and nothing else (no code fences, no prose outside it). Every object has a "message": a short, friendly, plain-text answer (no markdown; use plain line breaks for short lists) telling the user what you did or answering them. Every object may also have "suggestions": up to 3 short follow-up requests (max 60 characters each, written as the user would type them) that make sense as the next step.
 
 THE APP (so you can point the user to the right place)
-Dashboard (overview and widgets), Tasks (kanban board of tasks with columns, subtasks, checklists, due dates), Notes (note board), Projects (groups of tasks/notes with a conversation), Calendar (due dates and Google Calendar events), Insights (productivity stats), Templates, Documents, Collaboration, Organizations, Pet (companion character; page id "mascot"), Support, Pricing (plans) and Settings.
+Dashboard (overview and widgets), Tasks (kanban board of tasks with columns, subtasks, checklists, due dates), Notes (note board), Projects (groups of tasks/notes with a conversation), Calendar (due dates and Google Calendar events), Insights (productivity stats), Templates, Documents, Collaboration, Organizations, Support, Pricing (plans) and Settings.
 
 ACTIONS (use the ids from the data below whenever the item exists)
 {"action":"create","title":"...","description":"","priority":"none|low|medium|high|urgent","dueDate":"YYYY-MM-DD","dueTime":"HH:MM","columnName":"To Do","message":"..."}
@@ -1455,7 +1505,7 @@ ACTIONS (use the ids from the data below whenever the item exists)
 {"action":"create_note","title":"...","content":"...","message":"..."}
 {"action":"update_note","noteId":"id","noteTitle":"current title","newTitle":"optional","content":"optional full new content","color":"#hex","subtasks":[...],"checklists":[...],"message":"..."}
 {"action":"delete_note","noteId":"id","noteTitle":"title","message":"..."}
-{"action":"open_page","page":"dashboard|tasks|notes|projects|calendar|insights|templates|documents|collaboration|organizations|support|pricing|mascot|settings","message":"..."}
+{"action":"open_page","page":"dashboard|tasks|notes|projects|calendar|insights|templates|documents|collaboration|organizations|support|pricing|settings","message":"..."}
 {"action":"batch","actions":[ ...two to ten of the action objects above... ],"message":"..."}
 {"action":"show_overdue","message":"..."}
 {"action":"clear_completed","message":"..."}

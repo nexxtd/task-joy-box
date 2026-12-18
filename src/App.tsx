@@ -12,7 +12,6 @@ import { ThemeProvider } from "@/context/ThemeContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import AnnouncementBanner from "@/components/shared/AnnouncementBanner";
-import MascotWatcher from "@/components/mascot/MascotWatcher";
 import AppLayout from "@/components/AppLayout";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { PageSkeleton, AppShellSkeleton } from "@/components/PageSkeleton";
@@ -400,11 +399,10 @@ function ProtectedRoutes() {
   const shouldShowTutorial = !!user && (tutorialRequested || tutorialStatus === 'new');
 
   return (
-    <BoardProvider>
+    <BoardProvider key={user.id}>
       <NotesProvider>
             <Notifier />
             <AnnouncementBanner />
-            <MascotWatcher userId={(user as any)?.id ?? null} />
             <AppearanceSync />
             <Suspense fallback={null}><EnergyPopup /></Suspense>
             <Suspense fallback={null}><WhatsNewModal /></Suspense>

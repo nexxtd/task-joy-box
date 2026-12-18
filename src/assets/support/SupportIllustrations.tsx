@@ -1,5 +1,4 @@
 import React from 'react';
-import Mascot from '@/components/mascot/MascotFigure';
 import './supportIllustrations.css';
 
 /**
@@ -10,7 +9,7 @@ import './supportIllustrations.css';
 
 export type IllustrationKey =
   | 'welcome' | 'dashboard' | 'kanban' | 'taskDetail' | 'notes' | 'projects' | 'calendar'
-  | 'deepFocus' | 'mascot' | 'streak' | 'referrals' | 'creator' | 'plans' | 'codes'
+  | 'deepFocus' | 'referrals' | 'creator' | 'plans' | 'codes'
   | 'integrations' | 'security' | 'organizations' | 'ai' | 'support';
 
 const W = 320;
@@ -125,7 +124,7 @@ const TaskDetail: React.FC = () => (
     </Win>
     <g className="si-float">
       <rect className="si-card si-shadow" x={232} y={118} width={70} height={32} rx="10" />
-      <text className="si-text" x={244} y={138} fontSize="12">+5 XP</text>
+      <text className="si-text" x={244} y={138} fontSize="12">Done</text>
       <circle className="si-yellow" cx={290} cy={134} r="5" />
     </g>
   </Frame>
@@ -245,13 +244,13 @@ const DeepFocus: React.FC = () => {
   const r = 50;
   const circ = 2 * Math.PI * r;
   return (
-    <Frame label="Deep Focus timer with the pet keeping you company">
+    <Frame label="Deep Focus timer">
       <rect className="si-card si-shadow" x={40} y={16} width={240} height={168} rx="16" />
       <L x={108} y={30} w={104} h={6} c="si-ink" />
       <circle className="si-line-soft" cx={160} cy={102} r={r} fill="none" strokeWidth="9" style={{ stroke: 'hsl(var(--muted-foreground) / 0.16)', fill: 'none' }} />
       <circle cx={160} cy={102} r={r} fill="none" strokeWidth="9" strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={circ * 0.32} transform="rotate(-90 160 102)" style={{ stroke: 'hsl(var(--label-purple))' }} />
       <text className="si-text" x={160} y={106} fontSize="21" textAnchor="middle">17:04</text>
-      <text className="si-text-muted" x={160} y={120} fontSize="7.5" textAnchor="middle">+17 XP so far</text>
+      <text className="si-text-muted" x={160} y={120} fontSize="7.5" textAnchor="middle">remaining</text>
       <circle className="si-primary" cx={160} cy={168} r="0" />
       <g>
         <circle className="si-chrome" cx={132} cy={168} r="9" />
@@ -262,7 +261,7 @@ const DeepFocus: React.FC = () => {
         <rect className="si-ink" x={184} y={164} width="8" height="8" rx="1.5" />
       </g>
       <rect className="si-green-soft" x={226} y={30} width={44} height={14} rx="7" />
-      <text x={248} y={40} fontSize="7" textAnchor="middle" className="si-text" style={{ fill: 'hsl(var(--label-green))' }}>+10 bonus</text>
+      <text x={248} y={40} fontSize="7" textAnchor="middle" className="si-text" style={{ fill: 'hsl(var(--label-green))' }}>In focus</text>
     </Frame>
   );
 };
@@ -305,7 +304,7 @@ const Dashboard: React.FC = () => (
 );
 
 const Welcome: React.FC = () => (
-  <Frame label="App layout: sidebar navigation, dashboard and your pet">
+  <Frame label="Sidebar navigation and dashboard">
     <Win x={18} y={14} w={284} h={172} title={false}>
       <path className="si-chrome" d="M30 14h46v172h-46a12 12 0 0 1 -12 -12v-148a12 12 0 0 1 12 -12z" />
       <rect className="si-primary" x={30} y={26} width={22} height={22} rx="7" />
@@ -328,56 +327,6 @@ const Welcome: React.FC = () => (
       {[0, 1, 2].map(i => (<g key={i}><Check x={100} y={130 + i * 13} done={i === 0} /><L x={114} y={132 + i * 13} w={[120, 90, 140][i]} h={4} /></g>))}
     </Win>
   </Frame>
-);
-
-const MascotScene: React.FC<{ streak?: boolean }> = ({ streak }) => (
-  <div>
-    <Frame label={streak ? 'Daily streak with freezes and best streak' : 'Your pet with level and XP progress'}>
-      <rect className="si-card si-shadow" x={128} y={30} width={170} height={140} rx="16" />
-      {!streak ? (
-        <>
-          <text className="si-text" x={144} y={56} fontSize="13">Level 7</text>
-          <text className="si-text-muted" x={144} y={70} fontSize="8">260 XP to level 8</text>
-          <rect className="si-line-soft" x={144} y={78} width={138} height={9} rx="4.5" />
-          <rect className="si-orange" x={144} y={78} width={86} height={9} rx="4.5" />
-          {[['Task done', '+10', 'si-blue'], ['Sub-task', '+5', 'si-purple'], ['Focus 25 min', '+35', 'si-green']].map(([t, v, c], i) => (
-            <g key={t}>
-              <circle className={c} cx={150} cy={104 + i * 20} r="4" />
-              <text className="si-text-muted" x={160} y={107 + i * 20} fontSize="8.5">{t}</text>
-              <text className="si-text" x={282} y={107 + i * 20} fontSize="9" textAnchor="end">{v} XP</text>
-            </g>
-          ))}
-        </>
-      ) : (
-        <>
-          <path className="si-orange" d="M152 82 c-12 -5 -12 -20 -2 -30 c0 7 5 10 7 10 c-2 -10 2 -17 10 -22 c-1 10 10 15 10 27 c0 10 -10 17 -25 15z" />
-          <text className="si-text" x={186} y={64} fontSize="22">12</text>
-          <text className="si-text-muted" x={186} y={78} fontSize="8">day streak</text>
-          {Array.from({ length: 7 }).map((_, i) => (
-            <g key={i}>
-              <rect className={i === 4 ? 'si-blue-soft' : i < 6 ? 'si-orange-soft' : 'si-line-soft'} x={144 + i * 20} y={96} width={16} height={22} rx="6" />
-              {i === 4 ? (
-                <path d={'M' + (152 + i * 20) + ' 100 v14 M' + (146 + i * 20) + ' 107 h12 M' + (148 + i * 20) + ' 102 l8 10 M' + (156 + i * 20) + ' 102 l-8 10'} strokeWidth="1.4" strokeLinecap="round" style={{ stroke: 'hsl(var(--label-blue))' }} />
-              ) : i < 6 ? (
-                <circle className="si-orange" cx={152 + i * 20} cy={107} r="3.5" />
-              ) : null}
-              <text className="si-text-muted" x={152 + i * 20} y={130} fontSize="7" textAnchor="middle">{['M', 'T', 'W', 'T', 'F', 'S', 'S'][i]}</text>
-            </g>
-          ))}
-          <rect className="si-blue-soft" x={144} y={140} width={64} height={18} rx="9" />
-          <text x={176} y={152} fontSize="8" textAnchor="middle" className="si-text" style={{ fill: 'hsl(var(--label-blue))' }}>2 freezes</text>
-          <rect className="si-yellow-soft" x={214} y={140} width={68} height={18} rx="9" />
-          <text x={248} y={152} fontSize="8" textAnchor="middle" className="si-text" style={{ fill: 'hsl(var(--label-yellow))' }}>Best 21</text>
-        </>
-      )}
-      <ellipse className="si-line-soft" cx={72} cy={162} rx={40} ry={7} />
-      <foreignObject x={8} y={40} width={128} height={128}>
-        <div className="si-float" style={{ width: 128, height: 128 }}>
-          <Mascot size={128} title="Pet" />
-        </div>
-      </foreignObject>
-    </Frame>
-  </div>
 );
 
 const Gift: React.FC<{ x: number; y: number; s?: number }> = ({ x, y, s = 1 }) => (
@@ -638,8 +587,6 @@ const MAP: Record<IllustrationKey, React.FC> = {
   projects: Projects,
   calendar: Calendar,
   deepFocus: DeepFocus,
-  mascot: () => <MascotScene />,
-  streak: () => <MascotScene streak />,
   referrals: Referrals,
   creator: Creator,
   plans: Plans,

@@ -2,17 +2,17 @@ import type { IllustrationKey } from '@/assets/support/SupportIllustrations';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Support centre content: topics, FAQs, step-by-step guides and quick links.
-// Numbers here mirror the defaults in server/lib/xpRules.ts, referralRules.ts
+// Numbers here mirror the defaults in server/lib/referralRules.ts
 // and pricing.ts. Admins can change some of them, so answers say "by default"
 // where that applies.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type SupportCategoryId =
   | 'getting-started' | 'tasks' | 'notes' | 'projects' | 'calendar-ai' | 'focus'
-  | 'mascot' | 'referrals' | 'billing' | 'integrations' | 'account' | 'organizations';
+  | 'referrals' | 'billing' | 'integrations' | 'account' | 'organizations';
 
 export type SupportIcon =
-  | 'rocket' | 'check' | 'note' | 'folder' | 'calendar' | 'timer' | 'paw' | 'gift'
+  | 'rocket' | 'check' | 'note' | 'folder' | 'calendar' | 'timer' | 'gift'
   | 'card' | 'plug' | 'shield' | 'building';
 
 export interface SupportCategory {
@@ -32,7 +32,6 @@ export const SUPPORT_CATEGORIES: SupportCategory[] = [
   { id: 'projects', label: 'Projects', description: 'Shared boards, invites, members and columns', icon: 'folder', illustration: 'projects', tone: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
   { id: 'calendar-ai', label: 'Calendar & AI', description: 'Scheduling, Smart Schedule and the AI assistant', icon: 'calendar', illustration: 'calendar', tone: 'bg-teal-500/10 text-teal-600 dark:text-teal-400' },
   { id: 'focus', label: 'Deep Focus', description: 'Timed sessions tied to one task', icon: 'timer', illustration: 'deepFocus', tone: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
-  { id: 'mascot', label: 'Pet, XP & streaks', description: 'Levels, XP, streaks, freezes and your pet', icon: 'paw', illustration: 'mascot', tone: 'bg-orange-500/10 text-orange-600 dark:text-orange-400' },
   { id: 'referrals', label: 'Referrals & creators', description: 'Invite friends, earn credits, creator earnings', icon: 'gift', illustration: 'referrals', tone: 'bg-pink-500/10 text-pink-600 dark:text-pink-400' },
   { id: 'billing', label: 'Plans & billing', description: 'Free, Premium, Pro, codes, refunds, cancelling', icon: 'card', illustration: 'plans', tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
   { id: 'integrations', label: 'Integrations', description: 'Trello, ClickUp, file import and Google Calendar', icon: 'plug', illustration: 'integrations', tone: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400' },
@@ -59,7 +58,7 @@ export interface FaqItem {
 
 export const FAQS: FaqItem[] = [
   // Getting started
-  { id: 'what-is', category: 'getting-started', popular: true, guideId: 'gs-welcome', question: 'What is My Planner?', answer: 'My Planner keeps your tasks, notes, projects, calendar, focus sessions and an AI assistant in one app. Everything syncs to your account, so you can pick up on any device where you sign in.\n\nA pet keeps you company along the way. You earn XP for finishing work, level up and unlock outfits, and build a daily streak.' },
+  { id: 'what-is', category: 'getting-started', popular: true, guideId: 'gs-welcome', question: 'What is My Planner?', answer: 'My Planner keeps your tasks, notes, projects, calendar, focus sessions and an AI assistant in one app. Everything syncs to your account, so you can pick up on any device where you sign in.' },
   { id: 'where-start', category: 'getting-started', guideId: 'gs-first-day', question: 'Where should I start?', answer: 'A good first ten minutes:\n1. Add three tasks you need to do this week on the Tasks page.\n2. Give one a due date so it shows on the Calendar.\n3. Open it and start a short Deep Focus session.\n4. Customise your Dashboard with the widgets you care about.\n\nYou can replay the guided tutorial at any time from Settings > Appearance > Redo Tutorial.' },
   { id: 'devices', category: 'getting-started', question: 'Does it work on my phone?', answer: 'Yes. My Planner runs in any modern browser on desktop, tablet and phone, and the layout adapts to small screens. On mobile the sidebar becomes a menu and boards scroll sideways. Your data is saved to your account, so changes appear on every device after a refresh.' },
   { id: 'dashboard-widgets', category: 'getting-started', guideId: 'gs-dashboard', question: 'How do I customise the dashboard?', answer: 'On the Dashboard, click Customize Dashboard. Add widgets from the panel, drag them to rearrange, and resize them from the corner. Reset puts the default layout back.\n\nHow many widgets you can place depends on your plan: up to 8 on Free, 14 on Premium and unlimited on Pro.' },
@@ -68,9 +67,9 @@ export const FAQS: FaqItem[] = [
 
   // Tasks
   { id: 'create-task', category: 'tasks', popular: true, guideId: 'tasks-managing', question: 'How do I create a task?', answer: 'Click "+ Add task" at the bottom of any column on your board, or use the quick-add bar on the Tasks page. Give it a title, then set a priority (Low, Medium, High or Urgent), a due date and an optional description.\n\nOpen the task card later to add sub-tasks, checklists, labels, attachments or to start a Deep Focus session.' },
-  { id: 'create-subtasks', category: 'tasks', guideId: 'tasks-subtasks', question: 'How do I create sub-tasks?', answer: 'Open a task and click "Add sub-task" in the Sub-tasks section. Type a title and press Enter. Each sub-task can be ticked off on its own, and the parent card shows a progress bar.\n\nEvery sub-task you complete earns 5 XP.' },
-  { id: 'subtask-vs-checklist', category: 'tasks', guideId: 'tasks-subtasks', question: 'What is the difference between sub-tasks and checklists?', answer: 'Sub-tasks are smaller pieces of work inside a task. Each one earns 5 XP when you tick it.\n\nChecklists are ordered lists of steps, such as a packing list or a release checklist. A checklist earns 10 XP once every item is ticked, as long as it has at least 3 items.\n\nFree plans allow up to 20 sub-tasks and 20 checklists per task.' },
-  { id: 'complete-task', category: 'tasks', question: 'How do I complete a task, and what happens to it?', answer: 'Drag it to your Done column or tick Completed inside the task. You earn 10 XP. Completed tasks stay pinned at the bottom of their column and are cleared automatically after 5 days to keep boards tidy.\n\nIf you un-complete a task, its XP is taken back, so you can never earn twice for the same task.' },
+  { id: 'create-subtasks', category: 'tasks', guideId: 'tasks-subtasks', question: 'How do I create sub-tasks?', answer: 'Open a task and click "Add sub-task" in the Sub-tasks section. Type a title and press Enter. Each sub-task can be ticked off on its own, and the parent card shows a progress bar.' },
+  { id: 'subtask-vs-checklist', category: 'tasks', guideId: 'tasks-subtasks', question: 'What is the difference between sub-tasks and checklists?', answer: 'Sub-tasks are smaller pieces of work inside a task.\n\nChecklists are ordered lists of steps, such as a packing list or a release checklist.\n\nFree plans allow up to 20 sub-tasks and 20 checklists per task.' },
+  { id: 'complete-task', category: 'tasks', question: 'How do I complete a task, and what happens to it?', answer: 'Drag it to your Done column or tick Completed inside the task. Completed tasks stay pinned at the bottom of their column. Free plans clear them after 5 days, Premium after 30 days. Pro keeps them until you remove them.' },
   { id: 'priorities', category: 'tasks', guideId: 'tasks-priority', question: 'How do priorities and auto-sort work?', answer: 'Every task has a priority: Urgent (red), High (orange), Medium (yellow), Low (blue) or None. Turn on Auto-sort in Settings > Appearance to keep the most urgent tasks at the top of each column.' },
   { id: 'recurring', category: 'tasks', question: 'Can tasks repeat?', answer: 'Yes. In the task editor, set a repeat pattern (daily, weekly or monthly). When you complete the task, the next one is created automatically with the next due date.' },
   { id: 'attachments', category: 'tasks', guideId: 'tasks-attachments', question: 'Can I attach files to tasks?', answer: 'Yes, on Premium and Pro. Premium allows 15 files and 15 images per task at up to 10 MB each. Pro allows 25 of each at up to 25 MB each. Open a task, scroll to Attachments and click "Attach file".' },
@@ -80,7 +79,7 @@ export const FAQS: FaqItem[] = [
 
   // Notes
   { id: 'notes-create', category: 'notes', guideId: 'notes-create', question: 'How do I create a note?', answer: 'Go to Notes and click "New Note". Add a title, write your content and pick a background colour. Notes save automatically as you type.' },
-  { id: 'notes-finish', category: 'notes', popular: true, guideId: 'notes-finish', question: 'What does "Mark as finished" do on a note?', answer: 'It marks the note as done without moving or deleting it. The first time a note is finished you earn 5 XP. Marking it unfinished takes those XP back.\n\nXP from notes and checklists together is capped at 50 XP per day by default.' },
+  { id: 'notes-finish', category: 'notes', popular: true, guideId: 'notes-finish', question: 'How do I mark a note complete?', answer: 'Open the note and select "Mark Complete" in the side view under Quick Settings. Select "Completed" there to reopen the note.' },
   { id: 'notes-tags', category: 'notes', guideId: 'notes-tags', question: 'How do tags work?', answer: 'Open a note and click "Add tag" to pick an existing tag or create one with a colour. Filter notes by clicking a tag in the filter bar. Free plans can create up to 10 tags.' },
   { id: 'notes-pin', category: 'notes', guideId: 'notes-pin', question: 'Can I pin notes to the top?', answer: 'Yes. Click the pin icon on a note card or inside the note. Pinned notes stay at the top of the grid. Click the pin again to unpin.' },
   { id: 'notes-limit', category: 'notes', question: 'Is there a limit on notes?', answer: 'Free: 25 active notes. Premium: 100. Pro: unlimited. Pro also includes the AI Note Builder and note analysis.' },
@@ -100,21 +99,10 @@ export const FAQS: FaqItem[] = [
   { id: 'energy', category: 'calendar-ai', question: 'What is the Energy Tracker?', answer: 'Log how much energy you have in the morning, at midday and in the afternoon. Dashboard widgets and Smart Schedule use these logs to suggest the right kind of task for each part of your day. Set your usual pattern in Settings > Energy Levels.' },
 
   // Deep Focus
-  { id: 'deep-focus', category: 'focus', popular: true, guideId: 'focus-start', question: 'What is Deep Focus?', answer: 'Deep Focus is a distraction-free timer tied to one task. The screen clears down to the task name, a timer and your pet. When you stop, the session is saved to Settings > History > Deep Focus so you can see how much focused time you put in.' },
+  { id: 'deep-focus', category: 'focus', popular: true, guideId: 'focus-start', question: 'What is Deep Focus?', answer: 'Deep Focus is a distraction-free timer tied to one task. The screen clears down to the task and a timer. When you stop, the session is saved to Settings > History > Deep Focus so you can see how much focused time you put in.' },
   { id: 'deep-focus-mode', category: 'focus', guideId: 'focus-start', question: 'How do I start a Deep Focus session?', answer: 'Open any task and click "Start Deep Focus". Press play to begin, pause for a break and stop when you are done. The session saves automatically when you stop.' },
-  { id: 'focus-xp', category: 'focus', guideId: 'mascot-xp', question: 'How much XP does Deep Focus give?', answer: 'By default you earn 1 XP for every focused minute, plus a 10 XP bonus for finishing the session. A session has to last at least 5 minutes to earn XP.\n\nFocus XP is capped at 150 XP per day, so long marathons don\'t outweigh steady daily work.' },
   { id: 'focus-history', category: 'focus', question: 'Where can I see my past focus sessions?', answer: 'Settings > History > Deep Focus lists every session with the task, the length and whether it was completed or partial. Focus time also feeds the Insights page and dashboard widgets.' },
-  { id: 'focus-leave', category: 'focus', question: 'What if I stop a session early?', answer: 'Press stop whenever you need to. The session is saved with the time you focused, and your history marks it as partial instead of completed. A session has to last at least 5 minutes to earn XP.' },
-
-  // Mascot, XP & streaks
-  { id: 'xp-how', category: 'mascot', popular: true, guideId: 'mascot-xp', question: 'How do I earn XP?', answer: 'By default:\n• Complete a task: 10 XP\n• Complete a sub-task: 5 XP\n• Finish a note: 5 XP\n• Complete a checklist (3+ items): 10 XP\n• Deep Focus: 1 XP per minute, plus a 10 XP bonus for finishing\n\nDaily caps: notes and checklists together give up to 50 XP a day, and focus up to 150 XP a day. Tasks and sub-tasks have no cap.' },
-  { id: 'xp-undo', category: 'mascot', question: 'Why did my XP go down?', answer: 'Undoing an action takes back exactly the XP it gave. If you un-tick a task, sub-task or checklist, or mark a note unfinished, those XP are removed. Ticking it again gives them back once.' },
-  { id: 'levels', category: 'mascot', guideId: 'mascot-xp', question: 'How do levels work?', answer: 'Your total XP decides your level. Level 2 needs 50 XP, level 3 needs 120, level 5 needs 350, and level 10 needs 1,650. Each level takes a bit more than the last. The level bar on your dashboard shows how many XP you need for the next one, and a pop-up tells you what you unlocked.' },
-  { id: 'mascot-what', category: 'mascot', guideId: 'mascot-customise', question: 'What does the pet do?', answer: 'Your pet sits on the dashboard and keeps you company in Deep Focus. It cheers when you finish things and can nudge you about due tasks, your streak in the evening and focus time.\n\nChange how often it nudges you in Settings > Notifications: Off, Low (1 a day), Normal (3 a day) or High (6 a day).' },
-  { id: 'mascot-unlock', category: 'mascot', guideId: 'mascot-customise', question: 'How do I unlock outfits and new pets?', answer: 'Outfits (hats, tops, bottoms, shoes and accessories) unlock as you level up. Most are free, and a few rare ones need Premium.\n\nAnimals depend on your plan: Free keeps the red panda, Premium unlocks the otter, owl, axolotl, corgi and cat as you level up, and Pro unlocks every animal straight away (including the capybara, octopus, beaver and fox). Pick them in Settings > Pet.' },
-  { id: 'mascot-downgrade', category: 'mascot', question: 'What happens to my pet if my plan ends?', answer: 'Your choices are kept. Anything your plan no longer includes switches back to the default while you are on Free, and comes back as soon as you renew.' },
-  { id: 'streak-how', category: 'mascot', popular: true, guideId: 'mascot-streaks', question: 'How do streaks work?', answer: 'Your streak counts days in a row on which you earned XP. Today doesn\'t break it until the day is over. If you haven\'t done anything yet today, your streak is "at risk" and the pet may remind you in the evening.\n\nDays use your local time zone.' },
-  { id: 'freezes', category: 'mascot', guideId: 'mascot-streaks', question: 'What are streak freezes?', answer: 'A freeze covers one missed day so your streak survives. Freezes are used automatically. By default you get 1 per 30 days on Free, 2 on Premium and 4 on Pro.\n\nTwo missed days in a row always break the streak, even if you have freezes left. Frozen days keep your streak alive but don\'t count toward your best streak.' },
+  { id: 'focus-leave', category: 'focus', question: 'What if I stop a session early?', answer: 'Press stop whenever you need to. The session is saved with the time you focused, and your history marks it as partial instead of completed.' },
 
   // Referrals & creators
   { id: 'referral-how', category: 'referrals', popular: true, guideId: 'ref-invite', question: 'How does the referral program work?', answer: 'Share your code or link from Settings > Referrals. By default, friends who sign up with it get 10% off their first paid month, and you get 10 credits when they pay. Spend credits on free plan time.' },
@@ -131,7 +119,7 @@ export const FAQS: FaqItem[] = [
   { id: 'switch-plan', category: 'billing', guideId: 'bill-change', question: 'Can I upgrade or downgrade?', answer: 'Yes, from Settings > Billing > Change plan. Upgrades start straight away and you only pay the difference for the days left, because unused time is credited. Downgrades start at the end of your current period, with nothing charged.' },
   { id: 'cancel', category: 'billing', popular: true, guideId: 'bill-cancel', question: 'How do I cancel?', answer: 'Go to Settings > Billing and choose Cancel plan. You keep your plan until the end of the period you paid for, then move to Free. Changed your mind? Click Keep plan before the end date and it renews as normal.' },
   { id: 'refunds', category: 'billing', guideId: 'bill-cancel', question: 'Can I get a refund?', answer: 'If something is wrong with a payment, contact support within 14 days and we will sort it out. Cancellations and downgrades don\'t refund the current period, but you keep access until it ends.' },
-  { id: 'over-limit', category: 'billing', question: 'What happens to my data if I downgrade?', answer: 'Your tasks, notes and projects are kept. If you are over a Free limit (for example more than 25 active tasks), you won\'t be able to add more until you are back under the limit or upgrade again. Paid-only extras, such as extra pet characters, switch back to the default until you renew.' },
+  { id: 'over-limit', category: 'billing', question: 'What happens to my data if I downgrade?', answer: 'Your tasks, notes and projects are kept. If you are over a Free limit (for example more than 25 active tasks), you won\'t be able to add more until you are back under the limit or upgrade again.' },
   { id: 'receipts', category: 'billing', question: 'Where are my receipts?', answer: 'Settings > Billing lists every payment with its date, receipt number and any code you used. Your renewal date and price are shown at the top.' },
   { id: 'currency', category: 'billing', question: 'Can I pay in my own currency?', answer: 'Yes. Pick your currency on the Pricing page or at checkout. Prices are converted and rounded to clean amounts.' },
 
@@ -144,7 +132,7 @@ export const FAQS: FaqItem[] = [
   // Account & security
   { id: '2fa', category: 'account', popular: true, guideId: 'acc-2fa', question: 'How do I turn on two-factor authentication?', answer: 'Go to Settings > Security and switch on Two-factor authentication (email). When you sign in, we email you a 6-digit code to enter. To turn it off, we send a code to confirm it\'s really you.' },
   { id: 'password', category: 'account', question: 'How is my password protected?', answer: 'Passwords are hashed with bcrypt and never stored in plain text. Your session uses secure httpOnly cookies, which page scripts can\'t read. Use a password you don\'t reuse anywhere else.' },
-  { id: 'profile', category: 'account', guideId: 'gs-profile', question: 'How do I change my name or email preferences?', answer: 'Settings > Account lets you update your display name and see your plan. Settings > Notifications controls email notifications, overdue alerts, Smart Alerts and how often your pet nudges you.' },
+  { id: 'profile', category: 'account', guideId: 'gs-profile', question: 'How do I change my name or email preferences?', answer: 'Settings > Account lets you update your display name and see your plan. Settings > Notifications controls email notifications, overdue alerts and Smart Alerts.' },
   { id: 'delete-account', category: 'account', question: 'How do I delete my account?', answer: 'Settings > Account > Delete Account. You\'ll be asked to confirm twice. Deleting removes your tasks, notes, projects you own and your settings permanently. Cancel any paid plan first if you don\'t want it to renew.' },
   { id: 'signout', category: 'account', question: 'How do I sign out on a shared computer?', answer: 'Click Sign Out in Settings > Account. That ends the session in this browser. If you think someone else has access, change your password and turn on two-factor authentication.' },
   { id: 'tickets', category: 'account', question: 'How do I contact support?', answer: 'Open Support and choose Submit to send a suggestion, bug, report or support request. You can follow the conversation and reply in Settings > Tickets. Attach screenshots where they help. You can have one open ticket of each type at a time.' },
@@ -195,30 +183,28 @@ export const RESOURCES: ResourceCategory[] = [
       intro: 'My Planner combines tasks, notes, projects, a calendar, focus sessions and an AI assistant in one place. Here is what lives where.',
       sections: [
         { heading: 'The sidebar', body: '• Dashboard: your daily overview, built from widgets\n• Tasks: your personal board\n• Projects: shared boards for teams\n• Calendar: everything with a due date\n• Notes: free-form notes with tags\n• AI Chat: your planning assistant\n• Insights: productivity analytics\n• Support: guides, FAQs and tickets\n• Settings: preferences, billing and account' },
-        { heading: 'Your pet and XP', body: 'Finishing tasks, sub-tasks, notes, checklists and focus sessions earns XP. XP raises your level and unlocks pet outfits, and doing something every day builds a streak.' },
         { heading: 'Search everything', body: 'Press Ctrl+K (Cmd+K on Mac) to search tasks, notes, projects and settings from anywhere.' },
       ],
       tips: ['Replay the tutorial any time from Settings > Appearance > Redo Tutorial.'],
-      related: ['gs-first-day', 'gs-dashboard', 'mascot-xp'],
+      related: ['gs-first-day', 'gs-dashboard'],
     },
     {
       id: 'gs-first-day', title: 'Your first 10 minutes', minutes: 4, illustration: 'kanban',
       summary: 'Five steps to set up a plan you will actually use.',
-      intro: 'Follow these steps once and you will have a working plan, your first XP and a streak started.',
+      intro: 'Set up your first tasks and make a plan for the week.',
       steps: [
         { title: 'Add a few real tasks', body: 'On the Tasks page, click "+ Add task" in To Do and add three things you need to do this week. Short, specific titles work best.' },
         { title: 'Give one a due date', body: 'Open a task, pick a due date with the date picker and set a priority. It now appears on the Calendar.' },
-        { title: 'Break it down', body: 'Add two or three sub-tasks. Each one earns 5 XP when you tick it.' },
-        { title: 'Focus for 10 minutes', body: 'Click "Start Deep Focus" inside the task and press play. Sessions of 5 minutes or more earn 1 XP per minute plus a 10 XP bonus.' },
+        { title: 'Break it down', body: 'Add two or three sub-tasks.' },
+        { title: 'Focus for 10 minutes', body: 'Click "Start Deep Focus" inside the task and press play.' },
         { title: 'Shape your dashboard', body: 'Open the Dashboard, click Customize Dashboard and add the widgets you want to see every morning.' },
       ],
-      tips: ['Do one small thing every day to keep your streak. Even a single sub-task counts.'],
       related: ['tasks-managing', 'focus-start', 'gs-dashboard'],
     },
     {
       id: 'gs-dashboard', title: 'Customising your dashboard', minutes: 3, illustration: 'dashboard',
       summary: 'Add, move and resize widgets to build your daily view.',
-      intro: 'The dashboard is a grid of widgets: progress, upcoming tasks, focus time, energy, your pet and streak, and more.',
+      intro: 'Dashboard widgets show your progress, upcoming tasks, focus time, energy and more.',
       steps: [
         { title: 'Open the editor', body: 'Click Customize Dashboard in the top right of the Dashboard.' },
         { title: 'Add widgets', body: 'Pick widgets from the panel. They drop into the first free space.' },
@@ -226,7 +212,7 @@ export const RESOURCES: ResourceCategory[] = [
         { title: 'Reset if needed', body: 'Reset in the editor restores the default layout.' },
       ],
       sections: [{ heading: 'Widget limits', body: 'Free: up to 8 widgets. Premium: up to 14 and Premium-only widgets. Pro: unlimited, with every widget available.' }],
-      related: ['gs-welcome', 'mascot-streaks'],
+      related: ['gs-welcome'],
     },
     {
       id: 'gs-profile', title: 'Setting up your profile and preferences', minutes: 2, illustration: 'security',
@@ -234,7 +220,7 @@ export const RESOURCES: ResourceCategory[] = [
       intro: 'A few minutes in Settings makes the app feel like yours.',
       steps: [
         { title: 'Appearance', body: 'Choose Light, Dark or System theme, pick an accent colour and choose a font. Custom colours and fonts are part of Premium and Pro.' },
-        { title: 'Notifications', body: 'Choose which alerts you get, whether emails are sent, and how often your pet nudges you.' },
+        { title: 'Notifications', body: 'Choose which alerts you get and whether emails are sent.' },
         { title: 'Energy levels', body: 'Tell the app when you usually have high and low energy so Smart Schedule can plan around it.' },
         { title: 'Account', body: 'Update your display name and see your current plan.' },
       ],
@@ -250,22 +236,22 @@ export const RESOURCES: ResourceCategory[] = [
         { title: 'Create', body: 'Click "+ Add task" in any column, type a title and press Enter. Set priority, due date and description now or later.' },
         { title: 'Move', body: 'Drag a card to another column to change its status. On a phone, press and hold the card, then drag.' },
         { title: 'Edit', body: 'Click a card to open the full editor with sub-tasks, checklists, labels, attachments and Deep Focus.' },
-        { title: 'Complete', body: 'Drag it to Done or tick Completed. You earn 10 XP, and the card is dimmed and pinned at the bottom of the column.' },
+        { title: 'Complete', body: 'Drag it to Done or tick Completed. The card is dimmed and pinned at the bottom of the column.' },
       ],
-      sections: [{ heading: 'Tidy boards', body: 'Completed tasks are cleared from columns automatically after 5 days. Un-completing a task takes back its XP, so there\'s no way to earn twice.' }],
+      sections: [{ heading: 'Tidy boards', body: 'Free plans clear completed tasks after 5 days and Premium plans after 30 days. Pro keeps them until you remove them.' }],
       tips: ['Switch to List view for sorting and scanning lots of tasks at once.'],
       related: ['tasks-subtasks', 'tasks-priority', 'focus-start'],
     },
     {
       id: 'tasks-subtasks', title: 'Sub-tasks and checklists', minutes: 3, illustration: 'taskDetail',
-      summary: 'Break big work into steps, and see what earns XP.',
+      summary: 'Break big work into steps.',
       intro: 'Large tasks are easier to finish in small pieces. My Planner gives you two tools for that.',
       sections: [
-        { heading: 'Sub-tasks', body: 'Open a task and click "Add sub-task". Each sub-task has its own title and checkbox, and the parent card shows a progress bar. Each completed sub-task earns 5 XP.' },
-        { heading: 'Checklists', body: 'Click "Add checklist" for an ordered list of steps. Drag items to reorder them. A checklist with at least 3 items earns 10 XP once every item is ticked.' },
-        { heading: 'Limits', body: 'Free plans allow up to 20 sub-tasks and 20 checklists per task. XP from checklists and notes shares a 50 XP daily cap.' },
+        { heading: 'Sub-tasks', body: 'Open a task and click "Add sub-task". Each sub-task has its own title and checkbox, and the parent card shows a progress bar.' },
+        { heading: 'Checklists', body: 'Click "Add checklist" for an ordered list of steps. Drag items to reorder them.' },
+        { heading: 'Limits', body: 'Free plans allow up to 20 sub-tasks and 20 checklists per task.' },
       ],
-      related: ['tasks-managing', 'mascot-xp'],
+      related: ['tasks-managing'],
     },
     {
       id: 'tasks-priority', title: 'Priorities, due dates and repeats', minutes: 3, illustration: 'calendar',
@@ -306,16 +292,14 @@ export const RESOURCES: ResourceCategory[] = [
       related: ['notes-tags', 'notes-finish'],
     },
     {
-      id: 'notes-finish', title: 'Finishing notes and earning XP', minutes: 2, illustration: 'notes',
-      summary: 'Mark notes as finished without losing them.',
-      intro: 'When you are done with a note (the essay is drafted or the meeting is written up), mark it finished.',
+      id: 'notes-finish', title: 'Completing notes', minutes: 2, illustration: 'notes',
+      summary: 'Mark a note complete or reopen it.',
+      intro: 'When you are done with a note (the essay is drafted or the meeting is written up), mark it complete.',
       steps: [
-        { title: 'Open the note', body: 'Click "Mark as finished" in the note toolbar.' },
-        { title: 'Earn XP', body: 'The first time a note is finished you get 5 XP. The note stays where it is and is not deleted.' },
-        { title: 'Changed your mind?', body: 'Click again to mark it unfinished. Its XP is removed until you finish it again.' },
+        { title: 'Open the note', body: 'In the side view, choose "Mark Complete" under Quick Settings.' },
+        { title: 'Reopen a note', body: 'Select "Completed" in the same place to reopen it.' },
       ],
-      tips: ['Notes and checklists share a 50 XP daily cap by default.'],
-      related: ['mascot-xp', 'notes-create'],
+      related: ['notes-create'],
     },
     {
       id: 'notes-tags', title: 'Organising with tags', minutes: 2, illustration: 'notes',
@@ -417,6 +401,8 @@ export const RESOURCES: ResourceCategory[] = [
       summary: 'Create tasks, plan your week and ask about your workload.',
       intro: 'The AI assistant understands plain language and works directly with your tasks and notes.',
       sections: [
+        { heading: 'Ask about one item', body: 'Open a task or note and choose Ask AI under Quick Settings in the side view. Try “Turn this into a checklist” or “Rewrite the description”. Review the proposed edits and choose Apply changes or Discard.' },
+        { heading: 'Ask about a project', body: 'Open a project and select Ask AI in the header. Ask for a progress summary or have AI draft new tasks for that project. Viewers can ask questions. Editors can review and apply changes.' },
         { heading: 'Things to try', body: '• "Create a task to review the Q3 report by Friday, high priority"\n• "What are my most urgent tasks this week?"\n• "Move the design review to In Progress"\n• "Make me a 30-day study plan for React"' },
         { heading: 'Conversations', body: 'Each chat keeps its context. Rename a chat by hovering its title in the list and clicking the pencil.' },
         { heading: 'Plans', body: 'Premium includes 20 AI messages a day. Pro adds the AI Task and Note Builders, task and note analysis, and weekly AI summary emails.' },
@@ -428,16 +414,15 @@ export const RESOURCES: ResourceCategory[] = [
     {
       id: 'focus-start', title: 'Running a Deep Focus session', minutes: 3, illustration: 'deepFocus',
       summary: 'Start, pause and finish a distraction-free session.',
-      intro: 'Deep Focus clears everything except one task, a timer and your pet.',
+      intro: 'Deep Focus clears everything except one task and a timer.',
       steps: [
         { title: 'Pick a task', body: 'Open the task you want to work on and click "Start Deep Focus".' },
-        { title: 'Start the timer', body: 'Press play. Your pet settles in with you.' },
+        { title: 'Start the timer', body: 'Press play.' },
         { title: 'Take breaks', body: 'Press pause for a break and resume when you are ready.' },
         { title: 'Finish', body: 'Press stop. The session is saved to Settings > History > Deep Focus.' },
       ],
-      sections: [{ heading: 'XP for focus', body: 'Sessions of 5 minutes or more earn 1 XP per focused minute, plus a 10 XP bonus when you finish. Focus XP is capped at 150 a day by default.' }],
       tips: ['Try 25 minutes of focus followed by a 5-minute break, and repeat.', 'Silence notifications on your phone before you start.'],
-      related: ['focus-history', 'mascot-xp'],
+      related: ['focus-history'],
     },
     {
       id: 'focus-history', title: 'Reviewing your focus history', minutes: 2, illustration: 'dashboard',
@@ -449,45 +434,6 @@ export const RESOURCES: ResourceCategory[] = [
         { title: 'See trends', body: 'Add focus widgets to your Dashboard, or open Insights, for totals and patterns.' },
       ],
       related: ['focus-start', 'gs-dashboard'],
-    },
-  ]),
-  G('mascot', [
-    {
-      id: 'mascot-xp', title: 'XP and levels explained', minutes: 3, illustration: 'mascot',
-      summary: 'Exactly what earns XP, the daily caps and how levels grow.',
-      intro: 'XP rewards finished work. Here is every source and its default value.',
-      sections: [
-        { heading: 'What earns XP', body: '• Complete a task: 10 XP\n• Complete a sub-task: 5 XP\n• Finish a note: 5 XP\n• Complete a checklist with 3+ items: 10 XP\n• Deep Focus: 1 XP per minute (5 minutes minimum) + 10 XP bonus' },
-        { heading: 'Daily caps', body: 'Notes and checklists together: 50 XP per day. Deep Focus: 150 XP per day. Tasks and sub-tasks have no cap.' },
-        { heading: 'Fair play', body: 'Each item can only earn XP once. Undoing it takes the XP back, and redoing it gives them back once.' },
-        { heading: 'Levels', body: 'Level 2 needs 50 XP in total, level 3 needs 120, level 5 needs 350, level 10 needs 1,650 and level 20 needs 9,300. Each level unlocks something for your pet.' },
-      ],
-      related: ['mascot-streaks', 'mascot-customise'],
-    },
-    {
-      id: 'mascot-streaks', title: 'Streaks and freezes', minutes: 2, illustration: 'streak',
-      summary: 'Keep your streak alive, even on a bad day.',
-      intro: 'Your streak is the number of days in a row on which you earned any XP.',
-      sections: [
-        { heading: 'How a day counts', body: 'Earn at least 1 XP during the day in your local time zone. Today doesn\'t break your streak until it\'s over. If you haven\'t done anything yet, your streak shows as at risk.' },
-        { heading: 'Freezes', body: 'A freeze covers one missed day automatically. Default allowance per 30 days: Free 1, Premium 2, Pro 4. Two missed days in a row always end the streak.' },
-        { heading: 'Best streak', body: 'Your longest run without freezes is saved as your best streak and shown on your profile.' },
-      ],
-      tips: ['On a busy day, tick off one sub-task. It is enough to keep the streak going.'],
-      related: ['mascot-xp'],
-    },
-    {
-      id: 'mascot-customise', title: 'Customising your pet', minutes: 2, illustration: 'mascot',
-      summary: 'Characters, outfits and nudges.',
-      intro: 'Your pet grows with you. Dress it up as you level up.',
-      steps: [
-        { title: 'Open Settings > Pet', body: 'See your character, its wardrobe and what each item needs.' },
-        { title: 'Pick an outfit', body: 'Hats, tops, bottoms, shoes and accessories unlock at different levels. Most are free, and a few rare ones need Premium.' },
-        { title: 'Choose an animal', body: 'Free keeps the red panda. Premium unlocks more animals as you level up. Pro unlocks every animal.' },
-        { title: 'Set nudges', body: 'In Settings > Notifications, choose Off, Low (1 a day), Normal (3) or High (6).' },
-      ],
-      sections: [{ heading: 'If your plan ends', body: 'Items your plan no longer includes go back to the default, and your choices return when you renew.' }],
-      related: ['mascot-xp', 'bill-plans'],
     },
   ]),
   G('referrals', [
@@ -527,9 +473,9 @@ export const RESOURCES: ResourceCategory[] = [
       summary: 'Free, Premium and Pro compared, with prices.',
       intro: 'Start free and upgrade when you need more. Yearly billing saves about a third.',
       sections: [
-        { heading: 'Free: $0', body: '• 5 projects, 10 members each\n• 25 active tasks and 25 active notes\n• 20 sub-tasks and 20 checklists per task\n• 10 tags, 5 templates\n• Up to 8 dashboard widgets\n• 1 streak freeze per 30 days' },
-        { heading: 'Premium: $4.99/month or $39.99/year', body: '• Everything in Free\n• 15 projects, 15 members each\n• 100 active tasks and notes\n• Attachments: 15 files and 15 images per task, 10 MB each\n• 14 widgets, Premium Insights, CSV export\n• AI Assistant (20 a day), Smart Alerts, email notifications\n• Custom colours and fonts, priority support\n• 2 streak freezes per 30 days, more pet characters' },
-        { heading: 'Pro: $7.99/month or $64.99/year', body: '• Everything in Premium\n• 20 projects, 20 members each\n• Unlimited tasks, notes and templates\n• Attachments: 25 of each, 25 MB each\n• Unlimited widgets, CSV and PDF export\n• AI Task and Note Builders, task and note analysis\n• Weekly AI summary emails\n• 4 streak freezes per 30 days, every pet character' },
+        { heading: 'Free: $0', body: '• 5 projects, 10 members each\n• 25 active tasks and 25 active notes\n• 20 sub-tasks and 20 checklists per task\n• 10 tags, 5 templates\n• Up to 8 dashboard widgets' },
+        { heading: 'Premium: $4.99/month or $39.99/year', body: '• Everything in Free\n• 15 projects, 15 members each\n• 100 active tasks and notes\n• Attachments: 15 files and 15 images per task, 10 MB each\n• 14 widgets, Premium Insights, CSV export\n• AI Assistant (20 a day), Smart Alerts, email notifications\n• Custom colours and fonts, priority support' },
+        { heading: 'Pro: $7.99/month or $64.99/year', body: '• Everything in Premium\n• 20 projects, 20 members each\n• Unlimited tasks, notes and templates\n• Attachments: 25 of each, 25 MB each\n• Unlimited widgets, CSV and PDF export\n• AI Task and Note Builders, task and note analysis\n• Weekly AI summary emails' },
       ],
       tips: ['Prices are shown in your local currency at checkout.'],
       related: ['bill-codes', 'bill-change', 'org-family'],
@@ -729,11 +675,6 @@ export const WHATS_NEW = [
   },
   {
     date: 'New',
-    title: 'Pet, XP and streaks',
-    desc: 'Earn XP for finished work, level up to unlock pet outfits and keep a daily streak with freezes.',
-  },
-  {
-    date: 'New',
     title: 'Referrals and creators',
     desc: 'Friends get 10% off, you earn credits for free plan time. Creators can earn 10% for 12 months.',
   },
@@ -764,7 +705,7 @@ export interface QuickLink {
 
 export const QUICK_LINKS: QuickLink[] = [
   { kind: 'faq', faqId: 'create-task', label: 'How do I create a task?' },
-  { kind: 'faq', faqId: 'xp-how', label: 'How do I earn XP?' },
+  { kind: 'faq', faqId: 'notes-finish', label: 'How do I mark a note complete?' },
   { kind: 'faq', faqId: 'free-vs-premium', label: 'Free vs Premium vs Pro' },
   { kind: 'guide', catId: 'referrals', guideId: 'ref-invite', label: 'Invite friends and earn credits' },
   { kind: 'guide', catId: 'integrations', guideId: 'cal-google', label: 'Connect Google Calendar' },
@@ -790,11 +731,10 @@ export const SUPPORT_SCREENSHOTS: Partial<Record<IllustrationKey, string>> = {
   organizations: '/support/organizations.png',
   integrations: '/support/integrations.png',
   // Closest real screen until a dedicated capture exists: project boards use the same board
-  // as Tasks, due dates and repeats are set in the task detail panel, and the streak lives on the dashboard.
+  // as Tasks. Due dates and repeats are set in the task detail panel.
   projects: '/support/kanban.png',
   calendar: '/support/taskDetail.png',
-  streak: '/support/dashboard.png',
-  // No screenshot yet (page needs live account data or is being redesigned): deepFocus, mascot,
+  // No screenshot yet (page needs live account data or is being redesigned): deepFocus,
   // referrals, creator, plans, codes. Add '/support/<key>.png' here when captured.
 };
 

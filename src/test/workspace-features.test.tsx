@@ -358,6 +358,14 @@ describe('workspace improvements regression suite', () => {
         pendings: [],
         notifications: [
           {
+            id: 54,
+            type: 'mascot',
+            title: 'Maple',
+            message: 'Pick the smallest task and start there.',
+            read: false,
+            createdAt: new Date().toISOString(),
+          },
+          {
             id: 55,
             type: 'normal_alert',
             title: 'Overdue Task',
@@ -382,11 +390,13 @@ describe('workspace improvements regression suite', () => {
 
     const bellBtn = container.querySelector('button[aria-label*="notifications"]') as HTMLButtonElement;
     expect(bellBtn).not.toBeNull();
+    expect(bellBtn.getAttribute('aria-label')).toBe('2 notifications');
     await act(async () => {
       bellBtn.click();
     });
 
     expect(container.textContent).toContain('Overdue Task Alpha');
+    expect(container.textContent).not.toContain('Maple');
     const overdueRow = Array.from(container.querySelectorAll('[role="button"]')).find(el =>
       el.textContent?.includes('Overdue Task Alpha'),
     ) as HTMLElement;

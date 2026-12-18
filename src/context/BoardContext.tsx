@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { Board, Task, TaskActivity, Column, Checklist, ChecklistItem } from '@/types/board';
 import { emptyBoard } from '@/data/initialBoard';
 import { useAuth } from '@/context/AuthContext';
+import { useVisibleBoard } from '@/hooks/useWorkspaceProjects';
 import { PLAN_LIMITS, normalizePlanTier } from '@/lib/planLimits';
 import { toast } from '@/hooks/use-toast';
 import {
@@ -179,7 +180,8 @@ const calculateNextDate = (dateStr: string, pattern: string) => {
 
 export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, planConfirmed } = useAuth();
-  const [board, setBoard] = useState<Board>({ ...emptyBoard });
+  const [snapshot, setBoard] = useState<Board>({ ...emptyBoard });
+  const { board, projectsLoading } = useVisibleBoard(snapshot);
   const [loading, setLoading] = useState(true);
 
   // Track sync status for cross-device sync
@@ -269,7 +271,7 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         // No local cache — render defaults locally but NEVER push them to
         // the server yet; loadBoard below adopts the real server board when
         // one exists, so a fresh device can't wipe server tasks.
-        setBoard(def); boardRef.current = def; setLoading(false);
+        setBoard(def); boardRef.current = def;
       }
       loadBoard(user.id, cached).then(loaded => {
         if (loaded.columns.length === 0) {
@@ -649,7 +651,7 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // assigned inside the setState updater, which React may run later, so
     // callers often got [] and no column was selected.
     const existing = boardRef.current.columns
-      .filter(c => c.projectId === projectId)
+      .filter(c => c.projectId != null && Number(c.projectId) === projectId)
       .sort((a, b) => a.order - b.order);
     if (existing.length > 0) return existing;
     const defaultCols: Column[] = [
@@ -658,7 +660,7 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       { id: `col-proj-${projectId}-done`, title: 'Done', order: 2, color: 'hsl(var(--muted-foreground))', projectId },
     ];
     persist(b => {
-      if (b.columns.some(c => c.projectId === projectId)) return b;
+      if (b.columns.some(c => c.projectId != null && Number(c.projectId) === projectId)) return b;
       return { ...b, columns: [...b.columns, ...defaultCols] };
     });
     return defaultCols;
@@ -866,7 +868,7 @@ export const BoardProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   return (
     <BoardContext.Provider value={{
-      board, loading, addTask, updateTask, appendTaskImages, appendTaskAttachments, deleteTask, moveTask,
+      board, loading: loading || projectsLoading, addTask, updateTask, appendTaskImages, appendTaskAttachments, deleteTask, moveTask,
       addColumn, ensureProjectColumns, updateColumn, deleteColumn, reorderColumns,
       addChecklist, toggleChecklistItem, addChecklistItem, deleteChecklistItem,
       findTasksByTitle, findDuplicates, getColumnByName, bulkDeleteTasks, reorderTasks, reorderTasksInSection,

@@ -7,6 +7,7 @@ import { getSetting } from '../lib/settings.js';
 import { tierRank } from '../lib/tier.js';
 import { resolveEffectiveUserPlan } from '../lib/orgLifecycle.js';
 import { recordFocusXp } from '../lib/xp.js';
+import { isAdmin } from '../lib/adminUtils.js';
 
 const router = Router();
 
@@ -128,7 +129,9 @@ router.post('/sessions', requireAuth, async (req: AuthRequest, res) => {
       })
       .returning();
 
-    // XP: 1/min (+ bonus for a full session); under the minimum earns nothing.
+    if (!isAdmin(req.userEmail ?? '')) return res.status(201).json(session);
+
+    // The Pet preview is only available to site administrators.
     const fullSession = typeof req.body.fullSession === 'boolean' ? req.body.fullSession : !!completed;
     const xp = await recordFocusXp(userId, session.id, durationMinutes, fullSession);
     res.status(201).json({ ...session, xpAwarded: xp.awarded, xp });

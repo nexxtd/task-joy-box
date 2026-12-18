@@ -2,6 +2,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useBoardContext } from '@/context/BoardContext';
+import { dailyAiCount, recordAiMessage } from '@/lib/aiUsage';
 import { useNotesContext } from '@/context/NotesContext';
 import {
   Wand2, Send, Loader2, Plus, Trash2, Search, Copy,
@@ -85,7 +86,6 @@ const PAGE_LINKS: Record<string, { title: string; path: string }> = {
   organizations: { title: 'Organizations', path: '/organizations' },
   support: { title: 'Support', path: '/support' },
   pricing: { title: 'Pricing', path: '/pricing' },
-  mascot: { title: 'Pet', path: '/mascot' },
   settings: { title: 'Settings', path: '/settings' },
 };
 const pageLink = (page: string, verb?: string): ItemLink => {
@@ -358,11 +358,7 @@ const AIChat: React.FC = () => {
   const maxChats = PLAN_LIMITS.aiChats[planTier];
   const maxDailyMsgs = PLAN_LIMITS.aiDailyMessages[planTier];
 
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
-  const dailyMsgKey = useMemo(() => `planora_ai_msg_count_${user?.id || 'anon'}_${todayStr}`, [user?.id, todayStr]);
-  const [dailyMsgCount, setDailyMsgCount] = useState<number>(() => {
-    try { return Number(localStorage.getItem(`planora_ai_msg_count_${user?.id || 'anon'}_${new Date().toISOString().slice(0, 10)}`)) || 0; } catch { return 0; }
-  });
+  const [dailyMsgCount, setDailyMsgCount] = useState(() => dailyAiCount(user?.id));
   const isMsgLimitReached = dailyMsgCount >= maxDailyMsgs;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1049,9 +1045,7 @@ const AIChat: React.FC = () => {
     setChatAttachments([]);
     const attachments = files.length ? await readChatAttachments(files) : undefined;
     processCommand(refNote + bodyText + attachmentNote, { attachments });
-    const nextCount = dailyMsgCount + 1;
-    setDailyMsgCount(nextCount);
-    try { localStorage.setItem(dailyMsgKey, String(nextCount)); } catch {}
+    setDailyMsgCount(recordAiMessage(user?.id));
   };
 
   const handleQuickAction = (prompt: string) => {
@@ -1061,9 +1055,7 @@ const AIChat: React.FC = () => {
     }
     processCommand(prompt);
     inputRef.current?.focus();
-    const nextCount = dailyMsgCount + 1;
-    setDailyMsgCount(nextCount);
-    try { localStorage.setItem(dailyMsgKey, String(nextCount)); } catch {}
+    setDailyMsgCount(recordAiMessage(user?.id));
   };
 
   // Starting points shown on an empty chat and as chips above the composer.
