@@ -92,7 +92,6 @@ export interface UseWidgetGridApi<T extends string> {
   gridHeight: number;
   gridRef: React.RefObject<HTMLDivElement | null>;
   scrollElRef: React.RefObject<HTMLDivElement | null>;
-  bodyRefs: React.MutableRefObject<Map<string, HTMLDivElement | null>>;
   hasWidget: (type: T) => boolean;
   addWidget: (definition: GridWidgetDef<T>) => void;
   removeWidget: (id: string) => void;
@@ -135,7 +134,6 @@ export function useWidgetGrid<T extends string>({
   const draftRef = useRef<GridRect | null>(null);
   const solvedLayoutRef = useRef<GridWidget<T>[] | null>(null);
   const layoutRef = useRef<GridWidget<T>[]>([]);
-  const bodyRefs = useRef(new Map<string, HTMLDivElement | null>());
   const panelPendingRef = useRef<{ def: GridWidgetDef<T>; sx: number; sy: number; grabX: number; grabY: number } | null>(null);
   const autoScrollRaf = useRef(0);
 
@@ -479,7 +477,6 @@ export function useWidgetGrid<T extends string>({
     gridHeight,
     gridRef,
     scrollElRef,
-    bodyRefs,
     hasWidget,
     addWidget,
     removeWidget,

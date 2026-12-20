@@ -1,0 +1,39 @@
+/* Keep the form actions reachable even with many checklists or attachments. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 500px) and (max-width: 1023px) {
+  .planner-editor-overlay {
+    padding: var(--sat) var(--sar) 0 var(--sal);
+    align-items: end;
+  }
+  .planner-editor-panel {
+    max-height: min(95dvh, calc(100dvh - var(--sat)));
+    scroll-padding-block: 4rem calc(4rem + var(--sab));
+    overscroll-behavior: contain;
+  }
+  .planner-editor-header, .planner-editor-footer {
+    padding: .5rem .75rem;
+    gap: .375rem;
+  }
+  .planner-editor-header > div { gap: .25rem; }
+  .planner-editor-header button, .planner-editor-footer button {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding-inline: .625rem;
+  }
+  .planner-editor-header button[aria-label="Close"] { display: grid; place-items: center; }
+  .planner-editor-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    background: hsl(var(--card));
+    padding-bottom: calc(.5rem + var(--sab));
+    flex-wrap: wrap;
+  }
+  .planner-editor-footer > :last-child { margin-inline-start: auto; }
+  .planner-editor-panel :is(input, textarea) { min-width: 0; max-width: 100%; }
+  .planner-editor-panel :is([role="combobox"], input:not([type="file"], [type="checkbox"])) { min-height: 44px; }
+}
+@media (max-width: 370px) {
+  .planner-editor-header button, .planner-editor-footer button { padding-inline: .5rem; }
+  .planner-editor-header > div > button:first-child span:first-of-type { display: none; }
+}

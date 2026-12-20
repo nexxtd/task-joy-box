@@ -24,10 +24,11 @@ function computeAnchoredPos(trigger: HTMLElement | null, panelW: number, panelH:
   const rect = trigger.getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  const minWidth = Math.min(vw - 16, Math.max(rect.width, panelW));
   const left = Math.max(8, Math.min(rect.left, vw - panelW - 8));
   const openBelow = rect.bottom + 6 + panelH <= vh - 8 || rect.top < panelH + 16;
   const top = openBelow ? Math.min(rect.bottom + 6, vh - panelH - 8) : Math.max(8, rect.top - panelH - 6);
-  return { top, left, minWidth: Math.max(rect.width, panelW) };
+  return { top: Math.max(8, top), left, minWidth };
 }
 
 function useDismissPopover(

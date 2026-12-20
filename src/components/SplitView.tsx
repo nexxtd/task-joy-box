@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   NavigationType,
   UNSAFE_LocationContext,
@@ -15,6 +16,7 @@ import { useAdminPreview } from '@/hooks/useAdminPreview';
 import { useLanguage } from '@/context/LanguageContext';
 import { PageSkeleton } from '@/components/PageSkeleton';
 import { clampSplitRatio, getSplitBounds, MIN_PANE_WIDTH, SPLIT_DIVIDER_WIDTH } from '@/lib/splitSizing';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 /**
  * Split-screen sizing limits. The divider can be dragged between these
@@ -164,14 +166,10 @@ const PaneHeader: React.FC<{
 
 /**
  * Split-screen shell.
- *
- * The current route is rendered as `children`. A small button at the top of
- * every page opens a two-rectangle popover: choosing a half parks the current
- * page there and opens a page picker on the other half. The same button can
- * be used later to change either half. The divider between panes is
- * resizable.
+ * Keep the control in the sidebar so a page can use its entire header.
+ * Choose a side for the current page and pick the page for the other side.
  */
-const SplitView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const SplitView: React.FC<{ children: React.ReactNode; splitHost: HTMLElement | null }> = ({ children, splitHost }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { t } = useLanguage();
@@ -189,6 +187,7 @@ const SplitView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [pickerSide, setPickerSide] = useState<Side | null>(null);
   const [ratio, setRatio] = useState(0.5);
   const [splitWidth, setSplitWidth] = useState(0);
+  const isMobile = useIsMobile();
   const [popoverOpen, setPopoverOpen] = useState(false);
   /** In-flight drag of the page into a half: pointer position + target side. */
   const [movePreview, setMovePreview] = useState<{ x: number; y: number; side: Side | null } | null>(null);
@@ -456,7 +455,7 @@ const SplitView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [primarySide]);
+  }, [primarySide, isMobile]);
 
   /** Label shown for a pane (used in the popover and picker copy). */
   const paneLabel = (side: Side): string => {
@@ -623,11 +622,11 @@ const SplitView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return renderPicker(side);
   };
 
-  const splitButton = !currentIsComingSoon ? (
+  const splitButton = !isMobile && !currentIsComingSoon ? (
     <div
       ref={splitButtonRef}
       data-open={popoverOpen}
-      className="split-screen-trigger absolute left-1/2 top-0 z-50 flex -translate-x-1/2 flex-col items-center"
+      className="split-screen-trigger relative"
     >
       <button
         type="button"
@@ -640,19 +639,18 @@ const SplitView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         onPointerUp={onMovePointerUp}
         onPointerCancel={onMovePointerCancel}
         onClick={event => {
-          // Mouse/touch toggles happen in the pointer handlers; this only
-          // serves keyboard activation (detail === 0).
-          if (event.detail === 0) setPopoverOpen(open => !open);
+          // The unsplit drag gesture already handles pointer taps.
+          if (primarySide !== null || event.detail === 0) setPopoverOpen(open => !open);
         }}
-        className={`split-screen-toggle flex h-6 w-14 touch-none select-none items-center justify-center rounded-b-lg border border-t-0 border-border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+        className={`split-screen-toggle grid size-9 touch-none select-none place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
           movePreview ? 'cursor-grabbing bg-card text-primary' : primarySide === null ? 'cursor-grab' : ''
         }`}
       >
-        <Columns2 className="h-3.5 w-3.5" />
+        <Columns2 className="size-4" />
       </button>
 
       <div
-        className={`absolute left-1/2 top-full flex -translate-x-1/2 gap-2 transition-all ${
+        className={`split-choices absolute right-0 bottom-full mb-1 z-50 flex gap-1 transition-all ${
           popoverOpen
             ? 'visible translate-y-0 opacity-100'
             : 'invisible -translate-y-1 opacity-0'
@@ -688,7 +686,7 @@ const SplitView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-      {primarySide === null ? (
+      {isMobile || primarySide === null ? (
         <div className="app-page-viewport flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
           {children}
         </div>
@@ -771,7 +769,7 @@ const SplitView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         </div>
       ) : null}
 
-      {splitButton}
+      {splitHost && splitButton && createPortal(splitButton, splitHost)}
     </div>
   );
 };

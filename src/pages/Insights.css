@@ -1,69 +1,28 @@
-/* Keep one mounted card tree so chart state and AI work survive width changes. */
-@container app-page (max-width: 960px) {
-  .insights-widget-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    height: auto !important;
-    min-width: 0;
-  }
+/* Keep the toolbar aligned to the sidebar on desktop, including narrow panes. */
+.insights-actions > button,
+.insights-actions > .relative > button {
+  height: 2.75rem;
+  max-width: 14rem;
+}
 
-  .insights-widget-grid > .insights-widget {
-    position: relative !important;
-    inset: auto !important;
-    width: 100% !important;
-    height: auto !important;
-    min-width: 0;
-    min-height: 15rem;
-    max-height: min(42rem, 80dvh);
-    flex-shrink: 0;
-    transition: none !important;
-  }
+.insights-actions button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insights-actions button svg { flex-shrink: 0; }
 
-  /* KPI-sized widgets keep their compact height when stacked. */
-  .insights-widget-grid > .insights-widget[data-density="tiny"],
-  .insights-widget-grid > .insights-widget[data-density="small"] {
-    min-height: 0;
-  }
-
-  .insights-widget-move,
-  .insights-widget-resize {
+@container app-page (max-width: 950px) {
+  .insights-actions > button span, .insights-actions > .relative > button span {
     display: none;
   }
-
-  .insights-widget-leading-actions,
-  .insights-widget-actions {
-    opacity: 1 !important;
-    pointer-events: auto !important;
-    flex-shrink: 0;
-  }
-
-  .insights-widget-heading {
-    flex: 1;
-  }
-
-  .insights-widget-heading h3 {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .insights-widget-actions > button,
-  .insights-widget-leading-actions > button:not(.insights-widget-move) {
-    display: flex;
-    min-width: 40px;
-    min-height: 40px;
-    align-items: center;
+  .insights-actions > button, .insights-actions > .relative > button {
+    min-width: 44px;
+    padding-inline: .75rem;
     justify-content: center;
   }
-
-  .insights-widget-body {
-    overflow-wrap: anywhere;
-    overscroll-behavior: contain;
-  }
 }
 
-/* Grid moves/resizes animate briefly; never when motion is reduced. */
-@media (prefers-reduced-motion: reduce) {
-  .insights-widget { transition: none !important; }
+@container app-page (max-width: 540px) {
+  .insights-toolbar h1 { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+  .insights-toolbar p { display: none; }
+  .insights-toolbar { gap: .5rem; height: auto; padding-block: .5rem; min-height: 4rem; }
+  .insights-actions { gap: .375rem; }
+  .insights-actions .relative > div { right: auto; left: 50%; transform: translateX(-50%); }
 }
-.reduce-motion .insights-widget { transition: none !important; }

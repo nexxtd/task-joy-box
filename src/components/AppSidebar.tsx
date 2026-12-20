@@ -14,7 +14,7 @@ import { useResizablePanelWidth } from '@/hooks/useResizablePanelWidth';
 import { useFeatureEnabled } from '@/hooks/usePublicSettings';
 import { usePetEnabled } from '@/components/mascot/useXp';
 
-const AppSidebar: React.FC = () => {
+const AppSidebar: React.FC<{ splitControlRef: React.Ref<HTMLDivElement> }> = ({ splitControlRef }) => {
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try { return localStorage.getItem('app_sidebar_collapsed') === '1'; } catch { return false; }
   });
@@ -108,8 +108,8 @@ const AppSidebar: React.FC = () => {
       }`}
     >
       {/* Logo */}
-      <div className="px-4 h-16 border-b border-border flex items-center justify-between gap-2 flex-shrink-0 min-w-0">
-        <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
+      <div className={`workspace-bar ${collapsed ? 'justify-center' : 'px-4 justify-between'} flex items-center gap-2 min-w-0`}>
+        <div className={collapsed ? 'hidden' : 'flex items-center gap-2.5 overflow-hidden min-w-0'}>
           <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center flex-shrink-0">
             <Sparkles className="w-4 h-4 text-primary-foreground" />
           </div>
@@ -122,7 +122,7 @@ const AppSidebar: React.FC = () => {
         <button
           onClick={() => setCollapsed(!collapsed)}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
+          className="grid size-8 place-items-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
           data-testid="button-collapse-sidebar"
         >
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
@@ -192,22 +192,25 @@ const AppSidebar: React.FC = () => {
 
       {/* Bottom */}
       <div className="px-2 py-3 border-t border-border space-y-0.5 min-w-0">
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new CustomEvent('shortcut:global-search'))}
-          title={t('Global Search (Ctrl+K)')}
-          className={`w-full min-w-0 overflow-hidden flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors mb-1 gap-2`}
-        >
-          <span className="flex items-center gap-2.5 min-w-0">
-            <Search className="w-4 h-4 flex-shrink-0 text-primary" />
-            {!collapsed && <span className="truncate whitespace-nowrap">{t('Search')}</span>}
-          </span>
-          {!collapsed && sidebarResize.width >= 188 && (
-            <kbd className="text-[9px] font-bold px-1.5 py-0.5 rounded border border-border bg-background/80 text-muted-foreground shrink-0">
-              Ctrl+K
-            </kbd>
-          )}
-        </button>
+        <div className={`flex items-center gap-1 mb-1 ${collapsed ? 'flex-col' : ''}`}>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('shortcut:global-search'))}
+            title={t('Global Search (Ctrl+K)')}
+            className={`w-full min-w-0 overflow-hidden flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors gap-2`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Search className="w-4 h-4 flex-shrink-0 text-primary" />
+              {!collapsed && <span className="truncate whitespace-nowrap">{t('Search')}</span>}
+            </span>
+            {!collapsed && sidebarResize.width >= 218 && (
+              <kbd className="text-[9px] font-bold px-1.5 py-0.5 rounded border border-border bg-background/80 text-muted-foreground shrink-0">
+                Ctrl+K
+              </kbd>
+            )}
+          </button>
+          <div ref={splitControlRef} data-collapsed={collapsed} className="split-control shrink-0 empty:hidden" />
+        </div>
         <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'} gap-2 px-1 py-1 min-w-0`}>
           {!collapsed && <span className="text-xs font-medium text-muted-foreground truncate whitespace-nowrap min-w-0">Notifications</span>}
           <NotificationBell />

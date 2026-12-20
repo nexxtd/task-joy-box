@@ -147,23 +147,19 @@
   }
 }
 
-/* The split-screen handle is invisible until hovered/focused. The old
-   blurred grey "hint" pseudo-element showed as a stray grey bar at the top
-   centre of every page (and cost a filter repaint), so it was removed. */
-.split-screen-toggle {
-  opacity: 0;
-  transition: opacity 150ms ease;
+.split-control[data-collapsed="true"] .split-choices {
+  flex-direction: column;
+  right: 50%;
+  transform: translateX(50%);
 }
 
-.split-screen-trigger:hover > .split-screen-toggle,
-.split-screen-trigger[data-open="true"] > .split-screen-toggle,
-.split-screen-trigger:focus-within > .split-screen-toggle,
-.split-screen-toggle:focus-visible {
-  opacity: 1;
+.split-control[data-collapsed="true"] .split-choices button {
+  width: 3.5rem;
+  height: 4rem;
 }
 
-@media (hover: none), (pointer: coarse) {
-  .split-screen-toggle { opacity: 1; }
+@media (pointer: coarse) {
+  .split-screen-toggle { width: 44px; height: 44px; }
 }
 
 /* Pages respond to their own available width, including split-screen panes. */
@@ -503,38 +499,100 @@ html.reduce-motion *::after {
   transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* ---------- Mobile polish (phone-first fixes, desktop untouched) ---------- */
+/* All adjoining workspace bars share one border baseline. */
+.workspace-bar {
+  height: 4rem;
+  flex-shrink: 0;
+  background-color: hsl(var(--card));
+  border-bottom: 1px solid hsl(var(--border));
+}
 
-/* Safe-area insets for notched phones (bottom tab bar / floating buttons) */
 :root {
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
 }
 
-/* Never allow accidental horizontal page scroll on small screens */
+.app-shell {
+  padding: var(--sat) var(--sar) var(--sab) var(--sal);
+}
+
+.app-sidebar > div { height: 100%; }
+
+.mobile-topbar {
+  height: calc(3.5rem + var(--sat));
+  padding-top: var(--sat);
+}
+
+.mobile-topbar > button {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+
+.mobile-topbar > button > svg { width: 1.125rem; height: 1.125rem; }
+
+.mobile-tabs button {
+  min-width: 0;
+  min-height: 44px;
+}
+
+.mobile-more { padding-inline: var(--sal) var(--sar); }
+.mobile-more > [role="dialog"] { max-width: 28rem; }
+
+[data-custom-picker-panel] {
+  max-height: calc(100dvh - 1rem - var(--sat) - var(--sab));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Landscape phones still need the compact navigation and side insets. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 500px) and (max-width: 1023px) {
+  .app-shell { flex-direction: column; padding-block: 0; }
+  .app-shell .app-sidebar, .app-shell .split-screen-trigger { display: none; }
+  .app-shell .mobile-topbar, .app-shell .mobile-more { display: flex; }
+  .app-shell .mobile-tabs { display: block; }
+  .app-page-viewport,
+  .app-page-viewport :is(.overflow-y-auto, .overflow-auto, .overflow-y-scroll) {
+    scrollbar-gutter: auto;
+  }
+  /* Keep editable text legible and avoid Safari zooming the page on focus. */
+  :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) {
+    font-size: max(1rem, 16px);
+  }
+}
+
+@media (pointer: coarse) and (max-height: 500px) {
+  .app-shell .mobile-topbar { height: calc(46px + var(--sat)); }
+  .mobile-tabs > div { height: 46px; }
+  .mobile-tabs button { flex-direction: row; gap: .375rem; }
+  .mobile-tabs button > div { display: none; }
+  .mobile-more > [role="dialog"] { max-height: calc(100dvh - var(--sat)); }
+  .mobile-more > [role="dialog"] > :last-child { display: flex; padding-block: .25rem; }
+  .mobile-more > [role="dialog"] > :last-child button { min-width: 0; }
+}
+
 @media (max-width: 767px) {
   html, body, #root {
     overflow-x: clip;
     max-width: 100vw;
   }
 
-  /* All app page headers share the `px-6 h-16` pattern. On phones the old
-     floating hamburger used to sit on top of them; now the mobile top bar
-     owns that space, so just tighten padding and let headers wrap/scroll
-     instead of clipping. */
-  header {
-    padding-left: 1rem !important;
-    padding-right: 1rem !important;
-  }
-  header h1 {
-    font-size: 1rem !important;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .app-page-viewport header {
+    padding-inline: 1rem;
   }
 
-  /* 44px minimum tap target for primary buttons inside headers */
-  header button {
-    min-height: 40px;
+  .app-page-viewport header h1 {
+    font-size: 1rem;
+    line-height: 1.375rem;
+  }
+
+  .app-page-viewport header button {
+    min-height: 44px;
+    min-width: 44px;
   }
 
   /* Generic grids that forgot their breakpoint collapse to one column.
@@ -550,8 +608,8 @@ html.reduce-motion *::after {
   }
 
   /* Dialogs / popovers that used fixed pixel widths fit the viewport */
-  [role="dialog"], [role="menu"], [data-radix-popper-content-wrapper] {
-    max-width: calc(100vw - 2rem) !important;
+  :where([role="dialog"]:not(.fixed, [data-state]), [role="menu"], [data-radix-popper-content-wrapper]) {
+    max-width: calc(100vw - 2rem);
   }
 
   /* Native date/time inputs stay legible instead of crushing side-by-side */
@@ -572,12 +630,6 @@ html.reduce-motion *::after {
     scroll-snap-align: start;
   }
 
-  /* Dashboard absolute grid becomes a normal vertical stack on phones:
-     the JS still positions for desktop, but under md: we render the
-     dedicated stacked list (see Dashboard.tsx `md:hidden` block). */
-  .dashboard-grid-desktop {
-    display: none !important;
-  }
 }
 
 /* Touch devices: hover-only controls must stay visible/tappable */

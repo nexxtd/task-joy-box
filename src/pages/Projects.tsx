@@ -62,6 +62,10 @@ import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/utils';
 import { useWidgetGrid, cellStyle, type GridWidgetDef } from '@/hooks/useWidgetGrid';
 import { WidgetCatalog } from '@/components/shared/WidgetCatalog';
+import { WidgetCard } from '@/components/shared/WidgetCard';
+import { widgetDensity } from '@/lib/widgetGeometry';
+import { useCompactPane } from '@/hooks/useCompactPane';
+import './Projects.css';
 import { getTaskAssignees, stripMemberFromTask } from '@/components/shared/AssignedBadge';
 import { invalidateProjectsCache } from '@/lib/projectsCache';
 import { PROJECT_HOME_WIDGETS, PROJECT_HOME_STORAGE_KEY, defaultProjectHomeLayout, legacyDefaultProjectHomeLayout, previousDefaultProjectHomeLayout, type ProjectHomeWidgetType } from '@/components/projects/projectHomeWidgets';
@@ -186,7 +190,7 @@ const Projects: React.FC = () => {
   const [projectToLeave, setProjectToLeave] = useState<number | null>(null);
 
   const [projectOrder, setProjectOrder] = useState<number[]>([]);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+  const [desktopCollapsed, setSidebarCollapsed] = useState(() => {
     if (!user?.id) return false;
     try { return localStorage.getItem(`sidebar_collapsed_${user.id}`) === 'true'; } catch { return false; }
   });
@@ -331,6 +335,16 @@ const Projects: React.FC = () => {
   // Narrow viewports have no room for a docked panel, so the conversation
   // always floats there instead.
   const isMobile = useIsMobile();
+  const projectsPaneRef = useRef<HTMLDivElement>(null);
+  const compactProjects = useCompactPane(projectsPaneRef, 960);
+  const [projectListOpen, setProjectListOpen] = useState(false);
+  const [projectSearch, setProjectSearch] = useState('');
+  const sidebarCollapsed = !compactProjects && desktopCollapsed;
+  const selectProject = (id: number) => {
+    setSelectedProjectId(id);
+    setProjectListOpen(false);
+    setProjectSearch('');
+  };
   const projectWorkspaceRef = useRef<HTMLDivElement>(null);
   const [workspaceWidth, setWorkspaceWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1280
@@ -348,7 +362,7 @@ const Projects: React.FC = () => {
   const chatSurfaceOpen = chatSideOpen && Boolean(selectedProjectId);
   // Also treat narrow split panes as compact: float the chat when the project workspace is narrow.
   const paneNarrow = Boolean(selectedProjectId) && !isMobile && workspaceWidth < 820;
-  const showDockedChat = chatSurfaceOpen && chatMode === 'docked' && !paneNarrow;
+  const showDockedChat = chatSurfaceOpen && chatMode === 'docked' && !paneNarrow && !isMobile;
   const showFloatingChat = chatSurfaceOpen && (chatMode === 'floating' || paneNarrow || isMobile);
   const dockMaxWidth = Math.min(680, Math.max(320, workspaceWidth - 360));
   const { width: dockedChatWidth, startResize: startDockChatResize, resetWidth: resetDockChatWidth } = useResizablePanelWidth({
@@ -803,6 +817,8 @@ const Projects: React.FC = () => {
     () => projects.find(project => project.id === selectedProjectId) || projects[0] || null,
     [projects, selectedProjectId],
   );
+  const showProjectList = compactProjects && (!selectedProject || projectListOpen);
+  const stackedHome = compactProjects || workspaceWidth - (showDockedChat ? dockedChatWidth : 0) <= 960;
 
   const currentProjectColumns = useMemo(
     () => board.columns.filter(c => c.projectId === selectedProject?.id),
@@ -1044,7 +1060,7 @@ const Projects: React.FC = () => {
       ownerId: user?.id || 0,
     };
     setProjects(prev => [...prev, optimisticProject]);
-    setSelectedProjectId(tempId);
+    selectProject(tempId);
     ensureProjectColumns(tempId);
     setNewProjectName('');
     setNewProjectDescription('');
@@ -1571,8 +1587,12 @@ const Projects: React.FC = () => {
     if (next) setSelectedProjectId(next.id);
   };
 
-  const sidebarBlock = (title: string, items: ProjectMeta[]) => {
-    const isDraggableList = title === 'Active Projects';
+  const sidebarBlock = (title: string, projectsInGroup: ProjectMeta[]) => {
+    const query = projectSearch.trim().toLocaleLowerCase();
+    const items = query
+      ? projectsInGroup.filter(project => project.name.toLocaleLowerCase().includes(query))
+      : projectsInGroup;
+    const isDraggableList = title === 'Active Projects' && !query;
     const droppableId = `projects-${title.toLowerCase().replace(' ', '-')}`;
 
     return (
@@ -1632,7 +1652,7 @@ const Projects: React.FC = () => {
                           {...dragProvided.draggableProps}
                           {...dragProvided.dragHandleProps}
                           data-project-row
-                          onClick={() => { if (editingProjectId !== project.id) setSelectedProjectId(project.id); }}
+                          onClick={() => { if (editingProjectId !== project.id) selectProject(project.id); }}
                           className={cn(
                             'group relative cursor-grab active:cursor-grabbing rounded-2xl border px-3 py-3 transition-[background-color,border-color,box-shadow] duration-150',
                             selectedProject?.id === project.id ? 'border-primary bg-primary/5 shadow-sm' : 'border-border bg-background hover:border-primary/30 hover:bg-muted/40',
@@ -1704,7 +1724,7 @@ const Projects: React.FC = () => {
               <div
                 key={project.id}
                 data-project-row
-                onClick={() => setSelectedProjectId(project.id)}
+                onClick={() => selectProject(project.id)}
                 className={cn(
                   'group relative cursor-pointer rounded-2xl border px-3 py-3 transition-all',
                   selectedProject?.id === project.id ? 'border-primary bg-primary/5 shadow-sm' : 'border-border bg-background hover:border-primary/30 hover:bg-muted/40',
@@ -1768,8 +1788,8 @@ const Projects: React.FC = () => {
   const renderProjectWidget = (widget: { type: ProjectHomeWidgetType; w: number; h: number }): React.ReactNode => (
     <ProjectHomeWidgetBody
       type={widget.type}
-      width={widget.w}
-      height={widget.h}
+      width={stackedHome ? 6 : widget.w}
+      height={stackedHome ? Math.max(3, widget.h) : widget.h}
       project={selectedProject}
       projectTasks={projectTasks}
       projectNotes={projectNotes}
@@ -1815,7 +1835,7 @@ const Projects: React.FC = () => {
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground truncate">Project Home</h2>
-          <p className="text-xs text-muted-foreground">Drag, resize and add widgets to make this page yours.</p>
+          {!stackedHome && <p className="text-xs text-muted-foreground">Drag, resize and add widgets to make this page yours.</p>}
         </div>
       </div>
 
@@ -1832,111 +1852,35 @@ const Projects: React.FC = () => {
           </button>
         </div>
       ) : (
-        <>
-          {/* Desktop 12-column grid, same engine as Dashboard and Insights */}
-          <div ref={projectHomeGrid.gridRef} className="hidden md:block relative" style={{ height: projectHomeGrid.gridHeight }}>
-            {(projectHomeGrid.previewLayout ?? projectHomeGrid.layout).map(widget => {
-              const def = PROJECT_HOME_WIDGETS.find(d => d.type === widget.type);
-              const accent = def?.accent || 'label-blue';
-              const isDisplaced = projectHomeGrid.displacedIds.has(widget.id);
-              const dragging = projectHomeGrid.activeDragId === widget.id;
-              return (
-                <div
-                  key={widget.id}
-                  className={`relative group/widget rounded-2xl overflow-hidden flex flex-col ${isDisplaced ? 'animate-widget-flash' : ''} ${dragging ? 'z-10' : ''}`}
-                  style={{
-                    position: 'absolute',
-                    ...cellStyle(widget),
-                    background: 'hsl(var(--card))',
-                    border: dragging ? '2px dashed hsl(var(--primary) / 0.55)' : '1px solid hsl(var(--border))',
-                    boxShadow: '0 12px 30px -30px hsl(228 25% 25% / 0.4)',
-                    transition: projectHomeGrid.suppressMotion || dragging
-                      ? 'none'
-                      : 'left 180ms cubic-bezier(0.22, 1, 0.36, 1), top 180ms cubic-bezier(0.22, 1, 0.36, 1), width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  }}
-                >
-                  <div className="flex items-center justify-between px-4 pt-3 pb-1 select-none shrink-0">
-                    <div className={`flex items-center gap-0.5 min-w-0 transition-opacity ${projectHomeGrid.draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
-                      <button
-                        onPointerDown={e => projectHomeGrid.startGesture(e, widget, 'move')}
-                        className="p-1.5 rounded-md hover:bg-black/5 cursor-grab active:cursor-grabbing touch-none"
-                        title="Move"
-                      >
-                        <GripVertical className="w-3.5 h-3.5 text-muted-foreground" />
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
-                        {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
-                      </div>
-                      <h3 className="text-[11px] font-bold text-foreground truncate uppercase tracking-wide">{widget.title}</h3>
-                    </div>
-                    <div className={`flex items-center gap-0.5 transition-opacity ${projectHomeGrid.draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
-                      <button
-                        onClick={() => projectHomeGrid.removeWidget(widget.id)}
-                        className="p-1.5 rounded-md text-muted-foreground hover:bg-red-50 hover:text-red-500"
-                        title="Remove"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <div
-                    ref={(el) => { if (el) projectHomeGrid.bodyRefs.current.set(widget.id, el); else projectHomeGrid.bodyRefs.current.delete(widget.id); }}
-                    className="px-4 pb-4 overflow-y-auto min-h-0 flex-1"
-                    onWheel={(e) => {
-                      // A non-scrollable body lets the wheel reach the page
-                      // natively. A scrollable body that is already at its
-                      // edge would otherwise swallow the rest of a trackpad
-                      // gesture (scroll latching), so hand that to the page.
-                      const body = e.currentTarget;
-                      if (body.scrollHeight <= body.clientHeight + 1 || e.ctrlKey) return;
-                      const atTop = body.scrollTop <= 0 && e.deltaY < 0;
-                      const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 1 && e.deltaY > 0;
-                      if ((atTop || atBottom) && mainScrollRef.current) {
-                        mainScrollRef.current.scrollTop += e.deltaY;
-                      }
-                    }}
-                  >
-                    {renderProjectWidget(widget)}
-                  </div>
-                  <div
-                    onPointerDown={e => projectHomeGrid.startGesture(e, widget, 'resize')}
-                    className="absolute bottom-1 right-1 w-4 h-4 cursor-se-resize touch-none rounded-br-lg opacity-0 group-hover/widget:opacity-100"
-                    style={{ background: 'linear-gradient(135deg, transparent 42%, hsl(0 0% 40% / 0.35))' }}
-                    title="Resize"
-                  />
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Mobile: stacked cards */}
-          <div className="md:hidden space-y-4">
-            {projectHomeGrid.layout.map(widget => {
-              const def = PROJECT_HOME_WIDGETS.find(d => d.type === widget.type);
-              const accent = def?.accent || 'label-blue';
-              return (
-                <section key={widget.id} aria-label={widget.title} className="rounded-2xl flex flex-col overflow-hidden bg-card border border-border shadow-sm">
-                  <div className="flex items-center gap-2 px-4 pt-3 pb-1">
-                    <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
-                      {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
-                    </div>
-                    <h3 className="text-[11px] font-bold text-foreground truncate uppercase tracking-wide flex-1">{widget.title}</h3>
-                    <button
-                      onClick={() => projectHomeGrid.removeWidget(widget.id)}
-                      className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-md text-muted-foreground hover:bg-red-50 hover:text-red-500"
-                      aria-label={`Remove ${widget.title}`}
-                    >
-                      <X className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="px-4 pb-4 pt-1">{renderProjectWidget(widget)}</div>
-                </section>
-              );
-            })}
-          </div>
-        </>
+        <div
+          ref={projectHomeGrid.gridRef}
+          className={stackedHome ? 'widget-grid-stack' : 'widget-grid-free relative'}
+          style={stackedHome ? undefined : { height: projectHomeGrid.gridHeight }}
+        >
+          {(projectHomeGrid.previewLayout ?? projectHomeGrid.layout).map(widget => {
+            const def = PROJECT_HOME_WIDGETS.find(d => d.type === widget.type);
+            if (!def) return null;
+            return (
+              <WidgetCard
+                key={widget.id}
+                title={widget.title}
+                icon={def.icon}
+                accent={def.accent}
+                density={stackedHome ? 'medium' : widgetDensity(widget.w, widget.h)}
+                placement={stackedHome ? undefined : cellStyle(widget)}
+                moving={projectHomeGrid.activeDragId === widget.id}
+                displaced={projectHomeGrid.displacedIds.has(widget.id)}
+                dragging={!!projectHomeGrid.draft}
+                suppressMotion={projectHomeGrid.suppressMotion}
+                onMove={e => projectHomeGrid.startGesture(e, widget, 'move')}
+                onResize={e => projectHomeGrid.startGesture(e, widget, 'resize')}
+                onRemove={() => projectHomeGrid.removeWidget(widget.id)}
+              >
+                {renderProjectWidget(widget)}
+              </WidgetCard>
+            );
+          })}
+        </div>
       )}
 
       {projectHomeGrid.showCustomize && (
@@ -1947,11 +1891,8 @@ const Projects: React.FC = () => {
           hasWidget={projectHomeGrid.hasWidget}
           canAccessTier={projectHomeGrid.canAccessTier}
           widgetCount={projectHomeGrid.layout.length}
-          onStartDrag={definition => event => {
-            const grid = projectHomeGrid.gridRef.current;
-            if (!grid || getComputedStyle(grid).display === 'none') return;
-            projectHomeGrid.onPanelItemPointerDown(definition)(event);
-          }}
+          stacked={stackedHome}
+          onStartDrag={projectHomeGrid.onPanelItemPointerDown}
           onAdd={projectHomeGrid.addWidget}
           onClose={() => projectHomeGrid.setShowCustomize(false)}
           onUpgrade={() => navigate('/pricing')}
@@ -2100,13 +2041,14 @@ const Projects: React.FC = () => {
                       </div>
                     ) : (
                       <button
-                        {...getLimitButtonProps({
+                        disabled={isColumnLimitReached && normalizedTier === 'pro'}
+                        onClick={getLimitButtonProps({
                           isLimitReached: isColumnLimitReached,
                           tier: normalizedTier,
                           defaultLabel: 'Add Column',
                           onAction: () => setAddingColumn(true),
                           onNavigatePricing: () => navigate('/pricing'),
-                        })}
+                        }).onClick}
                         data-no-pan="true"
                         className={cn(
                           "flex-shrink-0 w-[85vw] sm:w-[680px] max-w-[calc(100vw-2rem)] flex items-center justify-center gap-2 px-4 py-4 text-sm font-semibold border border-dashed rounded-2xl transition-colors",
@@ -2171,18 +2113,17 @@ const conversationProps = {
   );
 
   return (
-    <div className="flex h-full flex-1 min-h-0 flex-col overflow-hidden bg-muted/20 lg:flex-row">
+    <div ref={projectsPaneRef} className="projects-page flex h-full flex-1 min-h-0 min-w-0 overflow-hidden bg-muted/20">
       <aside
         style={{ ['--project-sidebar-width' as any]: `${projectSidebarResize.width}px` }}
         className={cn(
-          // Below lg the sidebar stacks above the workspace: cap its height so the
-          // workspace (and Project Home) always keeps room to show and scroll.
-          'relative flex flex-col border-b border-border/70 bg-card lg:border-b-0 lg:border-r flex-shrink-0 overflow-hidden max-h-[40dvh] lg:max-h-none',
+          'project-switcher relative min-w-0 min-h-0 flex-col border-border/70 bg-card flex-shrink-0 overflow-hidden',
+          compactProjects ? (showProjectList ? 'flex w-full' : 'hidden') : 'flex border-r',
           projectSidebarResize.isResizing ? 'transition-none select-none' : 'transition-[width] duration-200 ease-out',
-          sidebarCollapsed ? 'lg:w-16' : 'lg:w-[var(--project-sidebar-width)] w-full'
+          !compactProjects && (sidebarCollapsed ? 'w-16' : 'w-[var(--project-sidebar-width)]'),
         )}
       >
-        <div className="border-b border-border px-5 h-16 flex items-center justify-between gap-2 flex-shrink-0 min-w-0">
+        <div className={cn("workspace-bar flex items-center gap-2 min-w-0", sidebarCollapsed ? 'justify-center' : 'px-4 justify-between')}>
           {!sidebarCollapsed && (
             <div className="flex items-center gap-3 min-w-0 overflow-hidden">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary flex-shrink-0">
@@ -2194,17 +2135,23 @@ const conversationProps = {
               </div>
             </div>
           )}
-          <button
-            onClick={() => {
-              const next = !sidebarCollapsed;
-              setSidebarCollapsed(next);
-              if (user?.id) localStorage.setItem(`sidebar_collapsed_${user.id}`, String(next));
-            }}
-            className="p-2 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
-            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          >
-            {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-          </button>
+          {(!compactProjects || selectedProject) && (
+            <button
+              onClick={() => {
+                if (compactProjects) {
+                  setProjectListOpen(false);
+                  return;
+                }
+                const next = !sidebarCollapsed;
+                setSidebarCollapsed(next);
+                if (user?.id) localStorage.setItem(`sidebar_collapsed_${user.id}`, String(next));
+              }}
+              className="grid size-11 place-items-center rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
+              title={compactProjects ? 'Close project list' : sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {compactProjects ? <X className="size-4" /> : sidebarCollapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
+            </button>
+          )}
         </div>
 
         {!sidebarCollapsed && (
@@ -2212,7 +2159,7 @@ const conversationProps = {
             <div className="px-4 pt-3 pb-1 min-w-0">
               <div className="flex items-center gap-2 rounded-2xl border border-border bg-muted/20 px-3 py-2 min-w-0">
                 <Search className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                <input type="text" placeholder="Search projects" aria-label="Search projects" className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+                <input type="search" value={projectSearch} onChange={e => setProjectSearch(e.target.value)} placeholder="Search projects" aria-label="Search projects" className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
               </div>
               <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground min-w-0">
                 <span className="truncate whitespace-nowrap min-w-0">{activeCount}/{projectLimit} projects in use</span>
@@ -2225,7 +2172,7 @@ const conversationProps = {
               )}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4">
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
               {projectsLoading && projects.length === 0 ? (
                 <div className="space-y-2" aria-label="Loading projects">
                   {[0, 1, 2].map(i => (
@@ -2249,7 +2196,7 @@ const conversationProps = {
               )}
             </div>
 
-            <div className="border-t border-border/70 p-4">
+            <div className="project-create-panel border-t border-border/70 p-4">
               {addingProject ? (
                 <div className="rounded-2xl border border-border bg-background p-4">
                   <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">New project</label>
@@ -2274,13 +2221,14 @@ const conversationProps = {
               ) : (
                 <div className="space-y-2">
                   <button
-                    {...getLimitButtonProps({
+                    disabled={!canAddProject && normalizedTier === 'pro'}
+                    onClick={getLimitButtonProps({
                       isLimitReached: !canAddProject,
                       tier: normalizedTier,
                       defaultLabel: 'Add Project',
                       onAction: () => setAddingProject(true),
                       onNavigatePricing: () => navigate('/pricing'),
-                    })}
+                    }).onClick}
                     className={cn(
                       'flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-3 text-sm font-semibold transition-all whitespace-nowrap overflow-hidden',
                       canAddProject ? 'border-border text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground' : 'border-amber-400/50 text-amber-600 bg-amber-50/10 cursor-pointer',
@@ -2295,7 +2243,7 @@ const conversationProps = {
             </div>
           </>
         )}
-        {!sidebarCollapsed && (
+        {!compactProjects && !sidebarCollapsed && (
           <div
             role="separator"
             aria-orientation="vertical"
@@ -2328,7 +2276,7 @@ const conversationProps = {
         )}
       </aside>
 
-      <div ref={projectWorkspaceRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div ref={projectWorkspaceRef} className={cn('project-workspace min-h-0 min-w-0 flex-1 flex-col overflow-hidden', showProjectList ? 'hidden' : 'flex')}>
         {!selectedProject ? (
           <div className="flex flex-1 flex-col bg-background">
             <div className="h-16 border-b border-border shrink-0" />
@@ -2354,20 +2302,21 @@ const conversationProps = {
         ) : (
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <header className="min-h-16 py-2 border-b border-border bg-background/80 px-4 backdrop-blur-xl lg:px-8 flex items-center flex-shrink-0">
-              <div className="flex items-center justify-between gap-2 min-w-0 w-full">
-                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto">
+            <header className="workspace-bar project-toolbar px-4 py-2 flex items-center">
+              <div className="project-navigation flex items-center justify-between gap-2 min-w-0 w-full">
+                {compactProjects && (
                   <button
-                    onClick={() => {
-                      const next = !sidebarCollapsed;
-                      setSidebarCollapsed(next);
-                      if (user?.id) localStorage.setItem(`sidebar_collapsed_${user.id}`, String(next));
-                    }}
-                    aria-label="Toggle project sidebar"
-                    className="p-2.5 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors lg:hidden flex-shrink-0"
+                    type="button"
+                    onClick={() => setProjectListOpen(true)}
+                    aria-label={`Switch project, ${selectedProject.name}`}
+                    className="project-selector min-w-0 min-h-11 flex items-center gap-2 rounded-lg hover:bg-muted"
                   >
-                    <FolderKanban className="h-4 w-4" />
+                    <span className="size-3 rounded-full shrink-0" style={{ backgroundColor: selectedProject.color }} />
+                    <span className="text-sm font-semibold truncate">{selectedProject.name}</span>
+                    <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
                   </button>
+                )}
+                <div className="project-tabs flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto">
                   {!canEdit && (
                     <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground flex-shrink-0">
                       <EyeOff className="h-3 w-3" />
@@ -2389,11 +2338,12 @@ const conversationProps = {
                         if (tab.id === 'chat') setChatSideOpen(false);
                         setCurrentTab(tab.id as ProjectTab);
                       }}
+                      aria-label={tab.label}
                       aria-pressed={currentTab === tab.id}
                       className={cn('inline-flex items-center gap-1.5 rounded-full px-3 py-2.5 min-h-[44px] text-xs font-medium transition-all flex-shrink-0', currentTab === tab.id ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground')}
                     >
                       <tab.icon className="h-3.5 w-3.5" />
-                      <span className="hidden min-[420px]:inline">{tab.label}</span>
+                      <span className="whitespace-nowrap">{tab.label}</span>
                     </button>
                   ))}
                   {/* Pop the conversation out of the page so the board/list
@@ -2407,6 +2357,7 @@ const conversationProps = {
                       if (currentTab === 'chat') setCurrentTab('board');
                       setChatSideOpen(true);
                     }}
+                    aria-label="Side chat"
                     aria-pressed={chatSideOpen}
                     title={chatSideOpen ? 'Hide conversation' : 'Show conversation next to the board'}
                     className={cn(
@@ -2415,10 +2366,10 @@ const conversationProps = {
                     )}
                   >
                     {chatSideOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
-                    <span className="hidden min-[420px]:inline">Side chat</span>
+                    <span className="whitespace-nowrap">Side chat</span>
                   </button>
                 </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
+                <div className="project-actions flex items-center gap-2 flex-shrink-0">
                   <ScopedAssistant scope={{
                     kind: 'project', project: selectedProject, canEdit,
                     tasks: projectTasks, notes: projectNotes, columns: currentProjectColumns,
@@ -2442,16 +2393,16 @@ const conversationProps = {
                     </button>
                   )}
                   {canManage && (
-                    <button onClick={() => setShowInviteModal(true)} className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
+                    <button aria-label="Share" onClick={() => setShowInviteModal(true)} className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
                       <Share2 className="h-3.5 w-3.5" />
-                      Share
+                      <span>Share</span>
                     </button>
                   )}
                 </div>
               </div>
             </header>
 
-            <main ref={mainScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4 lg:p-6 relative" style={{ scrollbarGutter: 'stable' }}>
+            <main ref={mainScrollRef} className="project-content min-h-0 flex-1 overflow-y-auto p-4 lg:p-6 relative">
               {currentTab === 'home' && renderHome()}
               {currentTab === 'board' && renderBoard()}
               {currentTab === 'list' && renderList()}

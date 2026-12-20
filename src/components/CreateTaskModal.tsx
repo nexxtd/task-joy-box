@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import './CreateTaskModal.css';
 import { notifyToast as appToast } from '@/components/shared/confirmDialog';
 import { useNavigate } from 'react-router-dom';
 import { useBoardContext } from '@/context/BoardContext';
@@ -1004,10 +1005,17 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   };
 
   if (!open) return null;
+  const editorTitle = editTemplateMode ? 'Edit Template' : templateMode ? 'Create Template' : `Create ${noun}`;
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-end sm:items-start justify-center sm:p-4 md:p-8" onClick={() => onClose()}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={editorTitle}
+        className="planner-editor-overlay fixed inset-0 z-50 flex items-end sm:items-start justify-center sm:p-4 md:p-8"
+        onClick={() => onClose()}
+      >
         <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
         <div
           className={editTemplateMode
@@ -1018,10 +1026,10 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
         <div
           className={editTemplateMode
             ? 'relative flex-1 min-w-0 bg-card border border-border rounded-2xl shadow-2xl lg:max-h-[92dvh] lg:overflow-y-auto'
-            : 'relative w-full max-w-5xl bg-card border border-border rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92dvh] overflow-y-auto'}
+            : 'planner-editor-panel relative w-full max-w-5xl bg-card border border-border rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92dvh] overflow-y-auto'}
         >
-          <div className="px-4 sm:px-5 py-4 border-b border-border flex items-center justify-between sticky top-0 bg-card z-10">
-            <h2 className="text-base font-semibold text-foreground">{editTemplateMode ? 'Edit Template' : templateMode ? 'Create Template' : `Create ${noun}`}</h2>
+          <div className="planner-editor-header px-4 sm:px-5 py-4 border-b border-border flex items-center justify-between sticky top-0 bg-card z-10">
+            <h2 className="min-w-0 text-base font-semibold text-foreground">{editorTitle}</h2>
             <div className="flex items-center gap-2">
               {!templateMode && !editTemplateMode && (
                 <button
@@ -1033,6 +1041,7 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                     setAiBuilderOpen(true);
                   }}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground border border-border rounded-lg hover:bg-muted transition-all"
+                  aria-label={aiBuilderTitle}
                   title={isPro ? aiBuilderTitle : `${aiBuilderTitle} (Pro feature — click to upgrade)`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
@@ -1373,13 +1382,13 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                       className="bg-muted/40 border border-border rounded-lg px-2 py-2 text-sm disabled:opacity-50"
                     />
                     <button
-                      {...getLimitButtonProps({
+                      onClick={getLimitButtonProps({
                         isLimitReached: newTaskSubtasks.length >= maxSubtasks,
                         tier: planTier,
                         defaultLabel: 'Add',
                         onAction: addSubtaskDraft,
                         navigate,
-                      })}
+                      }).onClick}
                       disabled={newTaskSubtasks.length >= maxSubtasks ? isPro : !newSubtaskText.trim()}
                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg shrink-0 transition-colors ${
                         newTaskSubtasks.length >= maxSubtasks
@@ -1486,13 +1495,13 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                               className="flex-1 bg-muted/40 border border-border rounded-lg px-3 py-2 text-xs disabled:opacity-50"
                             />
                             <button
-                              {...getLimitButtonProps({
+                              onClick={getLimitButtonProps({
                                 isLimitReached: isChecklistLimitReached,
                                 tier: planTier,
                                 defaultLabel: 'Add',
                                 onAction: addChecklistDraft,
                                 navigate,
-                              })}
+                              }).onClick}
                               disabled={isChecklistLimitReached ? isPro : !newChecklistText.trim()}
                               className={`px-3 py-2 text-xs font-semibold rounded-lg transition-colors ${
                                 isChecklistLimitReached
@@ -1630,13 +1639,13 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                                             className="flex-1 bg-muted/40 border border-border rounded-lg px-3 py-2 text-xs disabled:opacity-50"
                                           />
                                           <button
-                                            {...getLimitButtonProps({
+                                            onClick={getLimitButtonProps({
                                               isLimitReached: isChecklistLimitReached,
                                               tier: planTier,
                                               defaultLabel: 'Add',
                                               onAction: () => addDraftChecklistItem(list.id),
                                               navigate,
-                                            })}
+                                            }).onClick}
                                             disabled={isChecklistLimitReached ? isPro : !(perChecklistInput[list.id] ?? '').trim()}
                                             className={`px-3 py-2 text-xs font-semibold rounded-lg transition-colors ${
                                               isChecklistLimitReached
@@ -1906,7 +1915,7 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
             </div>
           </div>
 
-          <div className="px-5 py-4 border-t border-border flex justify-between items-center gap-2">
+          <div className="planner-editor-footer px-5 py-4 border-t border-border flex justify-between items-center gap-2">
             <div className="relative">
               {!templateMode && !editTemplateMode && (
                 <button

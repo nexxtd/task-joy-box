@@ -1,6 +1,7 @@
 import type { Column, Task } from '@/types/board';
 import type { WidgetMetricHeaderProps } from '@/components/shared/WidgetMetricHeader';
 import { comparePeriodCounts } from '@/lib/widgetTrends';
+import { deadlineTime, widgetDeadlines } from '@/lib/widgetDeadlines';
 
 export interface AnalyticsHeaderInput {
   type: string;
@@ -32,13 +33,13 @@ export function buildAnalyticsWidgetHeader({
   t = (s) => s,
 }: AnalyticsHeaderInput): WidgetMetricHeaderProps | null {
   const doneCols = new Set(
-    columns.filter(c => c.title.toLowerCase().trim() === 'completed' || c.title.toLowerCase().trim() === 'done').map(c => c.id),
+    columns.filter(c => /done|completed|finish/i.test(c.title)).map(c => c.id),
   );
   const isDone = (task: Task) => Boolean(task.completed || task.status === 'completed' || doneCols.has(task.columnId));
   const now = new Date();
   const active = tasks.filter(x => !isDone(x));
   const done = tasks.filter(isDone);
-  const overdue = active.filter(x => x.dueDate && new Date(x.dueDate) < now);
+  const { overdue, upcoming } = widgetDeadlines(active, now);
   const completionPct = tasks.length > 0 ? Math.round((done.length / tasks.length) * 100) : 0;
 
   const doneTrend = comparePeriodCounts(tasks, x => x.completedAt || x.updatedAt, 7, '', t('vs prev 7d'), isDone);
@@ -72,7 +73,7 @@ export function buildAnalyticsWidgetHeader({
         },
         breakdown: [
           { label: t('Active'), value: active.length },
-          { label: t('Due soon'), value: active.filter(x => x.dueDate && new Date(x.dueDate) >= now && new Date(x.dueDate).getTime() <= now.getTime() + 7 * 86400000).length, tone: 'warn' },
+          { label: t('Due soon'), value: upcoming.length, tone: 'warn' },
           { label: t('Urgent'), value: overdue.filter(x => x.priority === 'urgent' || x.priority === 'high').length, tone: 'bad' },
         ],
         linkLabel: t('Resolve tasks'),
@@ -80,14 +81,12 @@ export function buildAnalyticsWidgetHeader({
       };
 
     case 'deadlines': {
-      const horizon = now.getTime() + 7 * 86400000;
-      const due7 = active.filter(x => x.dueDate && new Date(x.dueDate) >= now && new Date(x.dueDate).getTime() <= horizon);
       return {
-        headline: due7.length,
+        headline: upcoming.length,
         headlineLabel: t('due in 7d'),
         trend: { label: `${overdue.length} ${t('overdue')}`, direction: overdue.length > 0 ? 'down' : 'flat', positiveIsGood: overdue.length === 0 },
         breakdown: [
-          { label: t('Today'), value: active.filter(x => x.dueDate?.slice(0, 10) === now.toISOString().slice(0, 10)).length },
+          { label: t('Today'), value: upcoming.filter(x => new Date(deadlineTime(x)).toDateString() === now.toDateString()).length },
           { label: t('Active'), value: active.length },
         ],
         linkLabel: t('Open tasks'),
@@ -142,7 +141,7 @@ export function buildAnalyticsWidgetHeader({
         breakdown: [
           { label: t('Project tasks'), value: inProjects.length },
           { label: t('Done'), value: projDone, tone: 'ok' },
-          { label: t('Overdue'), value: inProjects.filter(x => !isDone(x) && x.dueDate && new Date(x.dueDate) < now).length, tone: 'bad' },
+          { label: t('Overdue'), value: overdue.filter(x => x.projectId != null).length, tone: 'bad' },
         ],
         linkLabel: t('Open Projects'),
         onLinkClick: () => navigate('/projects'),

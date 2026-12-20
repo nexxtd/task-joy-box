@@ -27,6 +27,7 @@ const pathToPage = (pathname: string): string => {
 const AppLayout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const [splitHost, setSplitHost] = React.useState<HTMLDivElement | null>(null);
   // Per-page visit baseline (button presses are tracked separately per feature).
   useEffect(() => {
     try { trackPageVisit(pathToPage(location.pathname)); } catch {}
@@ -68,15 +69,14 @@ const AppLayout: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [navigate]);
   return (
-    <div className="h-dvh max-h-dvh w-full min-w-0 flex flex-col md:flex-row bg-background overflow-hidden">
-      <div className="hidden md:block shrink-0">
-        <AppSidebar />
+    <div className="app-shell h-dvh w-full min-w-0 flex bg-background overflow-hidden">
+      <div className="app-sidebar hidden md:block shrink-0">
+        <AppSidebar splitControlRef={setSplitHost} />
       </div>
-      {/* Mobile top bar lives inside MobileNav (sticky). Main content leaves
-          room for the bottom tab bar on phones. */}
+      {/* Both phone bars participate in layout, including the device safe areas. */}
       <MobileNav />
-      <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden pb-[64px] md:pb-0">
-        <SplitView>
+      <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+        <SplitView splitHost={splitHost}>
           {/* Persistent boundary: with router transitions the previous page stays
               visible until the next page is ready, so there is no loading flash. */}
           <Suspense fallback={null}>

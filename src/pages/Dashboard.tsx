@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback, useLayoutEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { useBoardContext } from '@/context/BoardContext';
 import { useNotesContext } from '@/context/NotesContext';
 import { useNavigate } from 'react-router-dom';
@@ -6,28 +6,32 @@ import { useAuth } from '@/context/AuthContext';
 import { useDeepFocus } from '@/hooks/useDeepFocus';
 import { useEnergyAnalysis, isEnergyTrackerEnabled, ENERGY_SLOTS } from '@/utils/energyStats';
 import {
-  CheckSquare, Clock, Plus, ArrowRight, ChevronDown,
-  TrendingUp, TrendingDown, Calendar, Zap, X,
-  LayoutDashboard, GripVertical, FolderOpen, BarChart3, ListChecks, Sparkles,
+  CheckSquare, Plus, ArrowRight, ChevronDown,
+  TrendingUp, TrendingDown, Sunrise, Sun, MoonStar, Zap, X,
+  LayoutDashboard, FolderOpen, BarChart3, ListChecks, Sparkles,
   AlertTriangle, Flag, History, PieChart, Tags,
   StickyNote, FileText,
-  Flame, Crown, Lock, CheckCircle2, Pencil, LineChart, SlidersHorizontal,
+  Crown, Lock, CheckCircle2, LineChart, SlidersHorizontal,
   GitCompareArrows, Gauge, ListOrdered, Siren, MessageSquareText, RefreshCw
 } from 'lucide-react';
 import { PRIORITY_CONFIG, Priority, Task, Label, LabelColor, DEFAULT_LABELS } from '@/types/board';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 // Heavy overlays parse only when opened — never part of first paint.
-const CreateTaskModal = lazy(() => import('@/components/CreateTaskModal'));
 const TagsModal = lazy(() => import('@/components/shared/TagsModal'));
 import { createTag, deleteTag, fetchTags, updateTag, type SharedTag } from '@/services/tagService';
 import { TagsOverviewBody } from '@/components/insights/InsightWidgets';
 import { WidgetInsightBlock } from '@/components/insights/WidgetInsightBlock';
 import { trackUsage, trackPageVisit } from '@/lib/usage';
+import { useCompactPane } from '@/hooks/useCompactPane';
+import { WidgetCard } from '@/components/shared/WidgetCard';
+import { DashboardStats } from '@/components/DashboardStats';
 import { WidgetCatalog } from '@/components/shared/WidgetCatalog';
-import { PLAN_LIMITS, normalizePlanTier, getLimitButtonProps } from '@/lib/planLimits';
+import { PLAN_LIMITS, normalizePlanTier } from '@/lib/planLimits';
 import '@/pages/Dashboard.css';
-import { createPortal } from 'react-dom';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useLanguage } from '@/context/LanguageContext';
 import { dateLocale, formatFullDate } from '@/i18n/format';
 import { tt } from '@/i18n/translations';
@@ -41,6 +45,7 @@ import {
 import { WidgetMetricHeader, type WidgetMetricHeaderProps } from '@/components/shared/WidgetMetricHeader';
 import { WidgetSizeProvider } from '@/components/shared/WidgetSizeContext';
 import { buildAnalyticsWidgetHeader } from '@/lib/analyticsWidgetHeaders';
+import { deadlineTime, widgetDeadlines } from '@/lib/widgetDeadlines';
 import { comparePeriodCounts } from '@/lib/widgetTrends';
 import { widgetDensity, type WidgetDensity } from '@/lib/widgetGeometry';
 import { useServerLayoutSync } from '@/lib/widgetLayoutSync';
@@ -67,7 +72,7 @@ type DashboardWidgetType =
   | 'ai-score' | 'ai-prioritize' | 'ai-bottlenecks' | 'ai-weekly'
   | 'energy'
   // Widgets contributed through src/lib/dashboardWidgetRegistry.ts (XP, mascot, ...).
-  | (string & {});
+  | (string & Record<never, never>);
 
 type DashboardWidgetTier = 'free' | 'premium' | 'pro';
 type ReportMetric = 'completed' | 'created' | 'checklist';
@@ -108,7 +113,7 @@ const CORE_WIDGET_DEFS: WidgetDef[] = [
   { type: 'insights', title: 'Insights', desc: 'Completion, active & completed snapshot', icon: BarChart3, accent: 'label-purple', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 10, maxH: 7 },
   { type: 'weekly', title: 'Weekly Activity', desc: 'Tasks completed across the last 7 days', icon: BarChart3, accent: 'label-blue', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 7 },
   { type: 'overdue', title: 'Overdue Tasks', desc: 'Tasks past their due date, with days overdue', icon: AlertTriangle, accent: 'label-red', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
-  { type: 'deadlines', title: 'Upcoming Deadlines', desc: 'Tasks due in the next 3-7 days, soonest first', icon: Flag, accent: 'label-orange', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
+  { type: 'deadlines', title: 'Upcoming Deadlines', desc: 'Tasks due in the next 7 days, soonest first', icon: Flag, accent: 'label-orange', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
   { type: 'project-progress', title: 'Project Progress', desc: 'Completion % bar per active project', icon: TrendingUp, accent: 'label-green', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
   { type: 'recently-completed', title: 'Recently Completed', desc: 'Latest tasks & checklist items finished', icon: History, accent: 'label-blue', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 12, maxH: 8 },
   { type: 'priority-breakdown', title: 'Priority Breakdown', desc: 'Active tasks by High / Medium / Low priority', icon: PieChart, accent: 'label-purple', w: 6, h: 3, tier: 'free', minW: 3, minH: 1, maxW: 10, maxH: 7 },
@@ -154,11 +159,6 @@ interface Rect {
 const intersects = (a: Rect, b: Rect) =>
   !(a.col >= b.col + b.w || a.col + a.w <= b.col || a.row >= b.row + b.h || a.row + a.h <= b.row);
 
-const cardStyle = (accent: string, alpha = 0.06, borderAlpha = 0.18): React.CSSProperties => ({
-  background: 'hsl(var(--card))',
-  border: `1px solid hsl(var(--border))`,
-  boxShadow: '0 12px 30px -30px hsl(228 25% 25% / 0.4)',
-});
 
 const DASHBOARD_LIMITS_MAP: Record<string, WidgetSizeLimits> = Object.fromEntries(
   WIDGET_DEFS.map(def => [def.type, { minW: def.minW, minH: def.minH, maxW: def.maxW, maxH: def.maxH }]),
@@ -216,7 +216,7 @@ const cellStyle = (r: Rect): React.CSSProperties => ({
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const localDayKey = (d: Date) => { const c = new Date(d); c.setHours(0, 0, 0, 0); return c.getTime(); };
-const dueEnd = (t: Task) => t.dueTime ? new Date(`${t.dueDate}T${t.dueTime}`) : new Date(`${t.dueDate}T23:59:59`);
+
 const isTaskDone = (t: Task, doneColIds: string[]) => Boolean(t.completed || t.status === 'completed' || doneColIds.includes(t.columnId));
 
 const formatShortDate = (value?: string) => {
@@ -306,55 +306,7 @@ const Dashboard: React.FC = () => {
   const widgetDefs = user?.isAdmin ? WIDGET_DEFS : PUBLIC_WIDGET_DEFS;
   const navigate = useNavigate();
   const { open: openDeepFocus } = useDeepFocus();
-  const [showAddTask, setShowAddTask] = useState(false);
-  const [viewProjectsMenuOpen, setViewProjectsMenuOpen] = useState(false);
-  const shortcutBtnRef = useRef<HTMLDivElement | null>(null);
-  const [shortcutMenuPos, setShortcutMenuPos] = useState<{ top: number; left: number; width: number } | null>(null);
-  // The shortcut menu renders in a portal on document.body, positioned from
-  // the split-button rect. The sticky header's backdrop-blur creates a
-  // containing block that traps non-portalled layers, and a separate
-  // click-away overlay can swallow item clicks — the portal sidesteps both.
-  // The dropdown is anchored to the button so its left/right edges match the
-  // button exactly (same width, no wider, no offset).
-  useLayoutEffect(() => {
-    if (!viewProjectsMenuOpen) { setShortcutMenuPos(null); return; }
-    const update = () => {
-      const el = shortcutBtnRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      setShortcutMenuPos({
-        top: rect.bottom + 6,
-        left: rect.left,
-        width: rect.width,
-      });
-    };
-    update();
-    window.addEventListener('resize', update);
-    window.addEventListener('scroll', update, true);
-    return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('scroll', update, true);
-    };
-  }, [viewProjectsMenuOpen]);
-  useEffect(() => {
-    if (!viewProjectsMenuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.('[data-shortcut-menu]')) return;
-      if (shortcutBtnRef.current && !shortcutBtnRef.current.contains(t as Node)) {
-        setViewProjectsMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setViewProjectsMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [viewProjectsMenuOpen]);
+
   // "View X" shortcut target — defaults to Projects, persisted per user.
   // Every page except Dashboard can be picked from the arrow dropdown.
   // Picking only changes the target (no navigation); the main button navigates.
@@ -535,7 +487,7 @@ const Dashboard: React.FC = () => {
   const gestureRef = useRef<Gesture | null>(null);
   const draftRef = useRef<Rect | null>(null);
   const layoutRef = useRef<DashboardWidget[]>([]);
-  const bodyRefs = useRef(new Map<string, HTMLDivElement | null>());
+  const stacked = useCompactPane(scrollElRef);
   const panelPendingRef = useRef<{ def: WidgetDef; sx: number; sy: number; grabX: number; grabY: number } | null>(null);
   const autoScrollRaf = useRef(0);
 
@@ -733,6 +685,8 @@ const Dashboard: React.FC = () => {
   const now = new Date();
   const hour = now.getHours();
   const greeting = hour < 12 ? tr('Good morning') : hour < 17 ? tr('Good afternoon') : tr('Good evening');
+  const period = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening';
+  const DayIcon = period === 'morning' ? Sunrise : period === 'afternoon' ? Sun : MoonStar;
   const dateStr = formatFullDate(now);
 
   const energyAnalysis = useEnergyAnalysis();
@@ -747,11 +701,11 @@ const Dashboard: React.FC = () => {
   );
 
   const activeTasks = useMemo(
-    () => board.tasks.filter(t => !doneColIds.includes(t.columnId) && !t.completed),
+    () => board.tasks.filter(t => !isTaskDone(t, doneColIds)),
     [board.tasks, doneColIds]
   );
   const completedTasks = useMemo(
-    () => board.tasks.filter(t => doneColIds.includes(t.columnId) || t.completed),
+    () => board.tasks.filter(t => isTaskDone(t, doneColIds)),
     [board.tasks, doneColIds]
   );
   const completionRate = board.tasks.length > 0
@@ -837,7 +791,10 @@ const Dashboard: React.FC = () => {
       : 'free';
   const planTier = normalizePlanTier(tier);
   const maxWidgets = PLAN_LIMITS.widgets[planTier];
-  const isWidgetLimitReached = layout.length >= maxWidgets;
+  const openCustomize = () => {
+    trackUsage('dashboard', 'customize');
+    setShowCustomize(true);
+  };
   const TIER_RANK: Record<DashboardWidgetTier, number> = { free: 0, premium: 1, pro: 2 };
   const canAccessTier = (widgetTier: DashboardWidgetTier) => TIER_RANK[tier] >= TIER_RANK[widgetTier];
 
@@ -861,25 +818,13 @@ const Dashboard: React.FC = () => {
     return streak;
   }, [board.tasks, doneColIds]);
 
-  const overdueTasks = useMemo(
-    () => activeTasks
-      .filter(t => t.dueDate && !Number.isNaN(dueEnd(t).getTime()) && dueEnd(t).getTime() < Date.now())
-      .sort((a, b) => dueEnd(a).getTime() - dueEnd(b).getTime()),
-    [activeTasks]
-  );
-
-  const upcomingDeadlines = useMemo(
-    () => activeTasks
-      .filter(t => {
-        if (!t.dueDate) return false;
-        const due = dueEnd(t);
-        if (Number.isNaN(due.getTime())) return false;
-        const days = (due.getTime() - Date.now()) / DAY_MS;
-        return days >= 3 && days <= 7;
-      })
-      .sort((a, b) => dueEnd(a).getTime() - dueEnd(b).getTime()),
-    [activeTasks]
-  );
+  const { overdue: overdueTasks, upcoming: upcomingDeadlines } = useMemo(() => {
+    const deadlines = widgetDeadlines(activeTasks);
+    const byDueTime = (a: Task, b: Task) => deadlineTime(a) - deadlineTime(b);
+    deadlines.overdue.sort(byDueTime);
+    deadlines.upcoming.sort(byDueTime);
+    return deadlines;
+  }, [activeTasks]);
 
   const recentlyCompleted = useMemo(() => {
     const feed: Array<{ id: string; title: string; time: number; items: string[] }> = [];
@@ -1024,15 +969,9 @@ const Dashboard: React.FC = () => {
     if (hasAiWidget && firstPaintDone) loadAiWidgets();
   }, [hasAiWidget, firstPaintDone, loadAiWidgets]);
 
-  const stats = [
-    { key: 'tasksActive', label: 'Tasks Active', value: activeTasks.length, icon: CheckSquare, accent: 'label-purple' },
-    { key: 'completion', label: 'Completion', value: `${completionRate}%`, icon: TrendingUp, accent: 'label-green' },
-    { key: 'deepWork', label: 'Deep Work', value: `${(deepFocusMinutes / 60).toFixed(1)}h`, icon: Clock, accent: 'label-blue' },
-    { key: 'streak', label: 'Daily Streak', value: `${streakDays}d`, icon: Flame, accent: 'label-orange' },
-  ];
-
   const handleAddTask = () => {
-    setShowAddTask(true);
+    trackUsage('dashboard', 'add-task');
+    navigate('/tasks?create=1');
   };
 
   const hasWidget = (type: DashboardWidgetType) => layout.some(w => w.type === type);
@@ -1251,202 +1190,106 @@ const Dashboard: React.FC = () => {
     if (def && !canAccessTier(def.tier)) return <LockedWidget tierLabel={def.tier === 'pro' ? 'Pro' : 'Premium'} onUpgrade={() => navigate('/pricing')} />;
     switch (widget.type) {
       case 'stats': {
-        if (density === 'tiny' || density === 'small') {
-          // Compact strip: the four headline numbers only (plus their trend at 2 rows).
-          const compactTrend: Record<string, { text: string; up: boolean }> = {
-            tasksActive: { text: overdueTasks.length > 0 ? tr('{{count}} overdue', { count: overdueTasks.length }) : tr('All on time'), up: overdueTasks.length === 0 },
-            completion: { text: `${completedTasks.length}/${board.tasks.length}`, up: completionRate >= 50 },
-            deepWork: { text: tr('{{min}}m today', { min: deepFocusMinutes }), up: deepFocusMinutes >= 30 },
-            streak: { text: streakDays > 0 ? tr('Keep it going') : tr('Finish one task today'), up: streakDays > 0 },
-          };
-          return (
-            <div className="grid grid-cols-4 gap-2 min-w-0">
-              {stats.map(stat => {
-                const Icon = stat.icon;
-                const tr2 = compactTrend[stat.key];
-                return (
-                  <button
-                    key={stat.key}
-                    type="button"
-                    onClick={() => navigate('/tasks')}
-                    className="flex items-center gap-2 min-w-0 rounded-lg px-1.5 py-1 text-left hover:bg-muted/50 transition-colors"
-                  >
-                    <span className="w-7 h-7 rounded-md flex items-center justify-center shrink-0" style={{ background: `hsl(var(--${stat.accent}) / 0.12)` }}>
-                      <Icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${stat.accent}))` }} />
-                    </span>
-                    <span className="flex flex-col min-w-0">
-                      <span className="text-lg font-black text-foreground leading-none tabular-nums">{stat.value}</span>
-                      <span className="text-[10px] text-muted-foreground truncate mt-0.5">{tr(stat.label)}</span>
-                      {density === 'small' && tr2 && (
-                        <span className={`text-[10px] font-semibold truncate ${tr2.up ? 'text-emerald-600' : 'text-amber-600'}`}>{tr2.text}</span>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          );
-        }
-        const statsDetails: Record<string, { sub: string; trend: string; trendUp: boolean | null }> = {
-          tasksActive: {
-            sub: tr('{{overdue}} overdue · {{upcoming}} due in 3–7d', { overdue: overdueTasks.length, upcoming: upcomingDeadlines.length }),
-            trend: overdueTasks.length > 0 ? tr('{{count}} overdue dragging this', { count: overdueTasks.length }) : tr('All active tasks on time'),
-            trendUp: overdueTasks.length === 0,
-          },
-          completion: {
-            sub: `${completedTasks.length}/${board.tasks.length} · ${tr(completionRate < 50 ? 'below 50% mark' : 'above 50% mark')}`,
-            trend: completionRate < 40
-              ? tr('Overdue backlog slowing velocity')
-              : completionRate >= 70
-                ? tr('Strong execution pace')
-                : tr('Steady at {{pct}}%', { pct: completionRate }),
-            trendUp: completionRate >= 50,
-          },
-          deepWork: {
-            sub: tr('{{min}}m today · {{hrs}}h total', { min: deepFocusMinutes, hrs: (deepFocusMinutes / 60).toFixed(1) }),
-            trend: deepFocusMinutes >= 30 ? tr('On pace for focus goal') : tr('Log a focus block today'),
-            trendUp: deepFocusMinutes >= 30,
-          },
-          streak: {
-            sub: streakDays > 0 ? tr('{{days}}d active streak', { days: streakDays }) : tr('No streak yet'),
-            trend: streakDays >= 3 ? tr('{{days}}-day closure roll', { days: streakDays }) : streakDays > 0 ? tr('One more day extends it') : tr('Finish one task today'),
-            trendUp: streakDays > 0,
-          },
-        };
-        const highActive = activeTasks.filter(t => t.priority === 'urgent' || t.priority === 'high').length;
-        const unscheduledActive = activeTasks.filter(t => !t.dueDate).length;
+        const showDetails = widget.h > 2;
         return (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div className="flex items-center gap-2 text-[11px] font-semibold">
-                <span className="text-muted-foreground">{tr('7-day velocity')}:</span>
-                <span className="rounded-full bg-primary/10 text-primary px-2 py-0.5">
-                  {comparePeriodCounts(board.tasks, x => x.completedAt || x.updatedAt, 7, '', tr('vs prev 7d'), x => Boolean(x.completed)).label}
-                </span>
-              </div>
-              <button type="button" onClick={() => navigate('/tasks')} className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1">
-                {tr('Open Tasks')} <ArrowRight className="w-3 h-3" />
-              </button>
-            </div>
-            <div className={`grid grid-cols-2 ${widget.w >= 8 ? 'lg:grid-cols-4' : ''} gap-3 mt-1`}>
-              {stats.map((stat) => {
-                const Icon = stat.icon;
-                const det = statsDetails[stat.key] || { sub: '', trend: '', trendUp: null };
-                return (
-                  <div key={stat.key} className="rounded-xl p-3.5 bg-card border border-border transition-all duration-300 hover:shadow-sm flex flex-col">
-                    <div className="w-9 h-9 rounded-lg flex items-center justify-center mb-2.5" style={{ background: `hsl(var(--${stat.accent}) / 0.12)` }}>
-                      <Icon className="w-4 h-4" style={{ color: `hsl(var(--${stat.accent}))` }} />
-                    </div>
-                    <p className="text-2xl font-black text-foreground leading-none">{stat.value}</p>
-                    <p className="text-xs text-muted-foreground mt-1.5 font-medium">{tr(stat.label)}</p>
-                    {widget.h > 2 && <p className="text-[11px] text-muted-foreground mt-1 leading-snug">{det.sub}</p>}
-                    <div className={`mt-2 flex items-center gap-1 text-[10px] font-bold ${det.trendUp === null ? 'text-muted-foreground' : det.trendUp ? 'text-emerald-600' : 'text-amber-600'}`}>
-                      {det.trendUp === true ? <TrendingUp className="w-3 h-3 shrink-0" /> : det.trendUp === false ? <TrendingDown className="w-3 h-3 shrink-0" /> : null}
-                      <span>{det.trend}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {widget.h > 2 && (
-            <WidgetInsightBlock
-              heading={tr('Key insights')}
-              summary={tr('{{completed}} of {{total}} tasks done ({{pct}}%), leaving {{active}} open across {{projects}} projects.', {
-                completed: completedTasks.length,
-                total: board.tasks.length,
-                pct: completionRate,
-                active: activeTasks.length,
-                projects: projectsInfo.length,
-              })}
-              detail={tr('{{overdue}} overdue and {{urgent}} urgent/high active deliverables require attention first; {{unscheduled}} active tasks have no due date yet.', {
-                overdue: overdueTasks.length,
-                urgent: highActive,
-                unscheduled: unscheduledActive,
-              })}
-              action={overdueTasks.length > 0
-                ? tr('Clear {{count}} overdue deliverable(s) first to eliminate schedule drag and unblock downstream goals.', { count: overdueTasks.length })
-                : tr('Protect morning focus blocks for {{count}} urgent/high priority task(s) before handling routine messages.', { count: highActive })}
-              actionLabel={tr('Next action')}
-              tone={overdueTasks.length > 0 ? 'warning' : 'primary'}
+          <>
+            <DashboardStats
+              active={activeTasks.length}
+              completed={completedTasks.length}
+              overdue={overdueTasks.length}
+              focusMinutes={deepFocusMinutes}
+              streak={streakDays}
+              rate={completionRate}
+              onTasks={() => navigate('/tasks')}
+              onFocus={() => setShowTaskPicker(true)}
             />
+            {showDetails && (
+              <>
+                <div className="flex items-center justify-between flex-wrap gap-2 mt-3">
+                  <span className="text-xs text-muted-foreground">
+                    {tr('7-day velocity')} · {comparePeriodCounts(board.tasks, x => x.completedAt || x.updatedAt, 7, '', tr('vs prev 7d'), x => isTaskDone(x, doneColIds)).label}
+                  </span>
+                  <button type="button" onClick={() => navigate('/tasks')} className="widget-link text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1">
+                    {tr('Open Tasks')} <ArrowRight className="size-3.5" />
+                  </button>
+                </div>
+                <WidgetInsightBlock
+                  heading={tr('Key insights')}
+                  summary={tr('{{completed}} of {{total}} tasks done ({{pct}}%), leaving {{active}} open across {{projects}} projects.', {
+                    completed: completedTasks.length, total: board.tasks.length, pct: completionRate,
+                    active: activeTasks.length, projects: projectsInfo.length,
+                  })}
+                  detail={tr('{{urgent}} high priority · {{unscheduled}} without a due date', {
+                    urgent: activeTasks.filter(t => t.priority === 'urgent' || t.priority === 'high').length,
+                    unscheduled: activeTasks.filter(t => !t.dueDate).length,
+                  })}
+                  tone={overdueTasks.length ? 'warning' : 'primary'}
+                />
+              </>
             )}
-          </div>
+          </>
         );
       }
       case 'tasks': {
         const urgentCount = activeTasks.filter(t => t.priority === 'urgent').length;
         const highCount = activeTasks.filter(t => t.priority === 'high').length;
-        const overduePri = priorityTasks.filter(t => t.dueDate && dueEnd(t) && dueEnd(t)!.getTime() < Date.now()).length;
+        const overduePri = priorityTasks.filter(task => overdueTasks.includes(task)).length;
         return (
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] text-muted-foreground">
-                {tr('{{shown}} prioritized · {{urgent}} urgent · {{unpri}} unprioritized', {
-                  shown: priorityTasks.length,
-                  urgent: urgentCount,
-                  unpri: Math.max(0, activeTasks.length - priorityTasks.length),
-                })}
-              </span>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${overduePri > 0 ? 'bg-red-500/15 text-red-600' : 'bg-emerald-500/15 text-emerald-600'}`}>
-                {overduePri > 0 ? tr('{{count}} overdue', { count: overduePri }) : tr('On track')}
-              </span>
-            </div>
+          <div className="dashboard-tasks flex flex-col gap-3">
             {priorityTasks.length === 0 ? (
-              <div className="text-center py-6">
-                <CheckSquare className="w-8 h-8 opacity-40 mx-auto mb-2" style={{ color: `hsl(var(--${accent}))` }} />
-                <p className="text-sm text-muted-foreground">{tr('No priority tasks. Add some to get started!')}</p>
-                <p className="text-[11px] text-muted-foreground mt-1">{tr('Assign a priority to any task and it appears here ranked urgent to low.')}</p>
+              <div className="dashboard-empty">
+                <CheckSquare className="size-8 text-primary" aria-hidden="true" />
+                <p className="text-sm font-semibold">{tr('No priority tasks. Add some to get started!')}</p>
+                <p className="text-xs leading-relaxed text-muted-foreground">{tr('Assign a priority to any task and it appears here ranked urgent to low.')}</p>
+                <button type="button" className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-card px-4 text-sm font-semibold text-primary hover:bg-primary/5" onClick={handleAddTask}>
+                  <Plus className="size-4" /> {tr('Add Task')}
+                </button>
               </div>
             ) : (
-              <div className="space-y-2">
-                {priorityTasks.map((task, i) => {
-                  const col = board.columns.find(c => c.id === task.columnId);
-                  const config = task.priority !== 'none' ? PRIORITY_CONFIG[task.priority] : null;
-                  return (
-                    <div key={task.id} className="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer transition-all duration-200 hover:bg-muted/30 hover:shadow-sm animate-fade-in"
-                      style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))', animationDelay: `${i * 50}ms` }}
-                      onClick={() => navigate('/tasks')}
-                    >
-                      {config && (
-                        <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${config.className} text-primary-foreground`}>
-                          {tr(config.label)}
+              <>
+                <details className="dashboard-details">
+                  <summary>
+                    {tr('Workload mix')}
+                    <span>{tr('{{shown}} prioritized · {{urgent}} urgent · {{unpri}} unprioritized', {
+                      shown: activeTasks.filter(t => t.priority !== 'none').length,
+                      urgent: urgentCount, unpri: activeTasks.filter(t => t.priority === 'none').length,
+                    })}</span>
+                  </summary>
+                  <p>{tr('Showing top {{shown}} prioritized tasks out of {{active}} active ({{urgent}} urgent, {{high}} high).', {
+                    shown: priorityTasks.length, active: activeTasks.length, urgent: urgentCount, high: highCount,
+                  })}</p>
+                  <p>{overduePri
+                    ? tr('Start with an overdue task or update its due date.')
+                    : tr('Pick a priority task above to start a focus session.')}</p>
+                </details>
+                <div className="dashboard-task-list space-y-2">
+                  {priorityTasks.map(task => {
+                    const col = board.columns.find(c => c.id === task.columnId);
+                    const config = task.priority !== 'none' ? PRIORITY_CONFIG[task.priority] : null;
+                    return (
+                      <button
+                        key={task.id}
+                        type="button"
+                        className="dashboard-item dashboard-task"
+                        onClick={() => navigate('/tasks')}
+                      >
+                        {config && <span className={`dashboard-priority ${config.className}`}>{tr(config.label)}</span>}
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-foreground truncate">{task.title}</span>
+                          {task.description && <span className="block text-xs text-muted-foreground truncate mt-0.5">{task.description}</span>}
                         </span>
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-foreground truncate">{task.title}</p>
-                        {task.description && <p className="text-xs text-muted-foreground truncate mt-0.5">{task.description}</p>}
-                      </div>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-medium border border-border text-muted-foreground bg-muted/50">
-                        {col?.title}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+                        {col && <span className="dashboard-task-column text-xs font-medium text-muted-foreground truncate">{col.title}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
             )}
-            <WidgetInsightBlock
-              heading={tr('Workload mix')}
-              summary={tr('Showing top {{shown}} prioritized tasks out of {{active}} active ({{urgent}} urgent, {{high}} high).', {
-                shown: priorityTasks.length,
-                active: activeTasks.length,
-                urgent: urgentCount,
-                high: highCount,
-              })}
-              detail={overduePri > 0
-                ? tr('{{count}} priority item(s) already passed their due date and risk cascading delays.', { count: overduePri })
-                : tr('All listed top-priority deliverables remain inside their target schedule window.')}
-              action={overduePri > 0
-                ? tr('Launch a Deep Work block on the top overdue item right now before checking routine messages.')
-                : tr('Pick the #1 task above and start a focused timer session to keep queue velocity high.')}
-              actionLabel={tr('Next action')}
-              tone={overduePri > 0 ? 'danger' : 'neutral'}
-            />
             <button
-              className="w-full mt-3 py-2 text-sm font-bold rounded-lg flex items-center justify-center gap-2 text-white transition-all duration-200 hover:scale-[1.01]"
-              style={{ background: 'hsl(var(--primary))', boxShadow: '0 8px 18px -12px hsl(228 25% 25% / 0.4)' }}
+              className="w-full mt-auto min-h-11 py-2.5 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
               onClick={() => setShowTaskPicker(true)}
             >
-              <Zap className="w-4 h-4" /> {tr('Start Deep Work')}
+              <Zap className="size-4" /> {tr('Start Deep Work')}
             </button>
           </div>
         );
@@ -1478,15 +1321,14 @@ const Dashboard: React.FC = () => {
                     const pct = p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
                     return (
                       <button key={p.id} onClick={() => navigate('/projects')}
-                        className="w-full flex items-center gap-2 p-2 rounded-lg text-left transition-all hover:bg-muted/30 hover:shadow-sm"
-                        style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}
+                        className="dashboard-item"
                       >
                         <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: p.color }} />
                         <span className="flex-1 min-w-0">
                           <span className="block text-sm font-medium text-foreground truncate">{p.name}</span>
-                          <span className="block text-[10px] text-muted-foreground">{p.done}/{p.total} · {pct}%</span>
+                          <span className="block text-[11px] text-muted-foreground">{p.done}/{p.total} · {pct}%</span>
                         </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border border-border text-muted-foreground bg-muted/50">
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-border text-muted-foreground bg-muted/50">
                           {tr('{{count}} active', { count: p.active })}
                         </span>
                       </button>
@@ -1518,12 +1360,12 @@ const Dashboard: React.FC = () => {
       case 'project-tasks': {
         const proj = projectsInfo.find(p => p.id === widget.projectId) || projectsInfo[0];
         const projTasks = proj
-          ? board.tasks.filter(t => t.projectId === proj.id && !(doneColIds.includes(t.columnId) || t.completed)).slice(0, 6)
+          ? activeTasks.filter(t => t.projectId === proj.id).slice(0, 6)
           : [];
         const totalInProj = proj ? board.tasks.filter(t => t.projectId === proj.id).length : 0;
         const doneInProj = proj ? board.tasks.filter(t => t.projectId === proj.id && isTaskDone(t, doneColIds)).length : 0;
         const pctInProj = totalInProj > 0 ? Math.round((doneInProj / totalInProj) * 100) : 0;
-        const overdueInProj = proj ? board.tasks.filter(t => t.projectId === proj.id && t.dueDate && dueEnd(t) && dueEnd(t)!.getTime() < Date.now() && !isTaskDone(t, doneColIds)).length : 0;
+        const overdueInProj = proj ? overdueTasks.filter(t => t.projectId === proj.id).length : 0;
         return (
           <div>
             {projectsInfo.length === 0 ? (
@@ -1534,7 +1376,7 @@ const Dashboard: React.FC = () => {
               <>
                 <div className="mb-3 pt-1">
                   <Select
-                    value={String(widget.projectId ?? proj?.id ?? '')}
+                    value={String(proj?.id ?? '')}
                     onValueChange={v => {
                       const n = Number(v);
                       updateWidget(widget.id, { projectId: Number.isFinite(n) && n > 0 ? n : null });
@@ -1556,14 +1398,13 @@ const Dashboard: React.FC = () => {
                       const col = board.columns.find(c => c.id === t.columnId);
                       const cfg = t.priority !== 'none' ? PRIORITY_CONFIG[t.priority] : null;
                       return (
-                        <div key={t.id} className="flex items-center gap-2 p-2 rounded-lg"
-                          style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
-                          <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${cfg?.className || 'bg-muted'} text-primary-foreground`}>
+                        <div key={t.id} className="dashboard-item dashboard-task">
+                          <span className={`dashboard-priority ${cfg?.className || 'bg-muted text-muted-foreground'}`}>
                             {cfg ? tr(cfg.label) : tr('Open')}
                           </span>
                           <span className="flex-1 min-w-0 text-xs font-medium text-foreground truncate">{t.title}</span>
                           {col && (
-                            <span className="text-[9px] font-medium px-1.5 py-0.5 rounded-full border border-border text-muted-foreground bg-muted/50">
+                            <span className="dashboard-task-column truncate text-xs text-muted-foreground">
                               {col.title}
                             </span>
                           )}
@@ -1709,108 +1550,61 @@ const Dashboard: React.FC = () => {
           </div>
         );
       }
-      case 'overdue': {
-        const worstOverdue = overdueTasks.length > 0 ? Math.max(...overdueTasks.map(t => Math.floor((Date.now() - dueEnd(t)!.getTime()) / DAY_MS))) : 0;
-        const overdueCritical = overdueTasks.filter(t => Math.floor((Date.now() - dueEnd(t)!.getTime()) / DAY_MS) >= 7).length;
-        return (
-          <div>
-            {overdueTasks.length === 0 ? (
-              <div className="text-center py-6">
-                <CheckCircle2 className="w-8 h-8 opacity-40 mx-auto mb-2" style={{ color: 'hsl(var(--label-green))' }} />
-                <p className="text-sm text-muted-foreground">{tr('All caught up — no overdue tasks!')}</p>
-                <p className="text-[11px] text-muted-foreground mt-1">{tr('Zero overdue tasks — every scheduled deadline is currently protected from timeline drift.')}</p>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] text-muted-foreground">
-                    {tr('{{count}} overdue · oldest {{days}}d late', { count: overdueTasks.length, days: worstOverdue })}
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-500/15 text-red-600">
-                    {tr('{{pct}}% completion', { pct: completionRate })}
-                  </span>
-                </div>
-                <div className="space-y-1.5">
-                  {overdueTasks.slice(0, isLarge ? 10 : 5).map(t => {
-                    const overdueDays = Math.max(1, Math.floor((Date.now() - dueEnd(t).getTime()) / DAY_MS));
-                    const cfg = t.priority !== 'none' ? PRIORITY_CONFIG[t.priority] : null;
-                    return (
-                      <div key={t.id} className="flex items-center gap-2 p-2 rounded-lg"
-                        style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
-                        <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'hsl(var(--label-red))' }} />
-                        <span className="flex-1 min-w-0 text-xs font-medium text-foreground truncate">{t.title}</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full text-white" style={{ background: 'hsl(var(--label-red))' }}>
-                          {cfg ? tr(cfg.label) : tr('Open')} · {tr('{{days}}d late', { days: overdueDays })}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                <WidgetInsightBlock
-                  heading={tr('Schedule health')}
-                  summary={tr('{{count}} overdue task(s) need triage ({{critical}} stalled 7+ days, oldest slip {{maxDays}}d).', {
-                    count: overdueTasks.length,
-                    critical: overdueCritical,
-                    maxDays: worstOverdue,
-                  })}
-                  action={tr('Knock out the shortest overdue item first and set realistic target dates on blocked work.')}
-                  actionLabel={tr('Next action')}
-                  tone="danger"
-                />
-              </>
-            )}
-            {overdueTasks.length > 5 && (
-              <p className="text-[10px] text-muted-foreground text-center mt-2">{tr('+{{count}} more overdue', { count: overdueTasks.length - 5 })}</p>
-            )}
-          </div>
-        );
-      }
+      case 'overdue':
       case 'deadlines': {
-        const soonestDays = upcomingDeadlines.length > 0 ? Math.max(1, Math.ceil((dueEnd(upcomingDeadlines[0]).getTime() - Date.now()) / DAY_MS)) : 0;
-        const urgentUpcoming = upcomingDeadlines.filter(t => t.priority === 'urgent' || t.priority === 'high').length;
+        const late = widget.type === 'overdue';
+        const items = late ? overdueTasks : upcomingDeadlines;
+        const Icon = late ? AlertTriangle : Flag;
+        if (!items.length) {
+          return (
+            <div className="dashboard-schedule-empty">
+              {late ? <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" /> : <Flag className="size-4 shrink-0 text-orange-500" />}
+              <span>{late ? tr('All caught up — no overdue tasks!') : tr('No deadlines in the next 7 days')}</span>
+            </div>
+          );
+        }
+        const limit = density === 'small' ? 1 : isLarge ? 10 : 5;
+        const daysSinceDue = (task: Task) =>
+          Math.round((localDayKey(now) - localDayKey(new Date(deadlineTime(task)))) / DAY_MS);
+        const oldestDays = late ? daysSinceDue(items[0]) : 0;
         return (
-          <div>
-            {upcomingDeadlines.length === 0 ? (
-              <div className="text-center py-6">
-                <Flag className="w-8 h-8 opacity-40 mx-auto mb-2" style={{ color: `hsl(var(--${accent}))` }} />
-                <p className="text-sm text-muted-foreground">{tr('No deadlines in the next 7 days')}</p>
-                <p className="text-[11px] text-muted-foreground mt-1">{tr('Clear runway — use it to close overdue items or plan ahead.')}</p>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] text-muted-foreground">
-                    {tr('{{count}} due in 3–7 days · soonest in {{days}}d', { count: upcomingDeadlines.length, days: soonestDays })}
+          <div className="space-y-2">
+            {items.slice(0, limit).map(task => {
+              const due = new Date(deadlineTime(task));
+              const daysLate = daysSinceDue(task);
+              const config = task.priority === 'none' ? null : PRIORITY_CONFIG[task.priority];
+              return (
+                <button type="button" key={task.id} className="dashboard-item" onClick={() => navigate('/tasks')}>
+                  <Icon className="size-4 shrink-0" style={{ color: `hsl(var(--${accent}))` }} />
+                  <span className="flex-1 min-w-0 truncate font-medium" title={task.title}>{task.title}</span>
+                  {density !== 'small' && config && <span className={`dashboard-priority ${config.className}`}>{tr(config.label)}</span>}
+                  <span className={late ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}>
+                    {daysLate === 0 ? tr('Today') : late
+                      ? tr('{{days}}d late', { days: daysLate })
+                      : due.toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' })}
                   </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600">{tr('Upcoming')}</span>
-                </div>
-                <div className="space-y-1.5">
-                  {upcomingDeadlines.slice(0, isLarge ? 10 : 5).map(t => {
-                    const days = Math.max(1, Math.ceil((dueEnd(t).getTime() - Date.now()) / DAY_MS));
-                    const cfg = t.priority !== 'none' ? PRIORITY_CONFIG[t.priority] : null;
-                    return (
-                      <div key={t.id} className="flex items-center gap-2 p-2 rounded-lg"
-                        style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
-                        <Flag className="w-3.5 h-3.5 flex-shrink-0" style={{ color: `hsl(var(--${accent}))` }} />
-                        <span className="flex-1 min-w-0 text-xs font-medium text-foreground truncate">{t.title}</span>
-                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${cfg?.className || 'bg-muted'} text-primary-foreground shrink-0`}>
-                          {cfg ? tr(cfg.label) : ''} {days}d
-                        </span>
-                      </div>
-                    );
+                </button>
+              );
+            })}
+            {items.length > limit && density !== 'small' && (
+              <button type="button" className="widget-link text-xs font-semibold text-primary" onClick={() => navigate('/tasks')}>
+                {tr('+{{count}} more', { count: items.length - limit })}
+              </button>
+            )}
+            {density !== 'small' && (
+              <WidgetInsightBlock
+                heading={tr('Schedule health')}
+                summary={late
+                  ? oldestDays > 0
+                    ? tr('{{count}} overdue · oldest {{days}}d late', { count: items.length, days: oldestDays })
+                    : tr('{{count}} overdue', { count: items.length })
+                  : tr('{{count}} due in the next 7 days · {{urgent}} high priority', {
+                    count: items.length, urgent: items.filter(task => task.priority === 'urgent' || task.priority === 'high').length,
                   })}
-                </div>
-                <WidgetInsightBlock
-                  heading={tr('Schedule health')}
-                  summary={tr('{{count}} tasks due in 3–7 days ({{urgent}} high/urgent priority). Front-load dependencies early so deadlines do not become overdue.', {
-                    count: upcomingDeadlines.length,
-                    urgent: urgentUpcoming,
-                  })}
-                  action={tr('Lock calendar time today for the item due in {{days}} day(s) before week-end crunch.', { days: soonestDays })}
-                  actionLabel={tr('Next action')}
-                  tone="warning"
-                />
-              </>
+                action={late ? tr('Start with an overdue task or update its due date.') : tr('Set aside time for the nearest deadline.')}
+                actionLabel={tr('Next action')}
+                tone={late ? 'danger' : 'warning'}
+              />
             )}
           </div>
         );
@@ -1838,13 +1632,13 @@ const Dashboard: React.FC = () => {
                 {projectsInfo.slice(0, isLarge ? 12 : 6).map(p => {
                   const pct = p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
                   return (
-                    <div key={p.id}>
-                      <div className="flex items-center justify-between mb-1">
+                    <div key={p.id} className="dashboard-row">
+                      <div className="flex items-center justify-between gap-2 mb-2">
                         <span className="flex items-center gap-1.5 min-w-0 text-xs font-medium text-foreground truncate">
                           <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: p.color }} />
                           {p.name}
                         </span>
-                        <span className="text-[10px] font-semibold text-muted-foreground">{pct}% · {p.done}/{p.total}</span>
+                        <span className="shrink-0 text-xs font-semibold text-muted-foreground">{pct}% · {p.done}/{p.total}</span>
                       </div>
                       <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'hsl(var(--muted) / 0.6)' }}>
                         <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: pct >= 70 ? 'hsl(var(--label-green))' : pct >= 40 ? 'hsl(var(--label-yellow))' : 'hsl(var(--label-red))' }} />
@@ -1896,22 +1690,21 @@ const Dashboard: React.FC = () => {
                 </div>
                 <div className="space-y-1.5">
                   {recentlyCompleted.map(r => (
-                    <div key={r.id} className="p-2 rounded-lg"
-                      style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
+                    <div key={r.id} className="dashboard-row">
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'hsl(var(--label-green))' }} />
                         <span className="flex-1 min-w-0 text-xs font-medium text-foreground truncate">{r.title}</span>
-                        <span className="text-[9px] font-medium text-muted-foreground shrink-0">{timeAgo(r.time)}</span>
+                        <span className="text-[11px] font-medium text-muted-foreground shrink-0">{timeAgo(r.time)}</span>
                       </div>
                       {r.items.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-1.5 pl-5">
                           {r.items.slice(0, 3).map((item, i) => (
-                            <span key={i} className="text-[9px] px-1.5 py-0.5 rounded-full border border-border text-muted-foreground bg-muted/50">
+                            <span key={i} className="text-[11px] px-1.5 py-0.5 rounded-full border border-border text-muted-foreground bg-muted/50">
                               {item}
                             </span>
                           ))}
                           {r.items.length > 3 && (
-                            <span className="text-[9px] text-muted-foreground">{tr('+{{count}} more', { count: r.items.length - 3 })}</span>
+                            <span className="text-[11px] text-muted-foreground">{tr('+{{count}} more', { count: r.items.length - 3 })}</span>
                           )}
                         </div>
                       )}
@@ -1962,7 +1755,7 @@ const Dashboard: React.FC = () => {
                   {priorityBreakdown.map(p => {
                     const pLabel = tr(PRIORITY_CONFIG[p.priority].label);
                     return (
-                      <div key={p.priority}>
+                      <div key={p.priority} className="dashboard-row">
                         <div className="flex items-center justify-between mb-1">
                           <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
                             <span className={`w-2 h-2 rounded-full ${p.className}`} />
@@ -2026,11 +1819,11 @@ const Dashboard: React.FC = () => {
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
+                  <div className="dashboard-row">
                     <p className="text-[11px] font-medium text-muted-foreground">{tr('Total Notes')}</p>
                     <p className="text-xl font-black text-foreground mt-0.5">{notes.length}</p>
                   </div>
-                  <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
+                  <div className="dashboard-row">
                     <p className="text-[11px] font-medium text-muted-foreground">{tr('This Week')}</p>
                     <p className="text-xl font-black text-foreground mt-0.5">{recentCount}</p>
                   </div>
@@ -2069,7 +1862,7 @@ const Dashboard: React.FC = () => {
               <>
                 <div className="space-y-1.5">
                   {notes.map(n => (
-                    <button key={n.id} onClick={() => navigate('/notes')} className="w-full text-left p-2 rounded-lg hover:bg-muted/40 transition-colors" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
+                    <button key={n.id} onClick={() => navigate('/notes')} className="dashboard-row w-full text-left transition-colors">
                       <p className="text-xs font-medium text-foreground truncate">{n.title || tr('Untitled note')}</p>
                       {n.description && <p className="text-[11px] text-muted-foreground truncate mt-0.5">{n.description}</p>}
                       <p className="text-[10px] text-muted-foreground mt-1">{n.createdAt ? new Date(n.createdAt).toLocaleDateString(dateLocale()) : ''}</p>
@@ -2099,7 +1892,7 @@ const Dashboard: React.FC = () => {
         return (
           <div className="space-y-2.5 mt-1">
             <div className="grid grid-cols-2 gap-2">
-              <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
+              <div className="dashboard-row">
                 <p className="text-[11px] font-medium text-muted-foreground">{tr('Average completion')}</p>
                 <p className="text-base font-black text-foreground mt-0.5">
                   {avg != null ? `${avg.toFixed(1)}h` : '—'}
@@ -2108,7 +1901,7 @@ const Dashboard: React.FC = () => {
                   {avg == null ? tr('No logs') : avg < 10 ? tr('Fast turnover') : avg < 48 ? tr('Moderate pace') : tr('Long cycle')}
                 </p>
               </div>
-              <div className="p-2.5 rounded-lg" style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
+              <div className="dashboard-row">
                 <p className="text-[11px] font-medium text-muted-foreground">{tr('Busiest day')}</p>
                 <p className="text-base font-black text-foreground mt-0.5">{advancedInsights.busiestDay || '—'}</p>
                 <p className="text-[10px] text-muted-foreground mt-1">
@@ -2154,9 +1947,9 @@ const Dashboard: React.FC = () => {
         const peakIdx = series.indexOf(maxSeries);
         return (
           <div className="mt-1">
-            <div className="flex gap-2 mb-3">
+            <div className="grid grid-cols-2 gap-2 mb-3">
               <Select value={metric} onValueChange={v => updateWidget(widget.id, { metric: v as ReportMetric })}>
-                <SelectTrigger className="flex-1 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground h-auto">
+                <SelectTrigger className="min-w-0 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground h-auto">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -2233,13 +2026,13 @@ const Dashboard: React.FC = () => {
                   const pct = p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
                   const vsAvg = pct - avgPct;
                   return (
-                    <div key={p.id}>
-                      <div className="flex items-center justify-between mb-1">
+                    <div key={p.id} className="dashboard-row">
+                      <div className="flex items-center justify-between gap-1 mb-2 flex-wrap">
                         <span className="flex items-center gap-1.5 min-w-0 text-xs font-medium text-foreground truncate">
                           <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: p.color }} />
                           {p.name}
                         </span>
-                        <span className="text-[10px] font-semibold text-muted-foreground">
+                        <span className="text-xs font-semibold text-muted-foreground">
                           {p.done}/{p.total} · {pct}% <span className={vsAvg >= 0 ? 'text-emerald-600' : 'text-red-500'}>{tr('{{delta}}% vs avg', { delta: `${vsAvg >= 0 ? '+' : ''}${vsAvg}` })}</span>
                         </span>
                       </div>
@@ -2353,8 +2146,7 @@ const Dashboard: React.FC = () => {
                     const task = board.tasks.find(t => String(t.id) === String(nt.id));
                     const cfg = task && task.priority !== 'none' ? PRIORITY_CONFIG[task.priority] : null;
                     return (
-                      <div key={nt.id} className="flex items-start gap-2 p-2 rounded-lg"
-                        style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
+                      <div key={nt.id} className="dashboard-row flex items-start gap-2">
                         <span className="w-5 h-5 flex-shrink-0 rounded-full flex items-center justify-center text-[10px] font-black text-white mt-0.5"
                           style={{ background: `hsl(var(--${accent}))` }}>
                           {i + 1}
@@ -2362,9 +2154,9 @@ const Dashboard: React.FC = () => {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5">
                             <p className="text-xs font-semibold text-foreground truncate">{task?.title || tr('Task')}</p>
-                            {cfg && <span className={`text-[8px] font-bold uppercase px-1 py-0.5 rounded ${cfg.className} text-primary-foreground shrink-0`}>{tr(cfg.label)}</span>}
+                            {cfg && <span className={`text-[11px] font-bold uppercase px-1 py-0.5 rounded ${cfg.className} text-primary-foreground shrink-0`}>{tr(cfg.label)}</span>}
                           </div>
-                          <p className="text-[10px] text-muted-foreground leading-snug mt-0.5">{nt.reason}</p>
+                          <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">{nt.reason}</p>
                         </div>
                       </div>
                     );
@@ -2407,14 +2199,13 @@ const Dashboard: React.FC = () => {
                   {bottlenecks.map((bn: { id: string; reason: string }) => {
                     const task = board.tasks.find(t => String(t.id) === String(bn.id));
                     return (
-                      <div key={bn.id} className="p-2 rounded-lg"
-                        style={{ background: 'hsl(var(--muted) / 0.35)', border: '1px solid hsl(var(--border))' }}>
+                      <div key={bn.id} className="dashboard-row">
                         <div className="flex items-center gap-2">
                           <Siren className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'hsl(var(--label-red))' }} />
                           <p className="flex-1 min-w-0 text-xs font-semibold text-foreground truncate">{task?.title || tr('Task')}</p>
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-red-500/15 text-red-600">{tr('Stalled')}</span>
+                          <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-red-500/15 text-red-600">{tr('Stalled')}</span>
                         </div>
-                        <p className="text-[10px] text-muted-foreground leading-snug mt-1 pl-5">{bn.reason}</p>
+                        <p className="text-[11px] text-muted-foreground leading-snug mt-1 pl-5">{bn.reason}</p>
                       </div>
                     );
                   })}
@@ -2486,8 +2277,7 @@ const Dashboard: React.FC = () => {
     }
   };
 
-  // Header strip + body for one widget. Below 'medium' density only the KPI
-  // strip renders (key info only); the body shows from medium size up.
+  // A two-row schedule has space for the first task below its count.
   const renderWidgetContent = (widget: DashboardWidget, stacked: boolean) => {
     const def2 = WIDGET_DEFS.find(d => d.type === widget.type);
     const unlocked = !def2 || canAccessTier(def2.tier);
@@ -2505,7 +2295,9 @@ const Dashboard: React.FC = () => {
           tasks: board.tasks,
           columns: board.columns,
           notes: notesBoard.tasks || [],
-          projectId: widget.projectId,
+          projectId: widget.type === 'project-tasks'
+            ? (projectsInfo.find(project => project.id === widget.projectId) ?? projectsInfo[0])?.id
+            : widget.projectId,
           deepFocusMinutes,
           aiScore: aiState.data?.productivityScore?.score ?? null,
           bottleneckCount: Array.isArray(aiState.data?.bottlenecks) ? aiState.data.bottlenecks.length : null,
@@ -2514,10 +2306,11 @@ const Dashboard: React.FC = () => {
         });
       }
     }
-    const headerOnly = Boolean(header) && (density === 'tiny' || density === 'small');
+    const schedulePreview = density === 'small' && (widget.type === 'overdue' || widget.type === 'deadlines');
+    const headerOnly = Boolean(header) && (density === 'tiny' || (density === 'small' && !schedulePreview));
     return (
       <WidgetSizeProvider w={stacked ? 12 : widget.w} h={stacked ? Math.max(widget.h, 4) : widget.h}>
-        {header && <WidgetMetricHeader density={density} compact={density === 'small'} {...header} />}
+        {header && <WidgetMetricHeader density={density} compact={density === 'small'} {...header} trend={schedulePreview ? undefined : header.trend} />}
         {!headerOnly && renderWidgetBody(widget, density)}
       </WidgetSizeProvider>
     );
@@ -2525,13 +2318,11 @@ const Dashboard: React.FC = () => {
 
   // Loading and every layout mutation resolve collisions. Render that exact
   // committed geometry so a dropped module cannot jump away from its preview.
-  const safeLayout = layout;
-
   const gridHeight = useMemo(() => {
-    const src = previewLayout ?? safeLayout;
+    const src = previewLayout ?? layout;
     const bottom = src.reduce((mx, w) => Math.max(mx, (w.row - 1) * CELL_H + w.h * ROW_PX + (w.h - 1) * GAP_PX), 0);
     return bottom + GAP_PX;
-  }, [layout, previewLayout, safeLayout]);
+  }, [layout, previewLayout]);
 
   const displacedIds = useMemo(() => {
     if (!previewLayout) return new Set<string>();
@@ -2549,96 +2340,82 @@ const Dashboard: React.FC = () => {
     <>
       <div
         ref={scrollElRef}
-        className="flex-1 overflow-y-auto"
-        style={{ background: 'hsl(var(--background))' }}
+        className="dashboard-page flex-1 min-h-0 overflow-y-auto bg-background"
       >
-        <header className="sticky top-0 z-30 px-4 md:px-8 min-h-16 py-3 sm:h-16 sm:py-0 border-b border-border bg-card flex items-center justify-between gap-2 flex-shrink-0"
-          style={{ borderColor: 'hsl(var(--border))' }}
-        >
-          <div className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2 min-w-0 flex-1">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">{greeting}, {user?.name || tr('there')}!</h1>
-            <p className="hidden sm:block text-sm text-muted-foreground truncate">
-              {tr('{{date}} · You have {{count}} tasks active.', { date: dateStr, count: activeTasks.length })}
-            </p>
-            <p className="sm:hidden text-[11px] text-muted-foreground truncate">
-              {tr('{{date}} · {{count}} active', { date: dateStr, count: activeTasks.length })}
-            </p>
-          </div>
-            <div className="flex items-center gap-2 flex-shrink-0">
-              <button
-                onClick={() => setShowCustomize(true)}
-                className="hidden sm:flex items-center gap-2 px-4 py-2 text-sm rounded-xl font-bold border border-border bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
-              >
-                <LayoutDashboard className="w-4 h-4" /> {tr('Customize Dashboard')}
-              </button>
-              <button
-                onClick={() => setShowCustomize(true)}
-                aria-label={tr('Customize Dashboard')}
-                className="sm:hidden p-2.5 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-border bg-muted/50 text-muted-foreground"
-              >
-                <LayoutDashboard className="w-5 h-5" />
-              </button>
-              <div className="relative" ref={shortcutBtnRef}>
-                <div className="flex items-stretch rounded-xl overflow-hidden border border-border bg-muted/50">
-                  <button
-                    type="button"
-                    onClick={() => { trackUsage('dashboard', 'view-shortcut-go'); navigate(dashboardShortcut); }}
-                    className="flex items-center gap-2 px-4 py-2 text-sm font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-all min-w-0"
-                    title={tr('Go to {{name}}', { name: tr(dashboardShortcutLabel) })}
-                  >
-                    <FolderOpen className="w-4 h-4 shrink-0" /> <span className="truncate min-w-0">{tr('View {{name}}', { name: tr(dashboardShortcutLabel) })}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); setViewProjectsMenuOpen(prev => !prev); }}
-                    aria-label={tr('Choose shortcut target')}
-                    aria-expanded={viewProjectsMenuOpen}
-                    aria-haspopup="listbox"
-                    title={tr('Choose shortcut target')}
-                    className="px-2 border-l border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0"
-                  >
-                    <ChevronDown className={`w-4 h-4 transition-transform ${viewProjectsMenuOpen ? 'rotate-180' : ''}`} />
-                  </button>
-                </div>
-              </div>
-              {viewProjectsMenuOpen && shortcutMenuPos && typeof document !== 'undefined' && createPortal(
-                <div
-                  data-shortcut-menu
-                  role="listbox"
-                  className="fixed z-[100] bg-card border border-border rounded-lg shadow-xl p-1 overflow-hidden"
-                  style={{ top: shortcutMenuPos.top, left: shortcutMenuPos.left, width: shortcutMenuPos.width }}
-                  onClick={e => e.stopPropagation()}
-                >
-                  {DASHBOARD_SHORTCUT_PAGES.map(item => (
-                    <button
-                      key={item.path}
-                      type="button"
-                      role="option"
-                      aria-selected={item.path === dashboardShortcut}
-                      onClick={() => { setShortcutTarget(item.path); setViewProjectsMenuOpen(false); }}
-                      title={tr(item.label)}
-                      className={`w-full flex items-center h-8 px-2 text-xs rounded-md transition-all truncate min-w-0 font-medium ${item.path === dashboardShortcut ? 'text-primary bg-primary/10' : 'text-foreground hover:bg-muted'}`}
-                    >
-                      <span className="truncate min-w-0 flex-1 text-left">{tr(item.label)}</span>
-                    </button>
-                  ))}
-                </div>,
-                document.body
-              )}
-              <button
-                onClick={() => { trackUsage('dashboard', 'add-task'); navigate('/tasks?create=1'); }}
-                className="flex items-center gap-2 px-3 sm:px-4 py-2.5 min-h-[44px] text-sm bg-primary text-primary-foreground rounded-xl font-bold hover:bg-primary/90 transition-all"
-              >
-                <Plus className="w-4 h-4" /> {tr('Add Task')}
-              </button>
+        <header className="workspace-bar dashboard-toolbar sticky top-0 z-30 flex items-center justify-between gap-4">
+          <div className="dashboard-greeting flex items-center gap-3 min-w-0 flex-1">
+            <span className="dashboard-day-icon" data-period={period} aria-hidden="true">
+              <DayIcon className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-xl leading-6 font-semibold tracking-tight text-foreground truncate">
+                {greeting}, {user?.name || tr('there')}!
+              </h1>
+              <p className="mt-0.5 text-xs leading-4 text-muted-foreground truncate">
+                {tr('{{date}} · {{count}} active', { date: dateStr, count: activeTasks.length })}
+              </p>
             </div>
+          </div>
+          <div className="dashboard-toolbar-actions flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={openCustomize}
+              aria-label={tr('Customize Dashboard')}
+              title={tr('Customize Dashboard')}
+              className="dashboard-customize"
+            >
+              <SlidersHorizontal className="size-4" />
+              <span className="truncate">{tr('Customize Dashboard')}</span>
+            </button>
+            <div className="dashboard-shortcut flex items-stretch min-w-0">
+              <button
+                type="button"
+                onClick={() => { trackUsage('dashboard', 'view-shortcut-go'); navigate(dashboardShortcut); }}
+                aria-label={tr('View {{name}}', { name: tr(dashboardShortcutLabel) })}
+                title={tr('Go to {{name}}', { name: tr(dashboardShortcutLabel) })}
+              >
+                <FolderOpen className="size-4" />
+                <span className="truncate">{tr(dashboardShortcutLabel)}</span>
+              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" aria-label={tr('Choose shortcut target')} title={tr('Choose shortcut target')}>
+                    <ChevronDown className="size-4" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  sideOffset={6}
+                  collisionPadding={12}
+                  className="z-[100] w-48 rounded-xl max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
+                >
+                  <DropdownMenuRadioGroup value={dashboardShortcut} onValueChange={setShortcutTarget}>
+                    {DASHBOARD_SHORTCUT_PAGES.map(item => (
+                      <DropdownMenuRadioItem key={item.path} value={item.path} className="min-h-11 md:min-h-9 rounded-lg">
+                        {tr(item.label)}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            <button
+              type="button"
+              onClick={handleAddTask}
+              aria-label={tr('Add Task')}
+              title={tr('Add Task')}
+              className="dashboard-add"
+            >
+              <Plus className="size-[18px]" /> <span className="truncate">{tr('Add Task')}</span>
+            </button>
+          </div>
         </header>
 
-        <div className="w-full px-4 md:px-8 py-6">
+        <div className="dashboard-content w-full">
           {!firstPaintDone ? (
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4" aria-busy="true">
+            <div className={stacked ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-12 gap-4'} aria-busy="true">
               {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="md:col-span-4 rounded-2xl bg-card border border-border p-4">
+                <div key={i} className={`${stacked ? '' : 'col-span-4'} rounded-2xl bg-card border border-border p-4`}>
                   <div className="flex items-center gap-2 mb-3">
                     <Skeleton className="w-6 h-6 rounded-md" />
                     <Skeleton className="h-3 w-28" />
@@ -2655,155 +2432,44 @@ const Dashboard: React.FC = () => {
               <p className="text-base font-semibold text-foreground">{tr('Your dashboard is empty')}</p>
               <p className="text-sm text-muted-foreground mt-1 mb-4">{tr('Open Customize Dashboard to add widgets')}</p>
               <button
-                {...getLimitButtonProps({
-                  isLimitReached: isWidgetLimitReached,
-                  tier: planTier,
-                  defaultLabel: tr('Add widgets'),
-                  onAction: () => { trackUsage('dashboard', 'customize'); setShowCustomize(true); },
-                  onNavigatePricing: () => navigate('/pricing'),
-                })}
-                className={`px-5 py-2.5 rounded-xl text-sm font-bold transition-all ${
-                  isWidgetLimitReached
-                    ? 'bg-muted text-muted-foreground hover:bg-muted/80'
-                    : 'text-white bg-primary hover:bg-primary/90'
-                }`}
-              />
+                type="button"
+                onClick={openCustomize}
+                className="min-h-11 px-5 py-2.5 rounded-xl text-sm font-semibold text-primary-foreground bg-primary hover:bg-primary/90"
+              >
+                {tr('Add widgets')}
+              </button>
             </div>
           ) : (
-            <>
-            {/* Desktop drag grid — hidden on phones (see stacked list below).
-                The 12-column absolute layout squishes unreadably at 375px. */}
             <div
               ref={gridRef}
-              className="relative hidden md:block dashboard-grid-desktop"
-              style={{ height: gridHeight }}
+              className={stacked ? 'widget-grid-stack' : 'widget-grid-free relative'}
+              style={stacked ? undefined : { height: gridHeight }}
             >
-              {(previewLayout ?? safeLayout).map(widget => {
+              {(previewLayout ?? layout).map(widget => {
                 const def = widgetDefs.find(d => d.type === widget.type);
                 if (!def) return null;
-                const accent = def?.accent || 'label-blue';
-                const isDisplaced = displacedIds.has(widget.id);
                 return (
-                  <div
+                  <WidgetCard
                     key={widget.id}
-                    data-density={widgetDensity(widget.w, widget.h)}
-                    className={`dashboard-widget relative group/widget rounded-2xl flex flex-col ${widget.type === 'project-tasks' ? 'overflow-visible' : 'overflow-hidden'} ${isDisplaced ? 'animate-widget-flash' : ''} ${activeDragId === widget.id ? 'z-10' : ''}`}
-                    style={{
-                      position: 'absolute',
-                      ...cellStyle(widget),
-                      background: cardStyle(accent).background,
-                      border: activeDragId === widget.id ? '2px dashed hsl(var(--primary) / 0.55)' : cardStyle(accent).border,
-                      boxShadow: cardStyle(accent).boxShadow,
-                      transition: suppressMotion || activeDragId === widget.id
-                        ? 'none'
-                        : 'left 180ms cubic-bezier(0.22, 1, 0.36, 1), top 180ms cubic-bezier(0.22, 1, 0.36, 1), width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1)',
-                    }}
+                    title={tt(widget.title)}
+                    icon={def.icon}
+                    accent={def.accent}
+                    density={stacked ? 'medium' : widgetDensity(widget.w, widget.h)}
+                    placement={stacked ? undefined : cellStyle(widget)}
+                    moving={activeDragId === widget.id}
+                    displaced={displacedIds.has(widget.id)}
+                    dragging={!!draft}
+                    suppressMotion={suppressMotion}
+                    onMove={e => startGesture(e, widget, 'move')}
+                    onResize={e => startGesture(e, widget, 'resize')}
+                    onEditTags={widget.type === 'tags-overview' ? () => setTagsModalOpen(true) : undefined}
+                    onRemove={() => removeWidget(widget.id)}
                   >
-                    <div className="flex items-center justify-between px-4 pt-3 pb-1 select-none shrink-0">
-                      <div className={`dashboard-widget-leading-actions flex items-center gap-0.5 min-w-0 transition-opacity ${draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
-                        <button
-                          onPointerDown={e => startGesture(e, widget, 'move')}
-                          className="dashboard-widget-move p-1.5 rounded-md hover:bg-black/5 cursor-grab active:cursor-grabbing touch-none"
-                          title={tr('Move')}
-                          aria-label={tr('Move')}
-                        >
-                          <GripVertical className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
-                        </button>
-                        {widget.type === 'tags-overview' && (
-                          <button
-                            onClick={() => setTagsModalOpen(true)}
-                            className="p-1.5 rounded-md text-muted-foreground hover:bg-muted"
-                            title={tr('Edit tags')}
-                            aria-label={tr('Edit tags')}
-                          >
-                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                      <div className="dashboard-widget-heading flex items-center gap-2 min-w-0">
-                        <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
-                          {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
-                        </div>
-                        <h3 className="dashboard-widget-title text-xs font-semibold text-foreground truncate">{tt(widget.title)}</h3>
-                      </div>
-                      <div className={`dashboard-widget-actions flex items-center gap-0.5 transition-opacity ${draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
-                        <button
-                          onClick={() => removeWidget(widget.id)}
-                          className="p-1.5 rounded-md text-muted-foreground hover:bg-red-50 hover:text-red-500"
-                          title={tr('Remove')}
-                          aria-label={tr('Remove')}
-                        >
-                          <X className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                    <div
-                      ref={(el) => { if (el) bodyRefs.current.set(widget.id, el); else bodyRefs.current.delete(widget.id); }}
-                      onWheel={(e) => {
-                        const el = bodyRefs.current.get(widget.id);
-                        if (!el) return;
-                        const canScrollDown = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-                        const canScrollUp = el.scrollTop > 1;
-                        if ((e.deltaY > 0 && canScrollDown) || (e.deltaY < 0 && canScrollUp)) {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          el.scrollBy({ top: e.deltaY, behavior: 'auto' });
-                        }
-                      }}
-                      className={`dashboard-widget-body px-4 min-h-0 flex-1 ${widget.h <= 1 ? 'pb-2' : 'pb-4'} ${widget.type === 'project-tasks' ? 'overflow-visible pt-1' : 'overflow-y-auto'}`}
-                    >
-                      {renderWidgetContent(widget, false)}
-                    </div>
-                    <div
-                      onPointerDown={e => startGesture(e, widget, 'resize')}
-                      className="dashboard-widget-resize absolute bottom-1 right-1 w-4 h-4 cursor-se-resize touch-none rounded-br-lg opacity-0 group-hover/widget:opacity-100"
-                      style={{ background: 'linear-gradient(135deg, transparent 42%, hsl(0 0% 40% / 0.35))' }}
-                      title={tr('Resize')}
-                    />
-                  </div>
+                    {renderWidgetContent(widget, stacked)}
+                  </WidgetCard>
                 );
               })}
             </div>
-            {/* Phone: same widgets as a plain vertical stack — no drag grid,
-                no absolute positioning, full-width cards. */}
-            <div className="md:hidden space-y-4">
-              {safeLayout.map(widget => {
-                const def = widgetDefs.find(d => d.type === widget.type);
-                if (!def) return null;
-                const accent = def?.accent || 'label-blue';
-                return (
-                  <section
-                    key={widget.id}
-                    aria-label={tt(widget.title)}
-                    className="rounded-2xl flex flex-col overflow-hidden"
-                    style={{
-                      background: cardStyle(accent).background,
-                      border: cardStyle(accent).border,
-                      boxShadow: cardStyle(accent).boxShadow,
-                    }}
-                  >
-                    <div className="flex items-center gap-2 px-4 pt-3 pb-1">
-                      <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
-                        {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
-                      </div>
-                      <h3 className="text-xs font-semibold text-foreground truncate flex-1">{tt(widget.title)}</h3>
-                      <button
-                        onClick={() => removeWidget(widget.id)}
-                        className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-md text-muted-foreground hover:bg-red-50 hover:text-red-500"
-                        title={tr('Remove')}
-                        aria-label={tr('Remove')}
-                      >
-                        <X className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                    <div className="px-4 pb-4 pt-1">
-                      {renderWidgetContent(widget, true)}
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
-            </>
           )}
         </div>
       </div>
@@ -2818,6 +2484,7 @@ const Dashboard: React.FC = () => {
           widgetCount={layout.length}
           maxWidgets={maxWidgets}
           currentTier={planTier}
+          stacked={stacked}
           onStartDrag={onPanelItemPointerDown}
           onAdd={definition => {
             if (!canAccessTier(definition.tier)) return;
@@ -2862,7 +2529,7 @@ const Dashboard: React.FC = () => {
       {showTaskPicker && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/50" onClick={() => setShowTaskPicker(false)} />
-          <div className="relative w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl max-h-[80vh] flex flex-col overflow-hidden">
+          <div className="relative w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl max-h-[80dvh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-border shrink-0">
               <div className="min-w-0">
                 <h2 className="text-base font-bold text-foreground flex items-center gap-2">
@@ -2870,7 +2537,7 @@ const Dashboard: React.FC = () => {
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">{tr('Pick a task to focus on')}</p>
               </div>
-              <button onClick={() => setShowTaskPicker(false)} aria-label={tr('Close task picker')} title={tr('Close task picker')} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground transition-colors shrink-0">
+              <button onClick={() => setShowTaskPicker(false)} aria-label={tr('Close task picker')} title={tr('Close task picker')} className="size-11 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground transition-colors shrink-0">
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
@@ -2927,12 +2594,6 @@ const Dashboard: React.FC = () => {
             </div>
           </div>
         </div>
-      )}
-
-      {showAddTask && (
-        <Suspense fallback={null}>
-          <CreateTaskModal open={showAddTask} onClose={() => setShowAddTask(false)} />
-        </Suspense>
       )}
     </>
   );

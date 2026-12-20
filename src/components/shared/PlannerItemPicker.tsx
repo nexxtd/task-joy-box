@@ -44,14 +44,19 @@ export const PlannerItemPicker: React.FC<{
           <span className="hidden sm:inline">Task/note</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" side="top" className="w-80 p-0 overflow-hidden">
+      <PopoverContent
+        align="start"
+        side="top"
+        collisionPadding={12}
+        className="flex w-80 max-w-[calc(100vw-1.5rem)] max-h-[var(--radix-popover-content-available-height)] flex-col rounded-xl p-0 overflow-hidden"
+      >
         <div className="flex border-b border-border">
           {(['task', 'note'] as const).map(t => (
             <button
               key={t}
               type="button"
               onClick={() => setTab(t)}
-              className={'flex-1 py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 border-b-2 -mb-px transition-colors ' + (tab === t ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
+              className={'flex-1 min-h-11 py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 border-b-2 -mb-px transition-colors ' + (tab === t ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
             >
               {t === 'task' ? <CheckSquare className="w-3.5 h-3.5" /> : <StickyNote className="w-3.5 h-3.5" />}
               {t === 'task' ? `Tasks (${tasks.length})` : `Notes (${notes.length})`}
@@ -66,12 +71,12 @@ export const PlannerItemPicker: React.FC<{
               value={q}
               onChange={e => setQ(e.target.value)}
               placeholder={tab === 'task' ? 'Search tasks' : 'Search notes'}
-              className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              className="flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
               aria-label={tab === 'task' ? 'Search tasks' : 'Search notes'}
             />
           </div>
         </div>
-        <div className="max-h-72 overflow-y-auto py-1">
+        <div className="max-h-72 min-h-0 overflow-y-auto overscroll-contain divide-y divide-border/60">
           {list.length === 0 ? (
             <p className="px-3 py-6 text-center text-xs text-muted-foreground">{q ? 'Nothing matches that search.' : tab === 'task' ? 'No tasks yet.' : 'No notes yet.'}</p>
           ) : list.map(item => (
@@ -79,7 +84,7 @@ export const PlannerItemPicker: React.FC<{
               key={item.type + ':' + item.id}
               type="button"
               onClick={() => { onPick(item); setOpen(false); }}
-              className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-muted/60 transition-colors"
+              className="w-full min-h-11 text-left flex items-center gap-2 px-3 py-2 hover:bg-muted/60 transition-colors"
             >
               {item.type === 'task' ? <CheckSquare className="w-3.5 h-3.5 text-primary flex-shrink-0" /> : <StickyNote className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />}
               <span className={'flex-1 min-w-0 truncate text-sm ' + (item.done ? 'text-muted-foreground line-through' : 'text-foreground')}>{item.title}</span>

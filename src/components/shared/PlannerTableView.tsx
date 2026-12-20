@@ -36,6 +36,7 @@ export const PlannerViewToggle: React.FC<{
     <button
       type="button"
       onClick={() => onChange('list')}
+      aria-label="List"
       aria-pressed={value === 'list'}
       className={`flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] text-xs rounded-lg font-semibold transition-all ${
         value === 'list' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
@@ -47,6 +48,7 @@ export const PlannerViewToggle: React.FC<{
     <button
       type="button"
       onClick={() => onChange('table')}
+      aria-label="Table"
       aria-pressed={value === 'table'}
       className={`flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] text-xs rounded-lg font-semibold transition-all ${
         value === 'table' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'

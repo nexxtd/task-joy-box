@@ -19,7 +19,7 @@ const TONE_BOX: Record<NonNullable<WidgetInsightBlockProps['tone']>, string> = {
   primary: 'bg-primary/5 border-primary/15',
   danger: 'bg-red-500/5 border-red-500/20',
   warning: 'bg-amber-500/5 border-amber-500/20',
-  neutral: 'bg-muted/25 border-border/50',
+  neutral: 'bg-muted/40 border-border',
 };
 
 const CHIP_CLS: Record<NonNullable<WidgetInsightChip['tone']>, string> = {
@@ -42,18 +42,18 @@ export const WidgetInsightBlock: React.FC<WidgetInsightBlockProps> = ({
   tone = 'neutral',
   actionLabel,
 }) => (
-  <div className={`mt-3 p-3 rounded-xl border space-y-1.5 ${TONE_BOX[tone]}`}>
-    <p className="text-[11px] text-muted-foreground leading-relaxed">
+  <div className={`mt-3 p-3 rounded-xl border space-y-2 [overflow-wrap:anywhere] ${TONE_BOX[tone]}`}>
+    <p className="text-xs text-muted-foreground leading-relaxed">
       <span className="font-bold text-foreground">{heading}: </span>
       {summary}
     </p>
     {detail && (
-      <p className="text-[11px] text-muted-foreground leading-relaxed">
+      <p className="text-xs text-muted-foreground leading-relaxed">
         {detail}
       </p>
     )}
     {action && (
-      <p className="text-[11px] text-foreground/90 leading-relaxed font-medium">
+      <p className="text-xs text-foreground/90 leading-relaxed font-medium border-t border-border pt-2">
         {actionLabel ? <span className="font-bold text-primary">{actionLabel}: </span> : null}
         {action}
       </p>

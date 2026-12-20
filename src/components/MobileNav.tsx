@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, FolderKanban, CheckSquare, CalendarDays,
   BarChart3, StickyNote, FileText, Users, CreditCard, Settings,
-  X, Sparkles, Wand2, LifeBuoy, ShieldCheck, Sun, Moon, LogOut, MoreHorizontal, Building2, Smile
+  X, Search, Sparkles, Wand2, LifeBuoy, ShieldCheck, Sun, Moon, LogOut, MoreHorizontal, Building2, Smile
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -96,8 +96,7 @@ const MobileNav: React.FC = () => {
       {/* Mobile top bar — owns the status-area space so page headers never
           slide under a floating button. Desktop keeps its sidebar. */}
       <div
-        className="md:hidden flex items-center gap-2 border-b border-border bg-card px-4 h-14 flex-shrink-0"
-        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+        className="mobile-topbar md:hidden flex items-center gap-1 border-b border-border bg-card px-4 h-14 shrink-0"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center flex-shrink-0">
@@ -105,11 +104,19 @@ const MobileNav: React.FC = () => {
           </div>
           <span className="font-bold text-foreground text-[15px] truncate">MyPlanner</span>
         </div>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent('shortcut:global-search'))}
+          aria-label={t('Search')}
+          className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted"
+        >
+          <Search className="size-[18px]" />
+        </button>
         <NotificationBell />
         <button
           onClick={() => setMoreOpen(true)}
           aria-label="Open account menu"
-          className="w-10 h-10 rounded-full bg-primary flex items-center justify-center flex-shrink-0 overflow-hidden"
+          className="size-11 rounded-full bg-primary flex items-center justify-center shrink-0 overflow-hidden border-[3px] border-card"
         >
           {user?.avatarUrl ? (
             <img src={user.avatarUrl} alt={user.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
@@ -121,11 +128,11 @@ const MobileNav: React.FC = () => {
 
       {/* Bottom tab bar — thumb-reachable, 44px+ targets, safe-area aware */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-card"
+        className="mobile-tabs md:hidden order-last shrink-0 border-t border-border bg-card"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         aria-label="Primary"
       >
-        <div className="grid grid-cols-5 h-[64px]">
+        <div className="grid grid-cols-5 h-[60px]">
           {primaryTabs.map(item => {
             const active = isActive(item.path);
             return (
@@ -165,9 +172,9 @@ const MobileNav: React.FC = () => {
 
       {/* More sheet — bottom sheet, not a full sidebar, so context is kept */}
       {moreOpen && (
-        <div className="md:hidden fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label={t('More')}>
+        <div className="mobile-more md:hidden fixed inset-0 z-50 flex items-end justify-center">
           <div className="absolute inset-0 bg-black/50" onClick={() => setMoreOpen(false)} />
-          <div className="relative w-full max-w-md bg-card rounded-t-2xl border-t border-x border-border shadow-2xl animate-slide-up max-h-[85dvh] flex flex-col">
+          <div role="dialog" aria-modal="true" aria-label={t('More')} className="relative w-full max-w-md bg-card rounded-t-2xl border-t border-x border-border shadow-2xl animate-slide-up max-h-[90dvh] flex flex-col pb-[var(--sab)]">
             <div className="pt-2 pb-1 flex justify-center flex-shrink-0" aria-hidden="true">
               <div className="w-10 h-1 rounded-full bg-border" />
             </div>

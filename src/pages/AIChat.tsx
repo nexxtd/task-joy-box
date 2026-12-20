@@ -23,6 +23,9 @@ import {
   type DraggedPlannerItem,
 } from '@/lib/plannerDrag';
 import '@/styles/pagePanels.css';
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { useCompactPane } from '@/hooks/useCompactPane';
+import { useIsMobile } from '@/hooks/use-mobile';
 import PlannerItemPicker, { type PickableItem } from '@/components/shared/PlannerItemPicker';
 import AutoGrowTextarea from '@/components/shared/AutoGrowTextarea';
 import { readChatAttachments, dragHasFiles, type ChatAttachmentPayload } from '@/lib/chatFiles';
@@ -347,7 +350,11 @@ const FeedRow = React.memo(function FeedRow({
 
 const AIChat: React.FC = () => {
   // Subscribe to language changes so dates/numbers and auto-translated JSX update straight away with no refresh.
-  useLanguage();
+  const { t } = useLanguage();
+  const pageRef = useRef<HTMLDivElement>(null);
+  const phone = useIsMobile();
+  const compact = useCompactPane(pageRef, 800) || phone;
+  const [historyOpen, setHistoryOpen] = useState(false);
   const navigate = useNavigate();
   const { user } = useAuth();
   const planTier = normalizePlanTier(user?.subscriptionTier);
@@ -460,11 +467,11 @@ const AIChat: React.FC = () => {
   const [showJump, setShowJump] = useState(false);
   const handleConversationScroll = useCallback(() => {
     const el = conversationRef.current;
-    if (!el) return;
+    if (!el || !feed.length) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     stickToBottom.current = atBottom;
     setShowJump(prev => (prev === !atBottom ? prev : !atBottom));
-  }, []);
+  }, [feed.length]);
   const scrollToBottom = useCallback(() => {
     const el = conversationRef.current;
     if (!el) return;
@@ -473,9 +480,14 @@ const AIChat: React.FC = () => {
     setShowJump(false);
   }, []);
   useEffect(() => {
-    if (stickToBottom.current) {
-      const el = conversationRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
+    const el = conversationRef.current;
+    if (!el) return;
+    if (!feed.length) {
+      el.scrollTop = 0;
+      stickToBottom.current = true;
+      setShowJump(false);
+    } else if (stickToBottom.current) {
+      el.scrollTop = el.scrollHeight;
     }
   }, [feed, loading]);
   // Opening another chat always starts at its latest message.
@@ -490,6 +502,7 @@ const AIChat: React.FC = () => {
   }, []);
 
   const openChat = (id: string) => {
+    setHistoryOpen(false);
     setActiveChatId(id);
     setEphemeral([]);
     setExpandedMessages(new Set());
@@ -497,6 +510,7 @@ const AIChat: React.FC = () => {
   };
 
   const newChat = () => {
+    setHistoryOpen(false);
     trackUsage('ai', 'new-chat');
     setActiveChatId(null);
     setEphemeral([]);
@@ -1090,19 +1104,16 @@ const AIChat: React.FC = () => {
     setEphemeral(prev => prev.filter(e => e.id !== entry.id));
   }, []);
 
-  // Grow the composer with its content (up to ~8 lines) without layout jumps elsewhere.
-  useEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-  }, [input]);
+  // AutoGrowTextarea owns sizing, including when the split pane is resized.
 
   if (!canAccessAi) {
     return (
-      <div className="ai-upgrade-state h-full min-h-0 overflow-y-auto">
-        <div className="w-full px-4 md:px-8 py-6">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">AI Assistant</h1>
+      <div ref={pageRef} className="ai-upgrade-state h-full min-h-0 overflow-y-auto">
+        <header className="workspace-bar flex items-center gap-3 px-4 md:px-6">
+          <Wand2 className="size-5 shrink-0 text-primary" />
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">AI Assistant</h1>
+        </header>
+        <div className="w-full px-4 md:px-6 py-6">
           <p className="text-sm text-muted-foreground">Ask questions about your work and let Planora create, update and organise tasks and notes for you.</p>
           <div className="mt-6 rounded-xl border border-border/60 bg-card p-5 max-w-2xl">
             <div className="flex items-center gap-2">
@@ -1131,83 +1142,94 @@ const AIChat: React.FC = () => {
   });
   const canSend = (input.trim().length > 0 || referencedItems.length > 0 || chatAttachments.length > 0) && !loading;
 
-  return (
-    <div className="ai-chat-page flex h-full min-h-0 overflow-hidden">
-      {/* Chat list: reopen or rename earlier conversations. */}
-      <aside className="ai-chat-sidebar flex w-60 shrink-0 border-r border-border/60 bg-card flex-col">
-        <div className="p-3 border-b border-border/60 shrink-0">
+  const newChatButton = (
+    <button
+      type="button"
+      onClick={newChatProps.onClick}
+      disabled={newChatProps.disabled}
+      aria-label={newChatProps.label}
+      title={newChatProps.title || newChatProps.label}
+      className={`ai-new-chat flex items-center justify-center gap-2 h-10 px-3 rounded-lg border text-sm font-semibold transition-colors ${
+        isChatLimitReached
+          ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20'
+          : 'border-border text-foreground bg-card hover:bg-muted'
+      }`}
+    >
+      <PenSquare className="size-4 shrink-0" />
+      <span className="truncate">{newChatProps.label}</span>
+    </button>
+  );
+
+  const chatList = (
+    <div className="ai-chat-list min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 space-y-1">
+      {!compact && <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Chats</p>}
+      {sortedChats.length === 0 && (
+        <p className="text-xs text-muted-foreground px-2 py-2 leading-relaxed">No chats yet. Send a message to start one.</p>
+      )}
+      {sortedChats.map(chat => (
+        <div
+          key={chat.id}
+          onClick={() => openChat(chat.id)}
+          className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${activeChatId === chat.id ? 'bg-primary/10' : 'hover:bg-muted/70'}`}
+        >
+          <MessageSquare className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          {renamingChatId === chat.id ? (
+            <input
+              autoFocus
+              value={renameValue}
+              onChange={e => setRenameValue(e.target.value)}
+              onClick={e => e.stopPropagation()}
+              onFocus={e => e.currentTarget.select()}
+              onKeyDown={e => {
+                e.stopPropagation();
+                if (e.key === 'Enter') commitRename(chat.id);
+                else if (e.key === 'Escape') { setRenamingChatId(null); setRenameValue(''); }
+              }}
+              onBlur={() => { if (renamingChatId === chat.id) commitRename(chat.id); }}
+              placeholder="Chat name"
+              className="flex-1 min-w-0 bg-muted/60 rounded-md px-1.5 py-0.5 text-[13px] text-foreground placeholder:text-muted-foreground outline-none ring-1 ring-primary/40"
+            />
+          ) : (
+            <button
+              type="button"
+              onDoubleClick={e => { e.stopPropagation(); startRename(chat); }}
+              className="flex-1 min-w-0 truncate text-left text-[13px] min-h-7 text-foreground/90"
+              title={`${chat.title || 'New chat'} (double-click to rename)`}
+            >
+              {chat.title || 'New chat'}
+            </button>
+          )}
           <button
             type="button"
-            onClick={newChatProps.onClick}
-            disabled={newChatProps.disabled}
-            title={newChatProps.title}
-            className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg border text-sm font-medium transition-colors ${
-              isChatLimitReached
-                ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20'
-                : 'border-border/60 text-foreground hover:bg-muted'
-            }`}
+            onClick={e => { e.stopPropagation(); startRename(chat); }}
+            className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-opacity"
+            title="Rename chat"
           >
-            <PenSquare className="w-4 h-4" />
-            <span>{newChatProps.label}</span>
+            <PenSquare className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); deleteChat(chat.id); }}
+            className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-opacity"
+            title="Delete chat"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 space-y-0.5">
-          <p className="px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground">Chats</p>
-          {sortedChats.length === 0 && (
-            <p className="text-xs text-muted-foreground px-2 py-2 leading-relaxed">No chats yet. Send a message to start one.</p>
-          )}
-          {sortedChats.map(chat => (
-            <div
-              key={chat.id}
-              onClick={() => openChat(chat.id)}
-              className={`group flex items-center gap-2 px-2.5 py-2 rounded-lg cursor-pointer transition-colors ${activeChatId === chat.id ? 'bg-primary/10' : 'hover:bg-muted/70'}`}
-            >
-              <MessageSquare className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-              {renamingChatId === chat.id ? (
-                <input
-                  autoFocus
-                  value={renameValue}
-                  onChange={e => setRenameValue(e.target.value)}
-                  onClick={e => e.stopPropagation()}
-                  onFocus={e => e.currentTarget.select()}
-                  onKeyDown={e => {
-                    e.stopPropagation();
-                    if (e.key === 'Enter') commitRename(chat.id);
-                    else if (e.key === 'Escape') { setRenamingChatId(null); setRenameValue(''); }
-                  }}
-                  onBlur={() => { if (renamingChatId === chat.id) commitRename(chat.id); }}
-                  placeholder="Chat name"
-                  className="flex-1 min-w-0 bg-muted/60 rounded-md px-1.5 py-0.5 text-[13px] text-foreground placeholder:text-muted-foreground outline-none ring-1 ring-primary/40"
-                />
-              ) : (
-                <span
-                  onDoubleClick={e => { e.stopPropagation(); startRename(chat); }}
-                  className="flex-1 min-w-0 truncate text-left text-[13px] text-foreground/90"
-                  title={`${chat.title || 'New chat'} (double-click to rename)`}
-                >
-                  {chat.title || 'New chat'}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={e => { e.stopPropagation(); startRename(chat); }}
-                className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-opacity"
-                title="Rename chat"
-              >
-                <PenSquare className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); deleteChat(chat.id); }}
-                className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-opacity"
-                title="Delete chat"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-      </aside>
+      ))}
+    </div>
+  );
+
+  return (
+    <div ref={pageRef} className="ai-chat-page flex h-full min-h-0 overflow-hidden">
+      {!compact && (
+        <aside className="ai-chat-sidebar flex w-60 shrink-0 border-r border-border bg-card flex-col">
+          <div className="workspace-bar flex items-center px-3">
+            {newChatButton}
+          </div>
+          {chatList}
+        </aside>
+      )}
 
       {/* Main panel: conversation + composer. Also a drop target for tasks/notes. */}
       <div
@@ -1218,16 +1240,36 @@ const AIChat: React.FC = () => {
         onDrop={handleDrop}
         className={`ai-chat-main min-w-0 flex-1 flex flex-col bg-background relative ${isDragOver ? 'outline outline-2 -outline-offset-2 outline-primary/60 bg-primary/5' : plannerDragActive ? 'outline outline-1 -outline-offset-1 outline-primary/30' : ''}`}
       >
-        <header className="px-4 md:px-8 py-4 border-b border-border/60 shrink-0 flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">AI Assistant</h1>
-            <p className="text-sm text-muted-foreground">Ask about your work or tell Planora what to change. Every change links to the task, note or page it touched.</p>
+        <header className="workspace-bar ai-chat-header px-4 md:px-6 flex items-center gap-3">
+          <div className="flex items-center min-w-0 flex-1 gap-3">
+            <span className="ai-chat-symbol grid size-10 place-items-center rounded-xl shrink-0 bg-primary/10 text-primary">
+              <Wand2 className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-xl leading-6 font-semibold tracking-tight text-foreground truncate">AI Assistant</h1>
+              <p className="ai-chat-subtitle mt-0.5 text-xs text-muted-foreground truncate">Ask about your work or tell Planora what to change.</p>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="ai-chat-status hidden lg:inline text-xs text-muted-foreground" title="What the assistant can see right now">
+          {compact ? (
+            <>
+              <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
+                <SheetTrigger asChild>
+                  <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg border border-border hover:bg-muted" aria-label={t('Chats')} title={t('Chats')}>
+                    <MessageSquare className="size-[18px]" />
+                  </button>
+                </SheetTrigger>
+                <SheetContent side="left" aria-describedby={undefined} className="ai-chat-history flex flex-col gap-0 p-0 bg-card">
+                  <SheetTitle className="workspace-bar flex items-center px-4 text-base">Chats</SheetTitle>
+                  {chatList}
+                </SheetContent>
+              </Sheet>
+              {newChatButton}
+            </>
+          ) : (
+            <span className="ai-chat-status text-xs text-muted-foreground" title="What the assistant can see right now">
               {board.tasks.length} tasks · {notesCtx.board.tasks.length} notes
             </span>
-          </div>
+          )}
         </header>
 
         <div
@@ -1236,10 +1278,10 @@ const AIChat: React.FC = () => {
           className="ai-chat-conversation min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
         >
           {feed.length === 0 ? (
-            <div className="w-full px-4 md:px-8 py-8">
+            <div className="ai-chat-welcome w-full px-4 md:px-6 py-6">
               <h2 className="text-base font-semibold text-foreground">What can I help with?</h2>
-              <p className="text-sm text-muted-foreground mb-4">Pick a starting point or type your own request. Several changes in one message work too.</p>
-              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 max-w-5xl">
+              <p className="text-sm text-muted-foreground mb-4">Pick a starting point or type your own request. Every change links to the task, note or page it touched.</p>
+              <div className="ai-chat-suggestions grid gap-3 max-w-5xl">
                 {quickActions.map(action => (
                   <button
                     key={action.label}
@@ -1301,7 +1343,7 @@ const AIChat: React.FC = () => {
         )}
 
         {/* Composer */}
-        <div className="min-w-0 shrink-0 border-t border-border/60 bg-card px-4 md:px-8 pt-3 pb-3">
+        <div className="ai-chat-composer min-w-0 shrink-0 border-t border-border bg-card px-4 md:px-6 py-3">
           {feed.length > 0 && (
             <div className="pb-2 flex items-center gap-2 overflow-x-auto scrollbar-none">
               {quickActions.map(action => (
@@ -1321,7 +1363,7 @@ const AIChat: React.FC = () => {
           )}
 
           {(referencedItems.length > 0 || chatAttachments.length > 0) && (
-            <div className="flex flex-wrap gap-2 mb-2">
+            <div className="ai-chat-references flex flex-wrap gap-2 mb-2 overflow-y-auto max-h-[18dvh]">
               {referencedItems.map(item => (
                 <span key={`${item.type}:${item.id}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted text-foreground border border-border/60 text-xs font-medium">
                   {item.type === 'note' ? <StickyNote className="w-3.5 h-3.5 text-amber-500" /> : <CheckSquare className="w-3.5 h-3.5 text-primary" />}
@@ -1398,7 +1440,7 @@ const AIChat: React.FC = () => {
                   if (canSend) formRef.current?.requestSubmit();
                 }
               }}
-              placeholder='Ask anything, or try "Create a task to call the dentist tomorrow"'
+              placeholder={compact ? t('Message Planora') : t('Ask anything, or try "Create a task to call the dentist tomorrow"')}
               aria-label="Message the AI assistant"
               className="min-w-0 flex-1 bg-muted border border-border/60 rounded-lg px-3.5 py-2.5 text-sm leading-5 text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary/20"
             />
@@ -1408,7 +1450,7 @@ const AIChat: React.FC = () => {
                 onClick={() => { if (!isPro) navigate('/pricing'); }}
                 disabled={isPro}
                 title={isPro ? `Daily message limit reached (${maxDailyMsgs} messages a day)` : `Daily message limit reached (${maxDailyMsgs} messages a day). Click to upgrade.`}
-                className={`px-4 py-2.5 text-xs font-medium rounded-lg transition-colors shrink-0 ${
+                className={`ai-message-limit px-4 py-2.5 text-xs font-medium rounded-lg transition-colors shrink-0 ${
                   isPro ? 'bg-muted text-muted-foreground border border-border/60 opacity-70 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-700 text-white'
                 }`}
               >
@@ -1426,8 +1468,8 @@ const AIChat: React.FC = () => {
             )}
           </form>
 
-          <div className="pt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-            <span>Enter to send · Shift+Enter for a new line · Drop files, tasks or notes here to attach them</span>
+          <div className="ai-chat-hint pt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+            {!compact && <span>Enter to send · Shift+Enter for a new line · Drop files, tasks or notes here to attach them</span>}
             <span className="ml-auto">
               Messages today: {dailyMsgCount} / {Number.isFinite(maxDailyMsgs) ? maxDailyMsgs : 'unlimited'}
             </span>

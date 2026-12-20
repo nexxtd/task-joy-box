@@ -1,0 +1,29 @@
+.widget-metrics:not(:last-child) {
+  padding-bottom: .75rem;
+  margin-bottom: .875rem;
+  border-bottom: 1px solid hsl(var(--border));
+}
+.widget-body > .widget-metrics:only-child {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100%;
+  gap: .375rem;
+}
+.widget-body > .widget-metrics:only-child .widget-breakdown > span {
+  flex: 1 1 auto;
+  justify-content: center;
+  padding-block: .625rem;
+}
+
+@container widget (max-width: 440px) {
+  .widget-breakdown > span { justify-content: center; flex: 1 1 auto; }
+  .widget-breakdown:has(> :nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (pointer: coarse), (hover: none) {
+  .widget-link { min-height: 44px; min-width: 44px; }
+}

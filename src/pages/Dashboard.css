@@ -1,126 +1,303 @@
-/* The dashboard owns a 12-column absolute grid on desktop. Those pixel
-   positions are relative to the pane, so below ~1024px of pane width the
-   cards must become a reading stack instead of shrinking to thumbnails. */
-@media (min-width: 768px) {
-  @container app-page (max-width: 1024px) {
-    .dashboard-grid-desktop {
-      display: flex !important;
-      flex-direction: column;
-      gap: 1rem;
-      height: auto !important;
-      min-width: 0;
-    }
+.dashboard-page {
+  --dash-inset: clamp(1rem, 2cqi, 2rem);
+}
+.dashboard-toolbar { padding-inline: var(--dash-inset); }
+.dashboard-content { padding: 1.25rem var(--dash-inset); }
 
-    .dashboard-grid-desktop > .dashboard-widget {
-      position: relative !important;
-      inset: auto !important;
-      width: 100% !important;
-      height: auto !important;
-      min-width: 0;
-      min-height: 12rem;
-      flex-shrink: 0;
-      transition: none !important;
-    }
+.dashboard-day-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: hsl(var(--label-orange));
+  background: hsl(var(--label-orange) / .12);
+  border-radius: .8rem;
+}
 
-    .dashboard-widget-move,
-    .dashboard-widget-resize {
-      display: none !important;
-    }
+.dashboard-day-icon[data-period="evening"] {
+  color: hsl(var(--primary));
+  background: hsl(var(--primary) / .12);
+}
 
-    .dashboard-widget-leading-actions,
-    .dashboard-widget-actions {
-      opacity: 1 !important;
-      pointer-events: auto !important;
-      flex-shrink: 0;
-    }
+.dashboard-toolbar-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  height: 2.5rem;
+  min-width: 2.5rem;
+  max-width: 14rem;
+  padding-inline: .875rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: .7rem;
+  font-size: .875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: hsl(var(--card));
+  color: hsl(var(--foreground) / .82);
+}
+.dashboard-toolbar-actions button:hover { background: hsl(var(--muted)); }
+.dashboard-toolbar-actions svg { flex-shrink: 0; }
+.dashboard-shortcut > button:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  padding-inline-end: .75rem;
+}
+.dashboard-shortcut > button:last-child {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-inline-start: none;
+  padding-inline: .5rem;
+  min-width: 2.125rem;
+  flex-shrink: 0;
+}
+.dashboard-shortcut [aria-expanded="true"] svg { transform: rotate(180deg); }
+.dashboard-toolbar-actions .dashboard-add {
+  background: hsl(var(--primary));
+  border-color: transparent;
+  color: hsl(var(--primary-foreground));
+  box-shadow: 0 2px 4px hsl(var(--primary) / .15);
+}
+.dashboard-toolbar-actions .dashboard-add:hover { background: hsl(var(--primary) / .9); }
 
-    .dashboard-widget-heading {
-      flex: 1;
-    }
+@container app-page (max-width: 1020px) {
+  .dashboard-customize span { display: none; }
+  .dashboard-toolbar-actions .dashboard-customize { padding: 0; flex-shrink: 0; }
+  .dashboard-shortcut > button:first-child { max-width: 9rem; }
+  .dashboard-toolbar-actions .dashboard-add { max-width: 10rem; }
+}
 
-    .dashboard-widget-title {
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
+@container app-page (min-width: 500px) and (max-width: 720px) {
+  .dashboard-toolbar { gap: .5rem; }
+  .dashboard-greeting { gap: .5rem; }
+  .dashboard-greeting h1 { font-size: 1rem; }
+  .dashboard-day-icon { width: 2rem; height: 2rem; }
+  .dashboard-toolbar-actions { gap: .375rem; }
+  .dashboard-toolbar-actions button {
+    font-size: .8125rem;
+    padding-inline: .5rem;
+    gap: .375rem;
+  }
+}
+@container app-page (min-width: 500px) and (max-width: 639px) {
+  .dashboard-shortcut > button:first-child { padding: 0; }
+  .dashboard-shortcut > button:first-child span { display: none; }
+}
+@container app-page (min-width: 500px) and (max-width: 549px) {
+  .dashboard-toolbar-actions .dashboard-add { padding: 0; }
+  .dashboard-add span { display: none; }
+}
 
-    .dashboard-widget-body {
-      overflow: visible !important;
-    }
+@container app-page (max-width: 499px) {
+  .dashboard-toolbar {
+    position: static;
+    flex-direction: column;
+    align-items: stretch;
+    height: auto;
+    gap: .75rem;
+    padding-block: .875rem;
+  }
+  .dashboard-toolbar-actions { display: grid; grid-template-columns: 44px minmax(0, 1.4fr) minmax(0, 1fr); }
+  .dashboard-toolbar-actions button, .dashboard-shortcut > button:last-child {
+    height: 44px;
+    min-width: 44px;
+    font-size: .8125rem;
+    gap: .375rem;
+    padding-inline: .5rem;
+  }
+  .dashboard-shortcut > button:first-child, .dashboard-toolbar-actions .dashboard-add { flex: 1; max-width: none; }
+  .dashboard-content { padding-block: 1rem; }
+}
+
+@container app-page (max-width: 365px) {
+  .dashboard-toolbar-actions { gap: .375rem; grid-template-columns: 44px minmax(0, 1fr) 6.5rem; }
+  .dashboard-toolbar-actions .dashboard-add { padding-inline: .25rem; }
+  .dashboard-shortcut > button:first-child svg { display: none; }
+  .dashboard-shortcut > button:first-child { padding-inline: .25rem; }
+  .dashboard-greeting { gap: .5rem; }
+  .dashboard-day-icon { width: 2rem; height: 2rem; }
+  .dashboard-content { padding-inline: .75rem; }
+}
+
+@media (pointer: coarse) {
+  .dashboard-toolbar-actions button, .dashboard-shortcut > button:last-child {
+    min-width: 44px;
+    height: 44px;
   }
 }
 
-/* KPI-sized widgets keep a compact height when the grid stacks. */
-@media (min-width: 768px) {
-  @container app-page (max-width: 1024px) {
-    .dashboard-grid-desktop > .dashboard-widget[data-density="tiny"],
-    .dashboard-grid-desktop > .dashboard-widget[data-density="small"] {
-      min-height: 0;
-    }
-  }
-}
-
-/* Grid moves/resizes animate briefly; never when motion is reduced. */
-@media (prefers-reduced-motion: reduce) {
-  .dashboard-widget { transition: none !important; }
-}
-.reduce-motion .dashboard-widget { transition: none !important; }
-
-/* Four stats only fit when the Stats Overview card itself is wide enough.
-   Viewport breakpoints (lg:) lie inside a split pane, so measure the pane. */
+/* A widget can be half the pane even on a large monitor. */
 .dashboard-stats-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .875rem;
+}
+.dashboard-stats-grid:only-child { height: 100%; }
+.dashboard-stat {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label icon" "value icon" "detail icon";
+  align-content: center;
+  align-items: center;
+  gap: .45rem .25rem;
+  min-width: 0;
+  min-height: 9rem;
+  padding: 1.125rem;
+  border-radius: .875rem;
+  border: 1px solid hsl(var(--stat-color) / .19);
+  background: hsl(var(--stat-color) / .065);
+  text-align: start;
+  transition: background-color .15s, border-color .15s;
+}
+.dashboard-stat:hover {
+  background: hsl(var(--stat-color) / .11);
+  border-color: hsl(var(--stat-color) / .4);
+}
+.dashboard-stat-label { grid-area: label; font-weight: 600; font-size: .875rem; }
+.dashboard-stat-value { grid-area: value; font-size: 2.125rem; letter-spacing: -.04em; line-height: 1.1; }
+.dashboard-stat-detail { grid-area: detail; font-size: .75rem; font-weight: 500; color: hsl(var(--foreground) / .7); }
+.dashboard-stat-icon { grid-area: icon; width: clamp(3rem, 6cqi, 5rem); color: hsl(var(--stat-color)); }
+.dark .dashboard-stat { background: hsl(var(--stat-color) / .12); border-color: hsl(var(--stat-color) / .32); }
+
+@container widget (max-width: 1040px) {
+  .dashboard-stat { padding: .875rem; }
+  .dashboard-stat-label { font-size: .8125rem; }
+  .dashboard-stats-grid { gap: .625rem; }
+}
+@container widget (max-width: 820px) {
+  .dashboard-stat {
+    grid-template-areas: "label icon" "value icon" "detail detail";
+    gap: .25rem;
+    padding: .75rem;
+  }
+  .dashboard-stat-value { font-size: 1.75rem; }
+  .dashboard-stat-icon { width: 2.5rem; }
+}
+@container widget (max-width: 660px) {
+  .dashboard-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-stat { min-height: 7.25rem; }
+  .widget-grid-free .dashboard-stats-grid:only-child .dashboard-stat {
+    grid-template-areas: "value label icon" "value detail icon";
+    grid-template-columns: auto 1fr auto;
+    gap: .125rem .625rem;
+    min-height: 0;
+    padding-block: .25rem;
+  }
+}
+@container widget (max-width: 410px) {
+  .dashboard-stat { gap: .375rem; }
+  .dashboard-stat-icon { width: 2.1875rem; grid-row: 2; }
+  .dashboard-stat-label { grid-column: 1 / -1; }
+  .dashboard-stat-value { font-size: 1.625rem; }
+}
+@container widget (max-width: 320px) {
+  .dashboard-stat { padding-inline: .5rem; }
+  .dashboard-stat-icon { width: 1.75rem; }
+  .dashboard-stat-label, .dashboard-stat-detail { font-size: .6875rem; }
+  .dashboard-stats-grid { gap: .5rem; }
+}
+.widget-card[data-density="tiny"] .dashboard-stats-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .375rem;
+}
+.widget-card[data-density="tiny"] .dashboard-stat {
+  min-height: 0;
+  grid-template-areas: "icon value" "icon label";
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 .5rem;
+  padding: 0 .5rem;
+  border-radius: .5rem;
+}
+.widget-card[data-density="tiny"] .dashboard-stat-detail { display: none; }
+.widget-card[data-density="tiny"] .dashboard-stat-value { font-size: 1.125rem; }
+.widget-card[data-density="tiny"] .dashboard-stat-label { font-size: .6875rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.widget-card[data-density="tiny"] .dashboard-stat-icon { width: 2rem; }
+@container widget (max-width: 720px) {
+  .widget-card[data-density="tiny"] .dashboard-stat { display: flex; justify-content: center; flex-direction: column; }
+  .widget-card[data-density="tiny"] .dashboard-stat-icon { display: none; }
 }
 
-@container app-page (min-width: 1180px) {
-  .dashboard-stats-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+.dashboard-tasks { min-height: 100%; }
+.widget-grid-free .widget-body:has(> .dashboard-tasks) { display: flex; flex-direction: column; }
+.widget-grid-free .dashboard-tasks { min-height: 0; flex: 1; gap: .5rem; }
+.widget-grid-free .dashboard-task-list { min-height: 44px; overflow-y: auto; }
+.dashboard-tasks > :not(.dashboard-task-list), .widget-body > .widget-metrics { flex-shrink: 0; }
+.dashboard-task-list button:focus-visible { outline-offset: -3px; }
+.dashboard-empty {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 11rem;
+  padding: 1.25rem;
+  gap: .5rem;
+  text-align: center;
+  border-radius: .75rem;
+  border: 1px dashed hsl(var(--primary) / .25);
+  background: hsl(var(--primary) / .035);
 }
-
-/* Page header: drop button labels before they push the greeting off-screen. */
-@container app-page (max-width: 1024px) {
-  .dashboard-toolbar .dashboard-customize-label,
-  .dashboard-toolbar .dashboard-shortcut-label {
-    display: none;
-  }
-
-  .dashboard-toolbar .dashboard-customize-button,
-  .dashboard-toolbar .dashboard-shortcut-button {
-    padding-inline: 0.625rem;
-    gap: 0.375rem;
-  }
+.dashboard-empty p { max-width: 25rem; }
+.dashboard-schedule-empty, .dashboard-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: .625rem;
+  min-height: 44px;
+  text-align: start;
+  padding: .625rem .75rem;
+  font-size: .8125rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: .625rem;
+  background: hsl(var(--muted) / .4);
 }
-
-@container app-page (max-width: 820px) {
-  .dashboard-toolbar .dashboard-greeting-sub {
-    display: none;
-  }
+.dashboard-schedule-empty { color: hsl(var(--muted-foreground)); }
+.dashboard-row {
+  min-width: 0;
+  border: 1px solid hsl(var(--border));
+  border-radius: .625rem;
+  padding: .75rem;
+  background: hsl(var(--muted) / .4);
 }
-
-@container app-page (max-width: 640px) {
-  .dashboard-toolbar {
-    flex-wrap: wrap;
-  }
-
-  .dashboard-toolbar .dashboard-toolbar-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
+button.dashboard-row:hover, button.dashboard-item:hover { background: hsl(var(--widget-accent) / .08); border-color: hsl(var(--widget-accent) / .35); }
+.dashboard-priority {
+  flex-shrink: 0;
+  max-width: 34%;
+  font-size: .6875rem;
+  font-weight: 600;
+  padding: .1875rem .5rem;
+  border-radius: .375rem;
+  min-width: 4rem;
+  text-align: center;
+  color: white;
 }
-
-/* First-paint skeleton mirrors the stacked desktop layout in a narrow pane. */
-@media (min-width: 768px) {
-  @container app-page (max-width: 1024px) {
-    .dashboard-loading-grid {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .dashboard-loading-card {
-      width: 100%;
-      grid-column: auto !important;
-    }
-  }
+.dashboard-priority.bg-priority-medium { background: hsl(var(--priority-medium) / .2); color: hsl(36 90% 29%); }
+.dashboard-priority.bg-priority-high { background: hsl(var(--priority-high) / .16); color: hsl(24 84% 35%); }
+.dashboard-priority.bg-priority-low { background: hsl(var(--priority-low) / .14); color: hsl(218 65% 41%); }
+.dashboard-priority.bg-muted { color: hsl(var(--muted-foreground)); }
+.dark .dashboard-priority.bg-priority-medium { color: #fcd34d; }
+.dark .dashboard-priority.bg-priority-high { color: #fdba74; }
+.dark .dashboard-priority.bg-priority-low { color: #93c5fd; }
+.dashboard-task-column { max-width: 28%; }
+.dashboard-details {
+  font-size: .75rem;
+  color: hsl(var(--muted-foreground));
+  background: hsl(var(--muted) / .35);
+  border-radius: .625rem;
+  padding-inline: .75rem;
+  border: 1px solid hsl(var(--border));
+}
+.dashboard-details summary { font-weight: 600; cursor: pointer; line-height: 1.5; padding-block: .5rem; }
+.dashboard-details summary span { font-weight: 400; margin-inline-start: .75rem; }
+.dashboard-details p { padding-block: 0 .5rem; }
+@container widget (max-width: 440px) {
+  .dashboard-item { flex-wrap: wrap; gap: .375rem .5rem; padding: .625rem; }
+  .dashboard-task { display: grid; grid-template-columns: auto minmax(0,1fr); }
+  .dashboard-task .dashboard-priority { max-width: 100%; }
+  .dashboard-task-column { max-width: 100%; grid-column: 2; }
+  .dashboard-details summary { padding-block: .75rem; }
+  .dashboard-details summary span { display: block; margin: .25rem 0 0; }
+  .dashboard-task span.truncate { white-space: normal; overflow-wrap: anywhere; }
 }

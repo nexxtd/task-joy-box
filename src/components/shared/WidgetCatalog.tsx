@@ -19,6 +19,7 @@ interface Props<D extends CatalogDefinition> {
   definitions: readonly D[];
   surface: 'dashboard' | 'insights' | 'project';
   closing: boolean;
+  stacked?: boolean;
   hasWidget: (type: D['type']) => boolean;
   canAccessTier: (tier: CatalogTier) => boolean;
   onStartDrag: (definition: D) => (event: PointerEvent) => void;
@@ -34,7 +35,7 @@ interface Props<D extends CatalogDefinition> {
 const TIERS: CatalogTier[] = ['free', 'premium', 'pro'];
 
 export function WidgetCatalog<D extends CatalogDefinition>({
-  definitions, surface, closing, hasWidget, canAccessTier, onStartDrag, onAdd,
+  definitions, surface, closing, stacked = false, hasWidget, canAccessTier, onStartDrag, onAdd,
   onClose, onUpgrade, onReset, widgetCount, maxWidgets, currentTier,
 }: Props<D>) {
   const { t } = useLanguage();
@@ -62,14 +63,14 @@ export function WidgetCatalog<D extends CatalogDefinition>({
         aria-modal="true"
         aria-label={title}
         onKeyDown={event => { if (event.key === 'Escape') onClose(); }}
-        className={`relative flex h-full max-h-dvh w-full max-w-sm min-h-0 min-w-0 flex-col overflow-hidden border-l border-border bg-card shadow-2xl ${closing ? 'animate-slide-out-right' : 'animate-slide-in-right'}`}
+        className={`relative flex h-full max-h-dvh w-full max-w-sm pt-[var(--sat)] pb-[var(--sab)] pr-[var(--sar)] min-h-0 min-w-0 flex-col overflow-hidden border-l border-border bg-card shadow-2xl ${closing ? 'animate-slide-out-right' : 'animate-slide-in-right'}`}
       >
         <div className="shrink-0 border-b border-border bg-card px-4 py-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="flex min-w-0 items-center gap-2 text-sm font-bold text-foreground">
               <LayoutDashboard className="h-4 w-4 shrink-0 text-primary" /> {title}
             </h2>
-            <button onClick={onClose} aria-label={t('Close customize panel')} title={t('Close customize panel')} className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted">
+            <button onClick={onClose} aria-label={t('Close customize panel')} title={t('Close customize panel')} className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted">
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
@@ -81,13 +82,15 @@ export function WidgetCatalog<D extends CatalogDefinition>({
               onChange={event => setSearch(event.target.value)}
               aria-label={t('Search modules...')}
               placeholder={t('Search modules...')}
-              className="w-full min-w-0 rounded-xl border border-border bg-muted/40 py-2 pl-9 pr-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+              className="w-full min-w-0 min-h-11 rounded-xl border border-border bg-muted/40 py-2 pl-9 pr-3 text-base md:text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30"
             />
           </label>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
           <p className="px-1 pb-4 text-xs leading-relaxed text-muted-foreground">
-            {t("Drag a module onto the board, or use Add. Modules already placed stay in this list. Grab a module's grip to move it, or its corner to resize it.")}
+            {stacked
+              ? t('Tap Add to place a widget. Widgets already on your board stay in this list.')
+              : t("Drag a module onto the board, or use Add. Modules already placed stay in this list. Grab a module's grip to move it, or its corner to resize it.")}
           </p>
           {visible.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center" role="status">
@@ -118,10 +121,10 @@ export function WidgetCatalog<D extends CatalogDefinition>({
                             key={def.type}
                             data-widget-type={def.type}
                             onClick={!placed && !unlocked ? onUpgrade : undefined}
-                            onPointerDown={placed || !unlocked ? undefined : event => {
+                            onPointerDown={stacked || placed || !unlocked ? undefined : event => {
                               if (event.pointerType !== 'touch') onStartDrag(def)(event);
                             }}
-                            className={`rounded-2xl border border-border p-3 ${placed ? 'bg-muted opacity-70' : unlocked ? 'cursor-grab touch-pan-y select-none bg-card active:cursor-grabbing' : 'cursor-pointer select-none bg-card'}`}
+                            className={`rounded-2xl border border-border p-3 ${placed ? 'bg-muted opacity-70' : unlocked ? stacked ? 'bg-card' : 'cursor-grab touch-pan-y select-none bg-card active:cursor-grabbing' : 'cursor-pointer select-none bg-card'}`}
                           >
                             <div className="flex items-center gap-2.5">
                               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl" style={{ background: unlocked ? `hsl(var(--${def.accent}) / 0.12)` : 'hsl(var(--muted))' }}>
@@ -132,9 +135,9 @@ export function WidgetCatalog<D extends CatalogDefinition>({
                                 <p className="mt-0.5 break-words text-xs text-muted-foreground">{t(def.desc)}</p>
                                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                   {def.tier !== 'free' && <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-black uppercase text-primary"><Crown className="h-2.5 w-2.5" /> {defTierLabel}</span>}
-                                  <span className={`rounded-full border border-border px-2 py-0.5 text-[10px] font-bold ${!placed && !unlocked ? 'text-primary' : isLimitReached && !placed ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>
+                                  {(!stacked || placed || !unlocked || isLimitReached) && <span className={`rounded-full border border-border px-2 py-0.5 text-[10px] font-bold ${!placed && !unlocked ? 'text-primary' : isLimitReached && !placed ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>
                                     {placed ? t('In {{surface}}', { surface: surfaceLabel }) : !unlocked ? t('Upgrade') : isLimitReached ? t('Limit reached') : t('Drag to add')}
-                                  </span>
+                                  </span>}
                                   {!placed && unlocked && onAdd && (
                                     <button
                                       type="button"
@@ -149,7 +152,7 @@ export function WidgetCatalog<D extends CatalogDefinition>({
                                         onAdd(def);
                                       }}
                                       disabled={isLimitReached && isPro}
-                                      className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                                      className={`rounded-lg px-3 py-1 text-xs min-h-11 md:min-h-8 font-bold transition-colors ${
                                         isLimitReached
                                           ? isPro
                                             ? 'bg-muted text-muted-foreground border border-border opacity-70 cursor-not-allowed'
@@ -174,7 +177,7 @@ export function WidgetCatalog<D extends CatalogDefinition>({
           )}
         </div>
         <div className="shrink-0 border-t border-border bg-card p-3">
-          <button onClick={onReset} className="w-full rounded-xl border border-border py-2.5 text-sm font-bold text-muted-foreground transition-colors hover:bg-muted">{t('Reset to default layout')}</button>
+          <button onClick={onReset} className="w-full min-h-11 rounded-xl border border-border py-2.5 text-sm font-bold text-muted-foreground transition-colors hover:bg-muted">{t('Reset to default layout')}</button>
         </div>
       </section>
     </div>,

@@ -1,0 +1,98 @@
+/* The task and note lists share one collapsible filter area on small panes.
+   The filter controls stay mounted so changing width never clears selections. */
+@container app-page (max-width: 900px) {
+  .page-toolbar-title { align-items: center; }
+  .page-toolbar-title .planner-ai-builder {
+    position: static;
+    flex-shrink: 0;
+    min-width: 44px;
+    height: 44px;
+    width: auto;
+    padding: .5rem;
+    gap: .375rem;
+    margin-inline-start: auto;
+    box-shadow: none;
+    transform: none;
+    font-size: .8125rem;
+    font-weight: 600;
+    color: hsl(var(--primary));
+    background: hsl(var(--primary) / .08);
+    border-radius: .75rem;
+  }
+  .planner-ai-builder svg { width: 1rem; height: 1rem; }
+  .page-filters { padding-block: .625rem; }
+  .page-filters > div { gap: .5rem; }
+  .planner-search { flex-basis: 0; }
+  .planner-search input { height: 44px; }
+  .planner-filter-toggle { display: inline-flex; max-width: 45%; overflow-wrap: anywhere; }
+  .planner-filter-options { display: none; }
+  .planner-filter-options[data-expanded="true"] {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: .5rem;
+    max-height: min(44dvh, 19rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .planner-filter-options > :empty { display: none; }
+  .planner-filter-options > .relative { max-width: 100%; }
+  .planner-filter-options > .relative > button { max-width: 100%; overflow-wrap: anywhere; }
+  .planner-filter-options button { min-height: 44px; }
+  .planner-filter-options > .overflow-x-auto { padding: 2px; gap: 2px; }
+  .planner-filter-options > .overflow-x-auto button { min-width: 44px; padding-inline: .5rem; }
+  .planner-filter-options .page-filter-actions { margin-inline-start: 0; }
+  .planner-filter-options .page-filter-actions button { padding-inline: .625rem; }
+  .planner-filter-options .project-filter-popup,
+  .page-toolbar .planner-templates-popup {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    right: auto;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    width: min(22rem, calc(100vw - 2rem));
+    max-width: 100%;
+    max-height: calc(85dvh - var(--sat) - var(--sab));
+    overflow-y: auto;
+  }
+  .planner-filter-options .project-filter-popup { z-index: 51; }
+  .planner-filter-options .project-filter-popup button { min-width: 44px; }
+  .planner-filter-options .project-filter-popup .flex > button:last-child { display: grid; place-items: center; }
+  .page-toolbar-actions > button:not(:last-child) > span,
+  .page-toolbar-actions > .relative > button span,
+  .page-toolbar-actions > [role="group"] button span { display: none; }
+  .page-toolbar-actions > button, .page-toolbar-actions > .relative > button, .page-toolbar-actions > [role="group"] button {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: .625rem;
+  }
+}
+
+@container app-page (max-width: 640px) {
+  .page-toolbar-title .planner-ai-builder span { display: inline; }
+  .page-toolbar-actions { gap: .375rem; }
+  .page-toolbar-actions > button:last-child { flex: 1; gap: .25rem; padding-inline: .375rem; }
+  .page-toolbar .page-toolbar-actions > [role="group"] { padding: 0; }
+  .page-toolbar .page-toolbar-actions > [role="group"] button { padding: 0; }
+  .page-toolbar-title p { display: none; }
+}
+
+@container app-page (max-width: 360px) {
+  .page-toolbar-actions > button:last-child { font-size: .8125rem; }
+  .page-toolbar-actions > button:last-child > svg { display: none; }
+  .planner-filter-options > .overflow-x-auto button { padding-inline: .375rem; }
+}
+
+@media (max-height: 500px) {
+  @container app-page (min-width: 430px) and (max-width: 900px) {
+    .page-toolbar-title .planner-ai-builder span, .page-toolbar-title p { display: none; }
+    .app-page-viewport .page-toolbar-title { flex-basis: 5rem; }
+    .app-page-viewport .page-toolbar-actions { width: auto; }
+    .app-page-viewport .page-toolbar { padding-block: .25rem; min-height: 3.5rem; }
+    .page-filters { padding-block: .375rem; }
+    .planner-filter-options[data-expanded="true"] { max-height: 25dvh; }
+  }
+}

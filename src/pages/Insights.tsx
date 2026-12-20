@@ -7,8 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } fro
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, BarChart3, Battery, Bot, CalendarClock, CalendarDays, Clock, Crown, FileText,
-  FolderOpen, Gauge, GitCompare, GripVertical, Layers, LayoutDashboard, ListChecks,
-  Flame, Lock, Pencil, RefreshCw, Sparkles, Tag, Target, TrendingUp, X, Zap,
+  FolderOpen, Gauge, GitCompare, Layers, LayoutDashboard, ListChecks,
+  Flame, Lock, RefreshCw, Sparkles, Tag, Target, TrendingUp, X, Zap,
 } from 'lucide-react';
 import { useBoardContext } from '@/context/BoardContext';
 import { useNotesContext } from '@/context/NotesContext';
@@ -55,8 +55,10 @@ const WidgetBodySkeleton = () => (
   </div>
 );
 import { trackUsage, trackPageVisit } from '@/lib/usage';
+import { useCompactPane } from '@/hooks/useCompactPane';
+import { WidgetCard } from '@/components/shared/WidgetCard';
 import { WidgetCatalog } from '@/components/shared/WidgetCatalog';
-import { PLAN_LIMITS, normalizePlanTier, getLimitButtonProps } from '@/lib/planLimits';
+import { PLAN_LIMITS, normalizePlanTier } from '@/lib/planLimits';
 import { Download, FileDown, FileSpreadsheet } from 'lucide-react';
 import './Insights.css';
 
@@ -298,7 +300,7 @@ const Insights: React.FC = () => {
 
   const {
     layout, previewLayout, draft, activeDragId, suppressMotion, displacedIds, gridHeight,
-    gridRef, scrollElRef, bodyRefs, hasWidget, addWidget, removeWidget, updateWidget, startGesture,
+    gridRef, scrollElRef, hasWidget, addWidget, removeWidget, updateWidget, startGesture,
     onPanelItemPointerDown, showCustomize, setShowCustomize, panelClosing, resetToDefault, canAccessTier,
   } = useWidgetGrid<InsightWidgetType>({
     defs: widgetDefs,
@@ -309,7 +311,11 @@ const Insights: React.FC = () => {
     serverKey: 'insights-grid',
   });
 
-  const isWidgetLimitReached = layout.length >= maxWidgets;
+  const stacked = useCompactPane(scrollElRef);
+  const openCustomize = () => {
+    trackUsage('insights', 'customize');
+    setShowCustomize(true);
+  };
   // Re-renders on every energy log (ENERGY_UPDATED_EVENT) so the energy KPI is instant.
   const energyAnalysis = useEnergyAnalysis();
   // Stale-while-revalidate: cached numbers render immediately, fresh ones
@@ -693,12 +699,12 @@ const Insights: React.FC = () => {
 
   return (
     <div ref={scrollElRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto" style={{ background: 'hsl(var(--background))' }}>
-      <header className="w-full px-4 md:px-8 min-h-16 py-3 sm:h-16 sm:py-0 border-b border-border bg-card shrink-0 flex items-center justify-between gap-2">
-        <div className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2 min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground truncate">{t('Insights & Analytics')}</h1>
-          <p className="text-sm text-muted-foreground truncate">{t('See how your work is going — recalculated on every change')}</p>
+      <header className="workspace-bar insights-toolbar w-full px-4 sm:px-6 flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-semibold tracking-tight text-foreground truncate">{t('Insights & Analytics')}</h1>
+          <p className="text-xs text-muted-foreground truncate">{t('See how your work is going — recalculated on every change')}</p>
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+        <div className="insights-actions flex items-center gap-2 shrink-0">
           <div className="relative" ref={exportMenuRef}>
             <button
               onClick={() => {
@@ -708,6 +714,7 @@ const Insights: React.FC = () => {
                   setExportMenuOpen(prev => !prev);
                 }
               }}
+              aria-label={t('Export Report')}
               title={planTier === 'free' ? t('Export Report (Premium feature)') : t('Export Report')}
               className="flex items-center gap-2 px-2.5 sm:px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm rounded-xl font-bold border border-border bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
             >
@@ -743,13 +750,14 @@ const Insights: React.FC = () => {
           </div>
           <button
             onClick={() => { trackUsage('insights', 'run-ai-analysis'); runAi(); }}
+            aria-label={t('Run AI Analysis')}
             disabled={aiLoading}
             className="flex items-center gap-2 px-2.5 sm:px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm rounded-xl font-bold border border-border bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RefreshCw className={`w-4 h-4 ${aiLoading ? 'animate-spin' : ''}`} /> <span className="hidden sm:inline">{t('Run AI Analysis')}</span><span className="sm:hidden">{t('AI')}</span>
           </button>
           <button
-            onClick={() => { trackUsage('insights', 'customize'); setShowCustomize(true); }}
+            onClick={openCustomize}
             aria-label={t('Customize insights')}
             className="flex items-center gap-2 px-2.5 sm:px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm rounded-xl font-bold border border-border bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
           >
@@ -790,142 +798,44 @@ const Insights: React.FC = () => {
             <p className="text-base font-semibold text-foreground">{t('Your insights board is empty')}</p>
             <p className="text-sm text-muted-foreground mt-1 mb-4">{t('Open Customize Insights to add widgets')}</p>
             <button
-              {...getLimitButtonProps({
-                isLimitReached: isWidgetLimitReached,
-                tier: planTier,
-                defaultLabel: t('Add widgets'),
-                onAction: () => { trackUsage('insights', 'customize'); setShowCustomize(true); },
-                onNavigatePricing: () => navigate('/pricing'),
-              })}
-              className={`px-5 py-2.5 rounded-xl text-sm font-bold transition-all ${
-                isWidgetLimitReached
-                  ? 'bg-muted text-muted-foreground hover:bg-muted/80'
-                  : 'text-white bg-primary hover:bg-primary/90'
-              }`}
-            />
+              type="button"
+              onClick={openCustomize}
+              className="min-h-11 px-5 py-2.5 rounded-xl text-sm font-semibold text-primary-foreground bg-primary hover:bg-primary/90"
+            >
+              {t('Add widgets')}
+            </button>
           </div>
         ) : (
-          <>
-          {/* Desktop 12-column grid */}
-          <div ref={gridRef} className="hidden md:block insights-widget-grid relative" style={{ height: gridHeight }}>
+          <div
+            ref={gridRef}
+            className={stacked ? 'widget-grid-stack' : 'widget-grid-free relative'}
+            style={stacked ? undefined : { height: gridHeight }}
+          >
             {(previewLayout ?? layout).map(widget => {
               const def = widgetDefs.find(d => d.type === widget.type);
               if (!def) return null;
-              const accent = def?.accent || 'label-blue';
-              const isDisplaced = displacedIds.has(widget.id);
               return (
-                <div
+                <WidgetCard
                   key={widget.id}
-                  data-density={widgetDensity(widget.w, widget.h)}
-                  className={`insights-widget relative group/widget rounded-2xl overflow-hidden flex flex-col ${isDisplaced ? 'animate-widget-flash' : ''} ${activeDragId === widget.id ? 'z-10' : ''}`}
-                  style={{
-                    position: 'absolute',
-                    ...cellStyle(widget),
-                    background: 'hsl(var(--card))',
-                    border: activeDragId === widget.id ? '2px dashed hsl(var(--primary) / 0.55)' : '1px solid hsl(var(--border))',
-                    boxShadow: '0 12px 30px -30px hsl(228 25% 25% / 0.4)',
-                    transition: suppressMotion || activeDragId === widget.id
-                      ? 'none'
-                      : 'left 180ms cubic-bezier(0.22, 1, 0.36, 1), top 180ms cubic-bezier(0.22, 1, 0.36, 1), width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  }}
+                  title={tt(widget.title)}
+                  icon={def.icon}
+                  accent={def.accent}
+                  density={stacked ? 'medium' : widgetDensity(widget.w, widget.h)}
+                  placement={stacked ? undefined : cellStyle(widget)}
+                  moving={activeDragId === widget.id}
+                  displaced={displacedIds.has(widget.id)}
+                  dragging={!!draft}
+                  suppressMotion={suppressMotion}
+                  onMove={e => startGesture(e, widget, 'move')}
+                  onResize={e => startGesture(e, widget, 'resize')}
+                  onEditTags={widget.type === 'tags-overview' ? () => setTagsModalOpen(true) : undefined}
+                  onRemove={() => removeWidget(widget.id)}
                 >
-                  <div className="flex items-center justify-between px-4 pt-3 pb-1 select-none shrink-0">
-                    <div className={`insights-widget-leading-actions flex items-center gap-0.5 min-w-0 transition-opacity ${draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
-                      <button
-                        onPointerDown={e => startGesture(e, widget, 'move')}
-                        className="insights-widget-move p-1.5 rounded-md hover:bg-black/5 cursor-grab active:cursor-grabbing touch-none"
-                        title={t('Move')}
-                      >
-                        <GripVertical className="w-3.5 h-3.5 text-muted-foreground" />
-                      </button>
-                      {widget.type === 'tags-overview' && (
-                        <button
-                          onClick={() => setTagsModalOpen(true)}
-                          className="p-1.5 rounded-md text-muted-foreground hover:bg-muted"
-                          title={t('Edit tags')}
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                    <div className="insights-widget-heading flex items-center gap-2 min-w-0">
-                      <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
-                        {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
-                      </div>
-                      <h3 className="text-xs font-semibold text-foreground truncate">{tt(widget.title)}</h3>
-                    </div>
-                    <div className={`insights-widget-actions flex items-center gap-0.5 transition-opacity ${draft ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/widget:opacity-100'}`}>
-                      <button
-                        onClick={() => removeWidget(widget.id)}
-                        className="p-1.5 rounded-md text-muted-foreground hover:bg-red-50 hover:text-red-500"
-                        title={t('Remove')}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <div
-                    ref={(el) => { if (el) bodyRefs.current.set(widget.id, el); else bodyRefs.current.delete(widget.id); }}
-                    onWheel={(e) => {
-                      const el = bodyRefs.current.get(widget.id);
-                      if (!el) return;
-                      const canScrollDown = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-                      const canScrollUp = el.scrollTop > 1;
-                      if ((e.deltaY > 0 && canScrollDown) || (e.deltaY < 0 && canScrollUp)) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        el.scrollBy({ top: e.deltaY, behavior: 'auto' });
-                      }
-                    }}
-                    className={`insights-widget-body px-4 overflow-y-auto min-h-0 flex-1 ${widget.h <= 1 ? 'pb-2' : 'pb-4'}`}
-                  >
-                    {renderBody(widget as InsightWidget)}
-                  </div>
-                  <div
-                    onPointerDown={e => startGesture(e, widget, 'resize')}
-                    className="insights-widget-resize absolute bottom-1 right-1 w-4 h-4 cursor-se-resize touch-none rounded-br-lg opacity-0 group-hover/widget:opacity-100"
-                    style={{ background: 'linear-gradient(135deg, transparent 42%, hsl(0 0% 40% / 0.35))' }}
-                    title={t('Resize')}
-                  />
-                </div>
+                  {renderBody(widget as InsightWidget, stacked)}
+                </WidgetCard>
               );
             })}
           </div>
-
-          {/* Mobile view: purpose-built stacked layout */}
-          <div className="md:hidden space-y-4">
-            {layout.map(widget => {
-              const def = widgetDefs.find(d => d.type === widget.type);
-              if (!def) return null;
-              const accent = def?.accent || 'label-blue';
-              return (
-                <section
-                  key={widget.id}
-                  aria-label={tt(widget.title)}
-                  className="rounded-2xl flex flex-col overflow-hidden bg-card border border-border shadow-sm"
-                >
-                  <div className="flex items-center gap-2 px-4 pt-3 pb-1">
-                    <div className="w-6 h-6 flex-shrink-0 rounded-md flex items-center justify-center" style={{ background: `hsl(var(--${accent}) / 0.15)` }}>
-                      {def && <def.icon className="w-3.5 h-3.5" style={{ color: `hsl(var(--${accent}))` }} />}
-                    </div>
-                    <h3 className="text-xs font-semibold text-foreground truncate flex-1">{tt(widget.title)}</h3>
-                    <button
-                      onClick={() => removeWidget(widget.id)}
-                      className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-md text-muted-foreground hover:bg-red-50 hover:text-red-500"
-                      title={t('Remove')}
-                      aria-label={`${t('Remove')} ${tt(widget.title)}`}
-                    >
-                      <X className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="px-4 pb-4 pt-1">
-                    {renderBody(widget as InsightWidget, true)}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-          </>
         )}
       </div>
 
@@ -939,13 +849,8 @@ const Insights: React.FC = () => {
           widgetCount={layout.length}
           maxWidgets={maxWidgets}
           currentTier={planTier}
-          onStartDrag={definition => event => {
-            // Compact cards are a reading stack; use Add rather than interpreting
-            // their positions with the saved twelve-column desktop geometry.
-            const grid = gridRef.current;
-            if (grid && getComputedStyle(grid).display === 'flex') return;
-            onPanelItemPointerDown(definition)(event);
-          }}
+          stacked={stacked}
+          onStartDrag={onPanelItemPointerDown}
           onAdd={addWidget}
           onClose={() => setShowCustomize(false)}
           onUpgrade={() => navigate('/pricing')}

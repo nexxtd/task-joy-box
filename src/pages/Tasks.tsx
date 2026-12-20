@@ -26,6 +26,7 @@ import AutoGrowTextarea from '@/components/shared/AutoGrowTextarea';
 import ExpandableRowText from '@/components/shared/ExpandableRowText';
 import TaskSideViewPanel from '@/components/shared/TaskSideViewPanel';
 import { AssignedBadge } from '@/components/shared/AssignedBadge';
+import { PlannerFilters } from '@/components/shared/PlannerFilters';
 import { PlannerTableView, PlannerViewToggle, PlannerQuickFilterBar, matchesPlannerQuickFilter, type PlannerViewMode, type TableQuickFilter } from '@/components/shared/PlannerTableView';
 import { CustomDatePicker, CustomTimePicker } from '@/components/shared/CustomPickers';
 import { CustomColorPicker } from '@/components/shared/CustomColorPicker';
@@ -59,7 +60,7 @@ import {
   Paperclip,
   Plus,
   Save,
-  Search,
+
   Tag,
   Sparkles,
   Star,
@@ -2449,6 +2450,16 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
         <div className="page-toolbar-title flex items-baseline gap-2 min-w-0 flex-1">
           <h1 className="text-base font-bold text-foreground truncate">{isEmbedded ? 'Tasks' : 'All Tasks'}</h1>
           <p className="hidden sm:block text-xs text-muted-foreground truncate">{matchingCount} tasks matching filters</p>
+          <button
+            type="button"
+            onClick={() => { trackUsage('tasks', 'ai-builder'); setAiBuilderOpen(true); }}
+            className="planner-ai-builder absolute bottom-8 right-8 z-40 size-14 rounded-full bg-primary text-primary-foreground shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all duration-200"
+            title="AI Task Builder"
+            aria-label="AI Task Builder"
+          >
+            <Sparkles className="size-5" />
+            <span className="hidden">AI Builder</span>
+          </button>
         </div>
         <div className="page-toolbar-actions flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           {!isEmbedded && (
@@ -2510,7 +2521,7 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
             {mainTmplPopupOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setMainTmplPopupOpen(false)} />
-                <div className="absolute right-0 mt-1.5 w-80 max-w-[calc(100vw-3rem)] bg-card border border-border rounded-2xl shadow-2xl z-50 overflow-hidden">
+                <div className="planner-templates-popup absolute right-0 mt-1.5 w-80 max-w-[calc(100vw-3rem)] bg-card border border-border rounded-2xl shadow-2xl z-50 overflow-hidden">
                 <div className="flex items-center justify-between px-4 py-3 border-b border-border">
                   <div className="flex items-center gap-2">
                     <Star className="w-4 h-4 text-primary" />
@@ -2602,20 +2613,12 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
         </div>
       </header>
 
-      <div className="page-filters min-w-0 shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-b border-border bg-card/10">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-0 basis-56 flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search tasks..."
-              aria-label="Search tasks"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 text-sm bg-muted/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-            />
-          </div>
-
+      <PlannerFilters
+        kind="tasks"
+        search={search}
+        onSearch={setSearch}
+        active={quickFilter !== 'all' || tagFilterIds.length > 0 || priorityFilter !== 'all' || sortByDueDate || (!isEmbedded && projectFilterId !== 'all')}
+      >
           <PlannerQuickFilterBar value={quickFilter} onChange={setQuickFilter} />
 
           <div className="flex items-center gap-1 p-1 bg-muted/50 rounded-xl border border-border overflow-x-auto max-w-full flex-shrink-0">
@@ -2696,7 +2699,7 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
             {projectDropdownOpen && (
               <>
                 <div className="fixed inset-0 z-20" onClick={() => setProjectDropdownOpen(false)} />
-              <div className="absolute left-0 mt-1.5 w-64 bg-card border border-border rounded-xl shadow-lg z-30 p-2">
+              <div className="project-filter-popup absolute left-0 mt-1.5 w-64 bg-card border border-border rounded-xl shadow-lg z-30 p-2">
                 <button
                   onClick={() => { setProjectFilterId('all'); setProjectDropdownOpen(false); }}
                   className="w-full text-left px-3 py-2 text-xs rounded-lg hover:bg-muted"
@@ -2777,8 +2780,7 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
               Task Analysis
             </button>
           </div>
-        </div>
-      </div>
+      </PlannerFilters>
 
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 relative" style={{ scrollbarGutter: 'stable' }}>
         <DragDropContext onBeforeCapture={handleBeforeCapture} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
@@ -3078,15 +3080,6 @@ const Tasks: React.FC<TasksEmbedProps> = ({ embeddedProjectId, embeddedView }) =
         </div>
         </DragDropContext>
       </div>
-
-        {/* Floating AI Task button */}
-        <button
-          onClick={() => { trackUsage('tasks', 'ai-builder'); setAiBuilderOpen(true); }}
-          className="absolute bottom-8 right-8 z-40 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all duration-200"
-          title="AI Task Builder"
-        >
-          <Sparkles className="w-5 h-5" />
-        </button>
 
       {addingTask && (
         <CreateTaskModal

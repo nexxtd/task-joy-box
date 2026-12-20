@@ -40,31 +40,76 @@
   display: block;
 }
 
+.ai-chat-sidebar .ai-new-chat { width: 100%; }
+.ai-chat-main { container: conversation / inline-size; }
+.ai-chat-suggestions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.ai-chat-composer form { align-items: end; }
+.ai-chat-composer form > button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+.ai-chat-composer textarea { min-height: 44px; }
+.ai-chat-references > span { min-width: 0; max-width: 100%; }
+.ai-chat-references button, .ai-chat-references svg { flex-shrink: 0; }
+.ai-chat-references span.truncate { min-width: 0; }
+.ai-chat-history[role="dialog"] {
+  width: min(22rem, 92vw);
+  padding: var(--sat) 0 var(--sab) var(--sal);
+}
+.ai-chat-history > button[aria-label="Close sheet"] {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  right: .625rem;
+  top: calc(.625rem + var(--sat));
+}
+.ai-chat-history .ai-chat-list button {
+  min-height: 44px;
+  min-width: 44px;
+  opacity: 1;
+}
+.ai-chat-history .ai-chat-list button:not(.truncate) { display: grid; place-items: center; }
+.ai-chat-history .ai-chat-list > div { padding-block: 0; gap: .25rem; }
+
+@container conversation (max-width: 820px) {
+  .ai-chat-status { display: none; }
+  .ai-chat-welcome, .ai-chat-composer { padding-inline: 1rem; }
+}
+
+@container conversation (max-width: 620px) {
+  .ai-chat-subtitle { display: none; }
+  .ai-chat-header { gap: .5rem; padding-inline: 1rem; }
+  .ai-chat-header .ai-new-chat { height: 44px; max-width: 40%; }
+  .ai-chat-header .ai-chat-symbol { width: 2rem; height: 2rem; }
+  .ai-chat-welcome { padding-block: 1.25rem; }
+  .ai-chat-suggestions { gap: .625rem; }
+  .ai-chat-suggestions button { min-height: 4.5rem; padding: .875rem; }
+  .ai-chat-composer form { gap: .375rem; }
+  .ai-chat-composer form button > span { display: none; }
+  .ai-chat-composer form button { padding-inline: .625rem; }
+  .ai-chat-composer textarea { padding-inline: .625rem; }
+}
+
+@container conversation (max-width: 400px) {
+  .ai-chat-symbol { display: none; }
+  .ai-chat-composer { padding-inline: .75rem; }
+  .ai-chat-composer form { gap: .25rem; }
+  .ai-chat-composer .ai-message-limit { max-width: 30%; }
+}
+@container conversation (max-width: 345px) {
+  .ai-chat-header .ai-new-chat span { display: none; }
+}
+
+@media (pointer: coarse) {
+  .ai-chat-list button, .ai-chat-composer .overflow-x-auto button { min-height: 44px; }
+  .ai-chat-references button { padding: .5rem; }
+}
+@media (max-height: 520px) {
+  .ai-chat-hint, .ai-chat-composer > .overflow-x-auto { display: none; }
+  .ai-chat-header { height: 3.125rem; }
+  .ai-chat-composer { padding-block: .375rem; }
+  .ai-chat-composer textarea { max-height: 24dvh !important; overflow-y: auto !important; }
+}
+
 @container app-page (max-width: 800px) {
-  .ai-chat-page {
-    flex-direction: column;
-  }
-
-  .ai-chat-page .ai-chat-sidebar {
-    width: 100%;
-    max-height: 11rem;
-    border-right-width: 0;
-    border-bottom-width: 1px;
-  }
-
-  .ai-chat-sidebar > header {
-    height: auto;
-    padding-block: 0.5rem;
-  }
-
-  .ai-chat-page .ai-chat-subtitle,
-  .ai-chat-page .ai-chat-status {
-    display: none;
-  }
-
-  .ai-chat-page .ai-chat-padding {
-    padding-inline: 1rem;
-  }
 
   .support-section-layout {
     flex-direction: column;

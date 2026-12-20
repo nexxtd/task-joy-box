@@ -1,0 +1,39 @@
+.project-workspace { container: project / inline-size; }
+.project-switcher { container: project-list / inline-size; }
+.project-create-panel { overflow-y: auto; max-height: 70%; }
+.project-tabs > button { min-width: 44px; justify-content: center; }
+.project-actions > button {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  white-space: nowrap;
+}
+@container project-list (max-width: 310px) {
+  .project-switcher .workspace-bar h2 { display: none; }
+}
+@container project (max-width: 960px) {
+  .project-toolbar { height: auto; min-height: 4rem; padding-block: .5rem; }
+  .project-navigation { flex-wrap: wrap; gap: .375rem; }
+  .project-selector { flex: 1; }
+  .project-tabs { order: 3; width: 100%; padding-block: 2px; }
+  .project-tabs button { border-radius: .75rem; }
+  .project-actions { gap: .375rem; }
+  .project-actions > button { border-radius: .75rem; }
+  .app-page-viewport .project-workspace .project-content { padding: 1rem; scrollbar-gutter: auto; }
+}
+@container project (max-width: 620px) {
+  .project-actions > button > span { display: none; }
+  .project-actions > button { padding-inline: .5rem; }
+  .app-page-viewport .project-workspace .project-content { padding-inline: .75rem; }
+}
+@media (pointer: coarse) {
+  .projects-page .widget-body button { min-height: 44px; }
+}
+@media (max-height: 500px) {
+  .project-switcher .workspace-bar { height: 48px; }
+  .project-switcher > div:nth-child(2) { padding-block: .375rem; }
+  .project-switcher > div:nth-child(2) > div:nth-child(2) { display: none; }
+  .project-switcher .project-create-panel { padding-block: .375rem; }
+  .project-toolbar { padding-block: .25rem; }
+  .project-navigation { gap: .25rem; }
+}

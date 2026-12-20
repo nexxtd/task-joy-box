@@ -360,14 +360,14 @@ export const GlobalSearchModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Global Search"
-      className="fixed inset-0 z-[100] flex items-start justify-center pt-[10vh] px-4"
+      className="fixed inset-0 z-[100] flex items-start justify-center pt-[max(5dvh,var(--sat))] sm:pt-[10dvh] px-4"
       onClick={() => setOpen(false)}
     >
       <div className="fixed inset-0 bg-background/80 animate-fade-in" />
       <div
         onClick={e => e.stopPropagation()}
         onKeyDown={handleKeyDown}
-        className="relative w-full max-w-2xl rounded-3xl border border-border bg-card shadow-2xl overflow-hidden animate-fade-in flex flex-col max-h-[75vh]"
+        className="relative w-full max-w-2xl rounded-3xl border border-border bg-card shadow-2xl overflow-hidden animate-fade-in flex flex-col max-h-[75dvh]"
       >
         {/* Search Input Header */}
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-border bg-card">
@@ -377,8 +377,9 @@ export const GlobalSearchModal: React.FC = () => {
             type="text"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="Search tasks, notes, projects, milestones, templates, pages…"
-            className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
+            placeholder="Search MyPlanner…"
+            aria-label="Global Search"
+            className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
           />
           {loadingRemote && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin flex-shrink-0" />}
           <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md border border-border bg-muted text-[10px] font-semibold text-muted-foreground">
@@ -388,7 +389,7 @@ export const GlobalSearchModal: React.FC = () => {
             type="button"
             onClick={() => setOpen(false)}
             aria-label="Close global search"
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            className="grid size-11 shrink-0 place-items-center md:size-8 p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -411,7 +412,7 @@ export const GlobalSearchModal: React.FC = () => {
               key={opt.id}
               type="button"
               onClick={() => setCategory(opt.id)}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all whitespace-nowrap ${
+              className={`px-2.5 py-1 min-h-11 md:min-h-7 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
                 category === opt.id
                   ? 'bg-primary text-primary-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted'
@@ -485,7 +486,7 @@ export const GlobalSearchModal: React.FC = () => {
         </div>
 
         {/* Footer Hint */}
-        <div className="px-4 py-2 border-t border-border bg-muted/30 flex items-center justify-between text-[11px] text-muted-foreground flex-shrink-0">
+        <div className="px-4 py-2 border-t border-border bg-muted/30 hidden sm:flex items-center justify-between text-[11px] text-muted-foreground flex-shrink-0">
           <div className="flex items-center gap-3">
             <span>↑↓ Navigate</span>
             <span>↵ Open item</span>
